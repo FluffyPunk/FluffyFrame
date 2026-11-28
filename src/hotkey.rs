@@ -369,37 +369,66 @@ mod desktop_entry {
 
     use fluffyframe_core::config::app_meta::{APP_ID, APP_NAME, PORTAL_APP_ID};
 
-    /// `$XDG_DATA_HOME/applications/<id>.desktop` (or under ~/.local/share).
-    fn path() -> Option<PathBuf> {
-        let data = std::env::var_os("XDG_DATA_HOME")
+    /// `$XDG_DATA_HOME` (or ~/.local/share).
+    fn data_dir() -> Option<PathBuf> {
+        std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
-        Some(data.join("applications").join(format!("{PORTAL_APP_ID}.desktop")))
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
     }
 
     /// Writes the entry unless one exists (the user's own, or a package's in
-    /// the system directories): an existing entry is never replaced.
+    /// the system directories): an existing entry is never replaced, except
+    /// the one an earlier version wrote, which had no icon. The icon goes in
+    /// the user's icon theme (Wayland shows windows with their entry's icon).
     pub fn ensure() -> std::io::Result<()> {
         let name = format!("{PORTAL_APP_ID}.desktop");
         let system = ["/usr/share/applications", "/usr/local/share/applications"];
         if system.iter().any(|d| std::path::Path::new(d).join(&name).is_file()) {
             return Ok(());
         }
-        let Some(path) = path() else { return Ok(()) };
-        if path.is_file() {
+        let Some(data) = data_dir() else { return Ok(()) };
+        install_icon(&data)?;
+        let path = data.join("applications").join(name);
+        let exe = std::env::current_exe()?;
+        let exe = exe.to_string_lossy();
+        if path.is_file() && !std::fs::read_to_string(&path).is_ok_and(|e| written_before(&e, &exe)) {
             return Ok(());
         }
-        let exe = std::env::current_exe()?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(&path, contents(&exe.to_string_lossy()))?;
+        std::fs::write(&path, contents(&exe))?;
         log::info!("wrote {}", path.display());
         Ok(())
     }
 
+    /// The app icon as `<id>.png` in the user's hicolor theme, unless it's
+    /// there already.
+    fn install_icon(data: &std::path::Path) -> std::io::Result<()> {
+        let path = data.join("icons/hicolor/256x256/apps").join(format!("{PORTAL_APP_ID}.png"));
+        if std::fs::read(&path).is_ok_and(|b| b == crate::assets::APP_ICON) {
+            return Ok(());
+        }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&path, crate::assets::APP_ICON)
+    }
+
     pub(super) fn contents(exe: &str) -> String {
+        format!("{}Icon={PORTAL_APP_ID}\n", without_icon(exe))
+    }
+
+    /// Whether `entry` is one an earlier version wrote (for any build of the
+    /// app: its `Exec` aside).
+    pub(super) fn written_before(entry: &str, exe: &str) -> bool {
+        let others = |e: &str| e.lines().filter(|l| !l.starts_with("Exec=")).collect::<Vec<_>>().join("\n");
+        others(entry) == others(&without_icon(exe))
+    }
+
+    /// The entry as earlier versions wrote it.
+    fn without_icon(exe: &str) -> String {
         format!(
             "[Desktop Entry]\nType=Application\nName={APP_NAME}\nComment=Warframe companion\nExec={}\nTerminal=false\nCategories=Game;\nStartupWMClass={APP_ID}\n",
             quote(exe)
@@ -441,6 +470,18 @@ mod tests {
         let entry = desktop_entry::contents("/home/me/My Apps/fluffy$frame");
         assert!(entry.contains("Exec=\"/home/me/My Apps/fluffy\\$frame\"\n"), "{entry}");
         assert!(entry.contains("StartupWMClass=fluffyframe\n"));
+        assert!(entry.ends_with("Icon=fyi.fluffypunk.fluffyframe\n"));
+        // The entry an earlier (debug) build wrote is upgraded; the user's own isn't.
+        let earlier = "[Desktop Entry]\nType=Application\nName=FluffyFrame\nComment=Warframe companion\nExec=\"/src/target/debug/fluffyframe\"\nTerminal=false\nCategories=Game;\nStartupWMClass=fluffyframe\n";
+        assert!(desktop_entry::written_before(earlier, "/opt/fluffyframe"));
+        assert!(!desktop_entry::written_before(&entry, "/opt/fluffyframe"), "already has the icon");
+        assert!(!desktop_entry::written_before(&earlier.replace("Categories=Game;", "Categories=Game;Utility;"), "/x"));
+    }
+
+    #[test]
+    fn the_app_icon_decodes() {
+        let icon = eframe::icon_data::from_png_bytes(crate::assets::APP_ICON).unwrap();
+        assert_eq!((icon.width, icon.height), (256, 256));
     }
 
     #[cfg(target_os = "linux")]

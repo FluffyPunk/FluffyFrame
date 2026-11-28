@@ -4,7 +4,10 @@ use egui::{ImageSource, include_image};
 
 use crate::views::ViewName;
 
+/// The app's mark, white: drawn tinted with the theme's text colour.
 pub const LOGO: ImageSource<'static> = include_image!("../assets/icons/logo.png");
+/// The app icon (window, taskbar, desktop entry): the mark on its tile.
+pub const APP_ICON: &[u8] = include_bytes!("../assets/brand/icon-256.png");
 pub const PLATINUM: ImageSource<'static> = include_image!("../assets/icons/Platinum.png");
 pub const CREDITS: ImageSource<'static> = include_image!("../assets/icons/Credits.png");
 pub const DUCATS: ImageSource<'static> = include_image!("../assets/icons/OrokinDucats.png");

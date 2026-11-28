@@ -23,7 +23,7 @@ impl SetupView {
         let mut done = None;
         ui.vertical_centered(|ui| {
             ui.add_space(40.0);
-            kit::icon(ui, assets::LOGO, 56.0);
+            ui.add(egui::Image::new(assets::LOGO).tint(TEXT()).fit_to_exact_size(egui::Vec2::splat(56.0)));
             ui.label(RichText::new(tr("Welcome to FluffyFrame")).font(FontId::new(34.0, theme::display_bold())).color(TEXT()));
             ui.label(RichText::new(tr("Unofficial Warframe companion: inventory, prices, relics, world state.")).color(TEXT_SECONDARY()));
             ui.add_space(20.0);

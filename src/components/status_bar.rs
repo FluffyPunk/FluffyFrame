@@ -23,7 +23,7 @@ pub fn title_strip(ui: &mut Ui) {
     let name = ui.painter().layout_no_wrap(app_meta::APP_NAME.to_uppercase(), FontId::new(13.0, theme::display_bold()), TEXT());
     let left = rect.center().x - (icon + gap + name.size().x) / 2.0;
     let icon_rect = Rect::from_center_size(pos2(left + icon / 2.0, rect.center().y), vec2(icon, icon));
-    egui::Image::new(assets::LOGO).paint_at(ui, icon_rect);
+    egui::Image::new(assets::LOGO).tint(TEXT()).paint_at(ui, icon_rect);
     ui.painter().galley(pos2(left + icon + gap, rect.center().y - name.size().y / 2.0), name, TEXT());
 
     let mut x = rect.right();

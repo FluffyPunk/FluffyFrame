@@ -35,8 +35,13 @@ fn main() -> eframe::Result<()> {
     fluffyframe_core::services::logger::init();
     log::info!("starting FluffyFrame {}", env!("CARGO_PKG_VERSION"));
 
+    let mut viewport = egui::ViewportBuilder::default();
+    match eframe::icon_data::from_png_bytes(assets::APP_ICON) {
+        Ok(icon) => viewport = viewport.with_icon(icon),
+        Err(e) => log::warn!("app icon: {e}"),
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
+        viewport: viewport
             .with_title(app_meta::APP_NAME)
             .with_app_id(app_meta::APP_ID)
             .with_inner_size([1280.0, 820.0])

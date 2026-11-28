@@ -44,6 +44,10 @@ egui = "0.37.0"
 # The "check riven" hotkey: a system hotkey on Windows, X11 and macOS…
 global-hotkey = "0.7.0"
 
+# The app icon in the Windows executable (see build.rs).
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1.34"
+
 # …and the desktop portal's global shortcuts on Wayland.
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { version = "0.14.3", default-features = false, features = ["global_shortcuts", "async-io"] }
