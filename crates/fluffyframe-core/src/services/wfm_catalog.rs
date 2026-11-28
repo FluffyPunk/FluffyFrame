@@ -132,3 +132,41 @@ pub fn load() -> crate::Result<Catalog> {
     })?;
     parse(&text)
 }
+
+/// Item names in `language` (warframe.market's code), by DE unique name:
+/// what the game shows in that language. Only the names are cached.
+pub fn localized_names(language: &str) -> crate::Result<HashMap<String, String>> {
+    let text = json_cache::fetch_cached(&format!("wfm/names-{language}.json"), WFM_CATALOG_TTL, || {
+        let items = wfm_client::unwrap_v2(wfm_client::get_in(Api::V2, "/items", language)?)?;
+        Ok(serde_json::to_string(&names_in(&items, language))?)
+    })?;
+    Ok(serde_json::from_str(&text)?)
+}
+
+fn names_in(items: &Value, language: &str) -> HashMap<String, String> {
+    items
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let name = item.pointer(&format!("/i18n/{language}/name"))?.as_str()?;
+            Some((item.get("gameRef")?.as_str()?.to_string(), name.to_string()))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod localized_tests {
+    use super::*;
+
+    #[test]
+    fn names_by_game_ref() {
+        let items = serde_json::json!([
+            {"gameRef": "/Lotus/Types/Recipes/Weapons/WeaponParts/PrimeDaikyuGrip", "i18n": {"en": {"name": "Daikyu Prime Grip"}, "de": {"name": "Daikyu Prime: Griff"}}},
+            {"gameRef": "/Lotus/Untranslated", "i18n": {"en": {"name": "Only English"}}}
+        ]);
+        let names = names_in(&items, "de");
+        assert_eq!(names.len(), 1);
+        assert_eq!(names["/Lotus/Types/Recipes/Weapons/WeaponParts/PrimeDaikyuGrip"], "Daikyu Prime: Griff");
+    }
+}

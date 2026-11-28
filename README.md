@@ -104,6 +104,8 @@ Ported:
 - **Rivens**: fully implemented Riven gallery: rolls, stats, grading, market comparison and listing. Also implemented API-level reroll analyzer.
 > [!NOTE]
 > For those, who kinda know and who doesn't at all - Original project(WFHelper) uses OCR for reading stats from both sides of reroll to compare. Pros: time, cons: accuracy. I(using Claude ofc) found a spot in inventory API response, when reroll is pending. Pros: 100% accuracy, cons: no instant marker, so either delayed automated API request or manual request by hotkey.
+
+- **Relic rewards overlay**: when the log says the reward screen is up, your own card comes straight from the log and the others are read off the screen (OCR, pure Rust, its ~12 MB models download once), matched only against the rewards of the squad's relics, which the log also names. Shows each card's price and ducats and stars the best one. The OCR engine is loaded only while a screen is read. Cards are read in every game language but Thai, matched against warframe.market's names in the game's language: Latin-script ones with ocrs's own model, Russian and Ukrainian, Korean, and Chinese and Japanese with PaddleOCR's models (8–17 MB, only the one the game's language needs is downloaded); in Thai only your own card shows. Linux: the game must run through XWayland (Proton's default).
  
 - **World**: revamped dashboard about all the general stats: planet cycles, reset timers, invasion, alerts, Circuit etc.
 Unique solutions: invirogations forecast(same as browse.wf)
@@ -116,7 +118,7 @@ Unique solutions: invirogations forecast(same as browse.wf)
 
 WIP:
 
-- all in-game overlays (relic rewards, relic planner, riven, trade notification)
+- the other in-game overlays (relic planner, riven, trade notification)
 - Run analyzers - Profit-Taker, Tridolon, Arbitrations
 - Market Analytics and Missions/Enemies views
 - the custom theme builder and custom CSS
