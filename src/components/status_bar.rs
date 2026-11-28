@@ -19,8 +19,8 @@ pub fn title_strip(ui: &mut Ui) {
     let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
 
     // egui only centers single widgets, so lay out the logo + name by hand.
-    let (icon, gap) = (18.0, 6.0);
-    let name = ui.painter().layout_no_wrap(app_meta::APP_NAME.to_uppercase(), FontId::new(13.0, theme::display_bold()), TEXT());
+    let (icon, gap) = (26.0, 8.0);
+    let name = ui.painter().layout_no_wrap(app_meta::APP_NAME.to_uppercase(), FontId::new(14.0, theme::display_bold()), TEXT());
     let left = rect.center().x - (icon + gap + name.size().x) / 2.0;
     let icon_rect = Rect::from_center_size(pos2(left + icon / 2.0, rect.center().y), vec2(icon, icon));
     egui::Image::new(assets::LOGO).tint(TEXT()).paint_at(ui, icon_rect);

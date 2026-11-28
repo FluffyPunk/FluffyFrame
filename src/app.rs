@@ -66,7 +66,7 @@ impl eframe::App for FluffyFrameApp {
         status_bar::resize_edges(ui.ctx());
         let strip = egui::Frame::new().fill(theme::BG_DEEP()).inner_margin(Margin::symmetric(8, 4));
         // Edge to edge so the window buttons sit in the corner.
-        egui::Panel::top("title").exact_size(32.0).frame(egui::Frame::new().fill(theme::BG_DEEP())).show(ui, |ui| {
+        egui::Panel::top("title").exact_size(40.0).frame(egui::Frame::new().fill(theme::BG_DEEP())).show(ui, |ui| {
             status_bar::title_strip(ui);
         });
         egui::Panel::bottom("status").exact_size(26.0).frame(strip).show(ui, |ui| {

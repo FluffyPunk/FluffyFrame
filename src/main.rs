@@ -43,7 +43,9 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: viewport
             .with_title(app_meta::APP_NAME)
-            .with_app_id(app_meta::APP_ID)
+            // The desktop entry's name: Wayland docks find the app's name and
+            // icon by it.
+            .with_app_id(app_meta::PORTAL_APP_ID)
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([900.0, 560.0])
             // Frameless: the title bar is drawn by the app (status_bar::title_strip).

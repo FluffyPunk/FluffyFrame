@@ -416,21 +416,25 @@ mod desktop_entry {
         std::fs::write(&path, crate::assets::APP_ICON)
     }
 
+    /// The window's class is the entry's own name, so docks match the two.
     pub(super) fn contents(exe: &str) -> String {
-        format!("{}Icon={PORTAL_APP_ID}\n", without_icon(exe))
+        entry_for(exe, PORTAL_APP_ID, Some(PORTAL_APP_ID))
     }
 
-    /// Whether `entry` is one an earlier version wrote (for any build of the
-    /// app: its `Exec` aside).
+    /// Whether `entry` is one an earlier version wrote, so may be replaced
+    /// (for any build of the app: its `Exec` aside).
     pub(super) fn written_before(entry: &str, exe: &str) -> bool {
         let others = |e: &str| e.lines().filter(|l| !l.starts_with("Exec=")).collect::<Vec<_>>().join("\n");
-        others(entry) == others(&without_icon(exe))
+        let earlier = [entry_for(exe, APP_ID, None), entry_for(exe, APP_ID, Some(PORTAL_APP_ID))];
+        earlier.iter().any(|e| others(e) == others(entry))
     }
 
-    /// The entry as earlier versions wrote it.
-    fn without_icon(exe: &str) -> String {
+    /// An entry for `exe` whose windows have the class (Wayland: app id)
+    /// `class`, with `icon` if any.
+    fn entry_for(exe: &str, class: &str, icon: Option<&str>) -> String {
+        let icon = icon.map(|i| format!("Icon={i}\n")).unwrap_or_default();
         format!(
-            "[Desktop Entry]\nType=Application\nName={APP_NAME}\nComment=Warframe companion\nExec={}\nTerminal=false\nCategories=Game;\nStartupWMClass={APP_ID}\n",
+            "[Desktop Entry]\nType=Application\nName={APP_NAME}\nComment=Warframe companion\nExec={}\nTerminal=false\nCategories=Game;\nStartupWMClass={class}\n{icon}",
             quote(exe)
         )
     }
@@ -469,11 +473,13 @@ mod tests {
     fn desktop_entry_quotes_the_path() {
         let entry = desktop_entry::contents("/home/me/My Apps/fluffy$frame");
         assert!(entry.contains("Exec=\"/home/me/My Apps/fluffy\\$frame\"\n"), "{entry}");
-        assert!(entry.contains("StartupWMClass=fluffyframe\n"));
+        assert!(entry.contains("StartupWMClass=fyi.fluffypunk.fluffyframe\n"));
         assert!(entry.ends_with("Icon=fyi.fluffypunk.fluffyframe\n"));
         // The entry an earlier (debug) build wrote is upgraded; the user's own isn't.
         let earlier = "[Desktop Entry]\nType=Application\nName=FluffyFrame\nComment=Warframe companion\nExec=\"/src/target/debug/fluffyframe\"\nTerminal=false\nCategories=Game;\nStartupWMClass=fluffyframe\n";
         assert!(desktop_entry::written_before(earlier, "/opt/fluffyframe"));
+        let with_icon = format!("{earlier}Icon=fyi.fluffypunk.fluffyframe\n");
+        assert!(desktop_entry::written_before(&with_icon, "/opt/fluffyframe"));
         assert!(!desktop_entry::written_before(&entry, "/opt/fluffyframe"), "already has the icon");
         assert!(!desktop_entry::written_before(&earlier.replace("Categories=Game;", "Categories=Game;Utility;"), "/x"));
     }
