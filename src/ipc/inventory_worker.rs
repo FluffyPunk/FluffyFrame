@@ -28,8 +28,9 @@ pub enum InventoryCmd {
     /// EE.log saw a riven cycle (`pending`: its new roll now waits in the
     /// inventory) or the choice after one (nothing pending) sent to DE: read
     /// right away and again until the inventory shows it, so the roll shows
-    /// while the cycle screen is open.
-    RivenCycleSent { pending: bool },
+    /// while the cycle screen is open. `None`: the log couldn't tell which;
+    /// they alternate, so the opposite of what the last read showed.
+    RivenCycleSent { pending: Option<bool> },
     /// The riven hotkey: one quick read now, for the roll on the cycle screen.
     CheckRiven,
     Import(PathBuf),
@@ -110,10 +111,17 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<InventoryCmd>) {
                 next_run = after_change(Instant::now(), &mut changed_since, next_run);
                 log::info!("inventory refresh queued: {reason}");
             }
-            Ok(InventoryCmd::RivenCycleSent { pending }) if already_shown(last_read, pending, Instant::now()) => {
+            Ok(InventoryCmd::RivenCycleSent { pending: None }) => {
+                // No read yet: a cycle (a choice needs one first).
+                let pending = !last_read.is_some_and(|(_, shown)| shown);
+                cycle = Some(CycleWatch { pending: Some(pending), tries_left: CYCLE_TRIES });
+                next_run = Instant::now() + CYCLE_FIRST;
+                log::info!("inventory refresh queued: riven {} (by the last read)", if pending { "cycled" } else { "roll chosen" });
+            }
+            Ok(InventoryCmd::RivenCycleSent { pending: Some(pending) }) if already_shown(last_read, pending, Instant::now()) => {
                 log::info!("riven {} in the log: a read already showed it", if pending { "cycle" } else { "choice" });
             }
-            Ok(InventoryCmd::RivenCycleSent { pending }) => {
+            Ok(InventoryCmd::RivenCycleSent { pending: Some(pending) }) => {
                 cycle = Some(CycleWatch { pending: Some(pending), tries_left: CYCLE_TRIES });
                 next_run = Instant::now() + CYCLE_FIRST;
                 log::info!("inventory refresh queued: riven {}", if pending { "cycled" } else { "roll chosen" });

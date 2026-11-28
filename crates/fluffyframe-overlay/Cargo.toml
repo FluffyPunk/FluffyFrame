@@ -3,7 +3,7 @@ name = "fluffyframe-overlay"
 version.workspace = true
 edition = "2024"
 license = "MIT"
-description = "A click-through in-game overlay for FluffyFrame (Windows, X11, Wayland)."
+description = "A click-through in-game overlay for FluffyFrame, and reading the game's window (Windows, X11, Wayland)."
 
 [dependencies]
 log.workspace = true

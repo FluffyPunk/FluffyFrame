@@ -31,6 +31,10 @@ pub mod mastery_helper;
 pub mod relic_service;
 pub mod rivens;
 
+// The relic reward screen
+pub mod ocr;
+pub mod relic_rewards;
+
 // warframe.market
 pub mod wfm_catalog;
 pub mod wfm_client;

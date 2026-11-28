@@ -19,6 +19,7 @@ mod i18n;
 mod image_loader;
 mod ipc;
 mod memory;
+mod relic_overlay;
 mod riven_overlay;
 mod stores;
 mod theme;
@@ -28,6 +29,7 @@ mod views;
 use fluffyframe_core::config::app_meta;
 
 fn main() -> eframe::Result<()> {
+    ipc::limit_ocr_threads();
     console::attach_parent();
     memory::limit_arenas();
     fluffyframe_core::services::logger::init();

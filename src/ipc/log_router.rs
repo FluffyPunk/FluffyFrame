@@ -10,7 +10,7 @@ use fluffyframe_core::services::ee_log_monitor::{self, LogEvent, TradeKind};
 use fluffyframe_core::services::notifications;
 use fluffyframe_core::services::trade_tracker::{TradeEvent, TradeLog};
 
-use super::{Emitter, Event, InventoryCmd, Shared};
+use super::{Emitter, Event, InventoryCmd, RewardCmd, Shared};
 use crate::i18n::{tr, trf};
 
 pub enum LogCmd {
@@ -18,7 +18,7 @@ pub enum LogCmd {
     Restart,
 }
 
-pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventory: Sender<InventoryCmd>) {
+pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventory: Sender<InventoryCmd>, rewards: Sender<RewardCmd>) {
     let mut trades = TradeLog::load();
     loop {
         let (tx, events) = unbounded();
@@ -28,7 +28,7 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventor
             select! {
                 recv(events) -> ev => {
                     let Ok(ev) = ev else { break false };
-                    handle(&shared, &emitter, &inventory, &mut trades, &ev);
+                    handle(&shared, &emitter, &inventory, &rewards, &mut trades, &ev);
                     emitter.emit(Event::Log(ev));
                 }
                 recv(rx) -> cmd => match cmd {
@@ -44,7 +44,14 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventor
     }
 }
 
-fn handle(shared: &Shared, emitter: &Emitter, inventory: &Sender<InventoryCmd>, trades: &mut TradeLog, ev: &LogEvent) {
+fn handle(
+    shared: &Shared,
+    emitter: &Emitter,
+    inventory: &Sender<InventoryCmd>,
+    rewards: &Sender<RewardCmd>,
+    trades: &mut TradeLog,
+    ev: &LogEvent,
+) {
     match ev {
         LogEvent::LoginComplete => {
             shared.logged_in.store(true, Ordering::Relaxed);
@@ -92,10 +99,25 @@ fn handle(shared: &Shared, emitter: &Emitter, inventory: &Sender<InventoryCmd>, 
             let _ = inventory.send(InventoryCmd::GameChanged("purchase"));
         }
         LogEvent::RivenCycled => {
-            let _ = inventory.send(InventoryCmd::RivenCycleSent { pending: true });
+            let _ = inventory.send(InventoryCmd::RivenCycleSent { pending: Some(true) });
         }
         LogEvent::RivenChosen => {
-            let _ = inventory.send(InventoryCmd::RivenCycleSent { pending: false });
+            let _ = inventory.send(InventoryCmd::RivenCycleSent { pending: Some(false) });
+        }
+        LogEvent::RivenSent => {
+            let _ = inventory.send(InventoryCmd::RivenCycleSent { pending: None });
+        }
+        LogEvent::RelicLoaded(_) => {
+            let _ = rewards.send(RewardCmd::Prepare);
+        }
+        LogEvent::RelicRewardsShown(screen) => {
+            let _ = rewards.send(RewardCmd::Shown(screen.clone()));
+        }
+        LogEvent::RelicRewardsClosed => {
+            let _ = rewards.send(RewardCmd::Closed);
+        }
+        LogEvent::GameLanguage(language) => {
+            let _ = rewards.send(RewardCmd::Language(language.clone()));
         }
         LogEvent::Attached(_) => {}
     }

@@ -9,6 +9,7 @@ mod log_router;
 mod market_worker;
 mod presence_worker;
 mod price_worker;
+mod reward_worker;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -36,6 +37,7 @@ pub use log_router::LogCmd;
 pub use market_worker::MarketCmd;
 pub use presence_worker::PresenceCmd;
 pub use price_worker::PriceCmd;
+pub use reward_worker::{RewardCmd, limit_ocr_threads};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
@@ -69,6 +71,8 @@ pub enum Event {
     RivenWeapons(Arc<RivenWeapons>),
     RivenAuctions { slug: String, auctions: Vec<RivenAuction> },
     Log(LogEvent),
+    /// The relic reward screen's cards read so far, left to right (unique names).
+    RelicRewards(Vec<String>),
     Trade(TradeEvent),
     Toast(ToastKind, String),
 }
@@ -130,6 +134,7 @@ impl Backend {
         let (market, market_rx) = unbounded();
         let (log, log_rx) = unbounded();
         let (presence, presence_rx) = unbounded();
+        let (rewards, rewards_rx) = unbounded();
 
         spawn("data", {
             let (s, e) = (shared.clone(), emitter.clone());
@@ -148,8 +153,12 @@ impl Backend {
             move || market_worker::run(e, market_rx)
         });
         spawn("log-router", {
-            let (s, e, inv) = (shared.clone(), emitter.clone(), inventory.clone());
-            move || log_router::run(s, e, log_rx, inv)
+            let (s, e, inv, rw) = (shared.clone(), emitter.clone(), inventory.clone(), rewards);
+            move || log_router::run(s, e, log_rx, inv, rw)
+        });
+        spawn("relic-rewards", {
+            let (s, e) = (shared.clone(), emitter.clone());
+            move || reward_worker::run(s, e, rewards_rx)
         });
 
         spawn("presence", {

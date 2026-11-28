@@ -1,7 +1,9 @@
 //! A click-through panel over the game ([`overlay`]), placed on a monitor
 //! ([`monitors`]): Windows, X11, and Wayland compositors with or without
 //! layer-shell. Drawn in software, so every platform shows the same pixels.
+//! Also reads part of the game's window ([`capture`]).
 
+pub mod capture;
 pub mod monitors;
 pub mod overlay;
 

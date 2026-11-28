@@ -39,6 +39,10 @@ pub struct LogLine {
 pub struct AppState {
     /// The riven cycle the overlay last showed (see [`crate::riven_overlay`]).
     pub riven_overlay: Option<String>,
+    /// The relic reward screen on show (see [`crate::relic_overlay`]).
+    pub relic_screen: Option<crate::relic_overlay::RelicScreen>,
+    /// The game's language, from EE.log (`en`, `de`…).
+    pub game_language: Option<String>,
     pub db: Option<Arc<ItemDb>>,
     pub catalog: Option<Arc<Catalog>>,
     pub inventory: Option<Arc<Inventory>>,
@@ -161,7 +165,10 @@ impl AppState {
                 self.bounties = Some(b);
                 self.bounties_requested = false;
             }
-            Event::Prices(list) => self.prices.extend(list),
+            Event::Prices(list) => {
+                self.prices.extend(list);
+                crate::relic_overlay::update(self, backend);
+            }
             Event::PriceQueue(n) => self.price_queue = n,
             Event::TopOrders { key, orders } => {
                 self.top_orders.insert(key, orders);
@@ -185,7 +192,12 @@ impl AppState {
                 | LogEvent::InventorySynced
                 | LogEvent::PurchaseCompleted
                 | LogEvent::RivenCycled
+                | LogEvent::RivenSent
                 | LogEvent::PlayerName(_) => {}
+                LogEvent::RelicLoaded(relic) => crate::relic_overlay::relic_loaded(self, backend, &relic),
+                LogEvent::RelicRewardsShown(rewards) => crate::relic_overlay::shown(self, backend, rewards),
+                LogEvent::RelicRewardsClosed => crate::relic_overlay::closed(self, backend),
+                LogEvent::GameLanguage(language) => self.game_language = Some(language),
                 // The roll was chosen: nothing is pending any more. The read
                 // that follows brings the riven as kept.
                 LogEvent::RivenChosen => {
@@ -203,6 +215,7 @@ impl AppState {
                 self.push_history(crate::i18n::trf("Trade with {}: {}p", &[&t.trade.partner, &t.trade.platinum]));
                 self.trades.events.push(t);
             }
+            Event::RelicRewards(cards) => crate::relic_overlay::read(self, backend, cards),
             Event::Toast(kind, text) => self.toast(kind, text),
         }
     }

@@ -1,10 +1,9 @@
 //! EE.log tail (original: `services/eeLogMonitor.ts`, `tradeLogSanitize.ts`).
 //!
 //! Polls the log, follows truncation on game restart, and emits logins, whispers,
-//! completed trades and mission ends. Reward-screen and relic-picker triggers fed
-//! the overlays, which are not ported, so they are not detected here.
+//! completed trades, mission ends, riven cycles and the relic reward screen.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -74,7 +73,51 @@ pub enum LogEvent {
     RivenCycled,
     /// The roll to keep after a cycle was chosen and sent: nothing is pending.
     RivenChosen,
+    /// A cycle or the choice after one was sent, but the log cut the question
+    /// that tells which (long translated text, from Proton's log).
+    RivenSent,
+    /// A void relic was loaded for the squad (its unique name, refinement
+    /// included): each player's relic loads after they join.
+    RelicLoaded(String),
+    /// The relic reward screen shows its cards.
+    RelicRewardsShown(RelicRewards),
+    /// The relic reward screen closed.
+    RelicRewardsClosed,
+    /// The game's language (`en`, `de`, `ru`…), which its item names are in.
+    GameLanguage(String),
 }
+
+/// What the log tells about a relic reward screen. The other players' cards
+/// are only on screen; the log has their relics.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RelicRewards {
+    /// Rewards the log names (unique names), the player's own first. A client
+    /// only learns its own; the rest come from the screen.
+    pub known: Vec<String>,
+    /// Cards on the screen: one per player with a reward.
+    pub players: usize,
+    /// The squad's relics, as loaded since the squad formed.
+    pub relics: Vec<String>,
+}
+
+/// A squad member joining (`AddSquadMember: <name>, mm=…, squadCount=<n>`);
+/// a count of 1 is the player alone, so a new squad.
+const SQUAD_MEMBER: &str = "AddSquadMember: ";
+/// A relic in play loading (`Resource load completed 0x… (/Lotus/Types/Game/
+/// Projections/…) in …`). Browsing relics loads their `/Lotus/StoreItems/…`
+/// entry instead, which doesn't match.
+const RESOURCE_LOADED: &str = "Resource load completed ";
+const RELIC_PATH: &str = "(/Lotus/Types/Game/Projections/";
+/// The reward screen asks for the rewards…
+const REWARDS_REQUESTED: &str = "VoidProjections: GetVoidProjectionRewards";
+/// …gets the player's own (`VoidProjections: <account> gets reward /Lotus/StoreItems/…`)…
+const GETS_REWARD: &str = " gets reward ";
+/// …hears from each player (`VoidProjections: Host|Client got reward info from <account>`)…
+const REWARD_INFO_FROM: &str = "got reward info from ";
+/// …and shows the cards.
+const REWARDS_SHOWN: &str = "ProjectionRewardChoice.lua: Got rewards";
+const REWARDS_CLOSED: [&str; 2] =
+    ["ProjectionRewardChoice.lua: Relic reward screen shut down", "VoidProjections: CloseVoidProjectionRewardScreen"];
 
 /// The riven cycle screen opening.
 const REROLL_SCREEN: &str = "Created /Lotus/Interface/OmegaRerollSelection.swf";
@@ -214,22 +257,37 @@ fn player_name(line: &str) -> Option<String> {
     Some(name).filter(|n| !n.is_empty() && !n.contains(' '))
 }
 
-/// The login state and player name the log already shows: following starts at
-/// the end of the file, so a game logged in before the app started would
-/// otherwise look logged out (and nameless) until its next restart.
-fn catch_up(path: &std::path::Path) -> (bool, Option<String>) {
+/// "Sys [Info]: Using language: _de" (near the log's top) → "de".
+fn game_language(line: &str) -> Option<String> {
+    let code = line.split_once("Using language: ")?.1.trim().trim_start_matches('_');
+    (!code.is_empty() && !code.contains(' ')).then(|| code.to_lowercase())
+}
+
+/// What the log already shows when following starts.
+#[derive(Debug, Default, PartialEq)]
+struct CaughtUp {
+    logged_in: bool,
+    name: Option<String>,
+    language: Option<String>,
+}
+
+/// The login state, player name and game language the log already shows:
+/// following starts at the end of the file, so a game started before the app
+/// would otherwise look logged out (and nameless) until its next restart.
+fn catch_up(path: &std::path::Path) -> CaughtUp {
     use std::io::BufRead;
-    let Ok(file) = std::fs::File::open(path) else { return (false, None) };
+    let Ok(file) = std::fs::File::open(path) else { return CaughtUp::default() };
     let mut reader = std::io::BufReader::new(file);
-    let (mut logged_in, mut name) = (false, None);
+    let mut seen = CaughtUp::default();
     let mut line = Vec::new();
     while reader.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
         let text = String::from_utf8_lossy(&line);
-        logged_in |= is_login_line(&text);
-        name = player_name(&text).or(name);
+        seen.logged_in |= is_login_line(&text);
+        seen.name = player_name(&text).or(seen.name);
+        seen.language = game_language(&text).or(seen.language);
         line.clear();
     }
-    (logged_in, name)
+    seen
 }
 
 #[derive(Default)]
@@ -240,19 +298,75 @@ pub struct LineParser {
     last_dialog: Option<Vec<String>>,
     /// When the riven cycle screen last opened (log time).
     reroll_screen_at: Option<f64>,
-    /// Whether the last confirm dialog showed a number (a cycle's cost).
-    dialog_numbered: bool,
+    /// Whether the last confirm dialog showed a number (a cycle's cost);
+    /// `None` when its question was cut short.
+    dialog_numbered: Option<bool>,
     /// The last "Yes": when, and whether its dialog showed a number.
-    yes: Option<(f64, bool)>,
+    yes: Option<(f64, Option<bool>)>,
+    /// When the newest confirm dialog opened (log time): EE.log's late copy
+    /// of an older one, cut short live, mustn't count as the latest.
+    dialog_at: f64,
+    /// Relics loaded since the squad formed.
+    squad_relics: Vec<String>,
+    /// The reward screen being filled in: rewards named, players heard from.
+    rewards: Option<(Vec<String>, HashSet<String>)>,
+    /// Whether the reward screen's cards are showing.
+    rewards_shown: bool,
 }
 
 impl LineParser {
+    /// The relic reward screen and the squad's relics.
+    fn relic_rewards(&mut self, line: &str, out: &mut Vec<LogEvent>) {
+        if let Some((_, member)) = line.split_once(SQUAD_MEMBER) {
+            if member.rsplit_once("squadCount=").is_some_and(|(_, n)| n.trim() == "1") {
+                self.squad_relics.clear();
+            }
+        } else if line.contains(RESOURCE_LOADED)
+            && let Some(start) = line.find(RELIC_PATH)
+            && let Some((relic, _)) = line[start + 1..].split_once(')')
+        {
+            if !self.squad_relics.iter().any(|r| r == relic) {
+                self.squad_relics.push(relic.to_string());
+                out.push(LogEvent::RelicLoaded(relic.to_string()));
+            }
+        } else if line.contains(REWARDS_REQUESTED) {
+            self.rewards = Some(Default::default());
+        } else if line.contains("VoidProjections: ")
+            && let Some((_, reward)) = line.split_once(GETS_REWARD)
+        {
+            let reward = super::item_database::store_item_path(reward.trim());
+            self.rewards.get_or_insert_default().0.push(reward);
+        } else if let Some((_, player)) = line.split_once(REWARD_INFO_FROM) {
+            self.rewards.get_or_insert_default().1.insert(player.trim().to_string());
+        } else if line.contains(REWARDS_SHOWN) {
+            let (known, players) = self.rewards.take().unwrap_or_default();
+            let players = players.len().max(known.len()).max(1);
+            out.push(LogEvent::RelicRewardsShown(RelicRewards { known, players, relics: self.squad_relics.clone() }));
+            self.rewards_shown = true;
+        } else if REWARDS_CLOSED.iter().any(|c| line.contains(c)) && std::mem::take(&mut self.rewards_shown) {
+            out.push(LogEvent::RelicRewardsClosed);
+        }
+    }
+
+    /// A line only the start of which came through (Proton's log cuts long
+    /// ones): a confirm dialog's question is then unknown.
+    pub fn cut(&mut self, start: &str) {
+        if start.contains(DIALOG_OPENED) && !start.contains(SERVER_WAIT) {
+            self.dialog_numbered = None;
+            self.dialog_at = line_time(start).unwrap_or(self.dialog_at);
+        }
+    }
+
     pub fn handle(&mut self, line: &str, out: &mut Vec<LogEvent>) {
+        self.relic_rewards(line, out);
         if is_login_line(line) {
             out.push(LogEvent::LoginComplete);
         }
         if let Some(name) = player_name(line) {
             out.push(LogEvent::PlayerName(name));
+        }
+        if let Some(language) = game_language(line) {
+            out.push(LogEvent::GameLanguage(language));
         }
         if let Some(name) = parse_whisper_username(line) {
             out.push(LogEvent::Whisper(name));
@@ -268,6 +382,8 @@ impl LineParser {
         }
         if line.contains(REROLL_SCREEN) {
             self.reroll_screen_at = line_time(line);
+            // The log's clock restarts with the game: dialogs count from here.
+            self.dialog_at = self.reroll_screen_at.unwrap_or(0.0);
         }
         if line.contains(SERVER_WAIT) {
             // A request sent by a "Yes" on the cycle screen: a cycle when its
@@ -276,10 +392,18 @@ impl LineParser {
                 && (0.0..REROLL_SESSION_SECS).contains(&(now - opened))
                 && (0.0..YES_TO_WAIT_SECS).contains(&(now - yes_at))
             {
-                out.push(if cycle { LogEvent::RivenCycled } else { LogEvent::RivenChosen });
+                out.push(match cycle {
+                    Some(true) => LogEvent::RivenCycled,
+                    Some(false) => LogEvent::RivenChosen,
+                    None => LogEvent::RivenSent,
+                });
             }
         } else if line.contains(DIALOG_OPENED) {
-            self.dialog_numbered = dialog_has_number(line);
+            let at = line_time(line).unwrap_or(f64::MAX);
+            if at >= self.dialog_at {
+                self.dialog_numbered = Some(dialog_has_number(line));
+                self.dialog_at = at;
+            }
         }
         if line.contains(DIALOG_YES) {
             self.yes = line_time(line).map(|t| (t, self.dialog_numbered));
@@ -428,8 +552,11 @@ fn run(override_path: Option<String>, tx: Sender<LogEvent>, stop: Arc<AtomicBool
                 }
                 // Only the login state is caught up: older whispers and trades
                 // were already handled (or missed) and would only repeat.
-                let (logged_in, name) = path.as_deref().map(catch_up).unwrap_or_default();
-                if (logged_in && tx.send(LogEvent::LoginComplete).is_err()) || name.is_some_and(|n| tx.send(LogEvent::PlayerName(n)).is_err()) {
+                let seen = path.as_deref().map(catch_up).unwrap_or_default();
+                if (seen.logged_in && tx.send(LogEvent::LoginComplete).is_err())
+                    || seen.name.is_some_and(|n| tx.send(LogEvent::PlayerName(n)).is_err())
+                    || seen.language.is_some_and(|l| tx.send(LogEvent::GameLanguage(l)).is_err())
+                {
                     return;
                 }
             }
@@ -499,9 +626,15 @@ fn run(override_path: Option<String>, tx: Sender<LogEvent>, stop: Arc<AtomicBool
             loop {
                 let mut events = Vec::new();
                 for text in proton.read() {
-                    for line in debug_lines(&text) {
-                        seen.add(line);
-                        parser.handle(line, &mut events);
+                    match text {
+                        super::proton_log::DebugText::Whole(text) => {
+                            for line in debug_lines(&text) {
+                                seen.add(line);
+                                parser.handle(line, &mut events);
+                            }
+                        }
+                        // EE.log's whole copy isn't marked seen: it's read later.
+                        super::proton_log::DebugText::Cut(start) => parser.cut(&start),
                     }
                 }
                 for e in events {
@@ -540,9 +673,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let log = dir.join("EE.log");
         std::fs::write(&log, b"1.0 Sys [Info]: boot\n\xff\xfe junk\n12.3 Sys [Info]: Logging in as Tenno\n").unwrap();
-        assert_eq!(catch_up(&log), (true, None));
-        std::fs::write(&log, b"1.0 Sys [Info]: boot\n2.0 Sys [Info]: Logged in Tenno\r\n").unwrap();
-        assert_eq!(catch_up(&log), (false, Some("Tenno".into())));
+        assert_eq!(catch_up(&log), CaughtUp { logged_in: true, ..Default::default() });
+        std::fs::write(&log, b"1.0 Sys [Info]: boot\n2.382 Sys [Info]: Using language: _de\r\n2.0 Sys [Info]: Logged in Tenno\r\n").unwrap();
+        assert_eq!(catch_up(&log), CaughtUp { logged_in: false, name: Some("Tenno".into()), language: Some("de".into()) });
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -625,6 +758,35 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_question_leaves_the_request_unknown() {
+        // From a real Proton log, game in Ukrainian: the cycle's question
+        // ("…за 900?") is cut before its cost; an earlier choice's question
+        // didn't have one either, so it mustn't decide.
+        let mut p = LineParser::default();
+        let mut ev = Vec::new();
+        p.handle("49.171 Sys [Info]: Created /Lotus/Interface/OmegaRerollSelection.swf", &mut ev);
+        p.handle("69.183 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Choose?, title= leftItem=/Menu/Confirm_Item_Yes, rightItem=/Menu/Confirm_Item_No)", &mut ev);
+        p.cut("71.529 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=\u{417}\u{43c}\u{456}\u{43d}\u{438}\u{442}\u{438} \u{445}\u{430}\u{440}");
+        p.handle("72.295 Script [Info]: Dialog.lua: Dialog::SendResult(4)", &mut ev);
+        p.handle("72.421 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=/Lotus/Language/Menu/NavBar_QuickMatchPleaseWait, title= leftItem=nil, rightItem=nil)", &mut ev);
+        // The next question is cut too, and EE.log's whole copy of the first
+        // arrives before its answer: still unknown.
+        p.cut("80.000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=\u{417}\u{443}\u{43f}");
+        p.handle("71.529 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Cycle it for 900?, title= leftItem=/Menu/Confirm_Item_Yes, rightItem=/Menu/Confirm_Item_No)", &mut ev);
+        p.handle("81.000 Script [Info]: Dialog.lua: Dialog::SendResult(4)", &mut ev);
+        p.handle("81.125 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=/Lotus/Language/Menu/NavBar_QuickMatchPleaseWait, title= leftItem=nil, rightItem=nil)", &mut ev);
+        assert!(matches!(ev.as_slice(), [LogEvent::RivenSent, LogEvent::RivenSent]));
+
+        // The game restarted (its clock with it): a new screen's dialogs count.
+        ev.clear();
+        p.handle("5.000 Sys [Info]: Created /Lotus/Interface/OmegaRerollSelection.swf", &mut ev);
+        p.handle("6.000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Cycle it for 900?, title= leftItem=/Menu/Confirm_Item_Yes, rightItem=/Menu/Confirm_Item_No)", &mut ev);
+        p.handle("6.500 Script [Info]: Dialog.lua: Dialog::SendResult(4)", &mut ev);
+        p.handle("6.625 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=/Lotus/Language/Menu/NavBar_QuickMatchPleaseWait, title= leftItem=nil, rightItem=nil)", &mut ev);
+        assert!(matches!(ev.as_slice(), [LogEvent::RivenCycled]));
+    }
+
+    #[test]
     fn riven_cycle_events() {
         // From a real log: the screen opens, a cycle is confirmed, then the
         // new roll is chosen; each request shows the wait dialog.
@@ -657,6 +819,53 @@ mod tests {
             p.handle(&line, &mut ev);
         }
         assert!(matches!(ev.as_slice(), [LogEvent::RivenCycled, LogEvent::RivenChosen, LogEvent::RivenCycled]));
+    }
+
+    #[test]
+    fn relic_reward_screen_events() {
+        // From a real log: a squad of four forms, each relic loads, then a
+        // client's reward screen (own reward named, the others only heard from).
+        let mut p = LineParser::default();
+        let mut ev = Vec::new();
+        for line in [
+            "1816.806 Sys [Info]: Resource load completed 0x3FAEC880 (/Lotus/StoreItems/Types/Game/Projections/T3VoidProjectionStyanaxPrimeBPlatinum) in one pass and 0.0s (I/O ~= 0.0%, inherited 22 of 22)",
+            "4573.099 Sys [Info]: Resource load completed 0x42D3EAD0 (/Lotus/Types/Game/Projections/T2VoidProjectionGyrePrimeABronze) in one pass and 0.0s (I/O ~= 100%, inherited 18 of 19)",
+            "4766.000 Net [Info]: AddSquadMember: 0xFFP, mm=A5B8994BC52180855820543A, squadCount=1",
+            "4925.713 Net [Info]: AddSquadMember: LtDANICH, mm=A49752CEEEC536582498D9C5, squadCount=2",
+            "4935.865 Sys [Info]: Resource load completed 0x42985780 (/Lotus/Types/Game/Projections/T2VoidProjectionGyrePrimeABronze) in one pass and 0.0s (I/O ~= 0.0%, inherited 18 of 19)",
+            "4939.022 Sys [Info]: Resource load completed 0x429C9530 (/Lotus/Types/Game/Projections/T2VoidProjectionChromaZephyrVaultABronze) in one pass and 0.7s (I/O ~= 0.0%, inherited 10 of 19)",
+            "4939.026 Sys [Info]: Resource load completed 0x429798B0 (/Lotus/Types/Game/Projections/T2VoidProjectionVorunaPrimeCPlatinum) in one pass and 0.0s (I/O ~= 0.4%, inherited 24 of 25)",
+            "4940.000 Sys [Info]: Resource load completed 0x42985781 (/Lotus/Types/Game/Projections/T2VoidProjectionVorunaPrimeCPlatinum) in one pass and 0.0s",
+            "5119.799 Sys [Info]: VoidProjections: OpenVoidProjectionRewardScreenRMI",
+            "5124.819 Sys [Info]: VoidProjections: GetVoidProjectionRewards",
+            "5125.012 Sys [Info]: VoidProjections: 5a4766b43ade7f7aa7dfabc5 gets reward /Lotus/StoreItems/Types/Recipes/WarframeRecipes/CalibanPrimeBlueprint",
+            "5125.012 Sys [Info]: VoidProjections: Client got reward info from 5a4766b43ade7f7aa7dfabc5",
+            "5125.012 Sys [Info]: VoidProjections: Still waiting on response from 5b68ad31113ac9a7db67263a",
+            "5125.154 Sys [Info]: VoidProjections: Client got reward info from 5dc4266062a4510e9c5ef3ac",
+            "5125.159 Sys [Info]: VoidProjections: Client got reward info from 5b68ad31113ac9a7db67263a",
+            "5125.259 Sys [Info]: VoidProjections: Client got reward info from 65a7bd125042052d150a7c42",
+            "5125.259 Script [Info]: ProjectionRewardChoice.lua: Got rewards",
+            "5140.258 Script [Info]: ProjectionRewardChoice.lua: Relic reward screen shut down",
+            "5140.266 Sys [Info]: VoidProjections: CloseVoidProjectionRewardScreen",
+        ] {
+            p.handle(line, &mut ev);
+        }
+        let loaded: Vec<&str> = ev.iter().filter_map(|e| if let LogEvent::RelicLoaded(r) = e { Some(r.as_str()) } else { None }).collect();
+        // Not the browsed StoreItems relic; a repeat counts once per squad.
+        assert_eq!(loaded.len(), 4);
+        let shown = ev.iter().find_map(|e| if let LogEvent::RelicRewardsShown(r) = e { Some(r) } else { None }).unwrap();
+        assert_eq!(shown.known, ["/Lotus/Types/Recipes/WarframeRecipes/CalibanPrimeBlueprint"]);
+        assert_eq!(shown.players, 4);
+        assert_eq!(
+            shown.relics,
+            [
+                "/Lotus/Types/Game/Projections/T2VoidProjectionGyrePrimeABronze",
+                "/Lotus/Types/Game/Projections/T2VoidProjectionChromaZephyrVaultABronze",
+                "/Lotus/Types/Game/Projections/T2VoidProjectionVorunaPrimeCPlatinum",
+            ],
+            "the squad's relics: the one loaded before the squad formed is gone"
+        );
+        assert_eq!(ev.iter().filter(|e| matches!(e, LogEvent::RelicRewardsClosed)).count(), 1, "both close lines close it once");
     }
 
     #[test]

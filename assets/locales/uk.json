@@ -583,6 +583,11 @@
     "Vault": "Сховище",
     "Where to farm": "Де фармити"
   },
+  "Relics: Reward screen": {
+    "{} of {} cards read": "Прочитано карток: {} з {}",
+    "The other cards can't be read in the game's language.": "Інші картки не прочитати мовою гри.",
+    "Relic rewards": "Нагороди з реліквій"
+  },
   "Wiki": {
     "‹ Back to results": "‹ Назад до результатів",
     "By item": "За предметом",

@@ -92,6 +92,15 @@ fn set_session(session: Option<Session>) {
 
 /// Sends a request. `auth` attaches the session token when signed in.
 pub fn request(api: Api, method: Method, path: &str, body: Option<&Value>, auth: bool) -> crate::Result<Value> {
+    send(api, method, path, body, auth, "en")
+}
+
+/// A GET with item names in `language` (warframe.market's code: `de`, `zh-hans`…).
+pub fn get_in(api: Api, path: &str, language: &str) -> crate::Result<Value> {
+    send(api, Method::GET, path, None, false, language)
+}
+
+fn send(api: Api, method: Method, path: &str, body: Option<&Value>, auth: bool, language: &str) -> crate::Result<Value> {
     let base = match api {
         Api::V1 => WFM_V1,
         Api::V2 => WFM_V2,
@@ -102,7 +111,7 @@ pub fn request(api: Api, method: Method, path: &str, body: Option<&Value>, auth:
         let mut req = http::client()
             .request(method.clone(), &url)
             .header("Platform", "pc")
-            .header("Language", "en")
+            .header("Language", language)
             .header("Accept", "application/json")
             .header("Crossplay", "true");
         if auth && let Some(s) = session() {
