@@ -47,17 +47,76 @@ jobs:
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Rename binary
+      - name: Copy binary
         shell: bash
-        run: cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "${{ matrix.asset }}"
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/${{ matrix.asset }}"
+
+      # Linux: a tarball laid out like ~/.local, and Debian and Fedora
+      # packages (configured in Cargo.toml), each with the desktop entry and icon.
+      - name: Install packaging tools
+        if: runner.os == 'Linux'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb,cargo-generate-rpm
+
+      - name: Package for Linux
+        if: runner.os == 'Linux'
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "fluffyframe") | .version')
+          root="fluffyframe-$version-linux-x86_64"
+          install -Dm755 "target/${{ matrix.target }}/release/fluffyframe" "$root/bin/fluffyframe"
+          install -Dm644 packaging/linux/fyi.fluffypunk.fluffyframe.desktop "$root/share/applications/fyi.fluffypunk.fluffyframe.desktop"
+          install -Dm644 assets/brand/icon-256.png "$root/share/icons/hicolor/256x256/apps/fyi.fluffypunk.fluffyframe.png"
+          install -Dm644 assets/brand/icon-dark.svg "$root/share/icons/hicolor/scalable/apps/fyi.fluffypunk.fluffyframe.svg"
+          install -Dm644 README.md "$root/README.md"
+          tar -czf "dist/$root.tar.gz" "$root"
+          cargo deb --no-build --target ${{ matrix.target }} --output dist/
+          cargo generate-rpm --target ${{ matrix.target }} --output dist/
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
-          path: ${{ matrix.asset }}
+          path: dist/*
+
+  # The pacman package, from the Linux tarball (packaging/arch/PKGBUILD).
+  arch:
+    needs: build
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: x86_64-unknown-linux-gnu
+          path: dist
+
+      - name: Build pacman package
+        run: |
+          tarball=$(ls dist/fluffyframe-*-linux-x86_64.tar.gz)
+          # pacman versions can't hold "-" (0.5.0-rc1 → 0.5.0_rc1).
+          version=$(basename "$tarball" | sed -E 's/^fluffyframe-(.*)-linux-x86_64\.tar\.gz$/\1/' | tr - _)
+          mkdir build
+          cp packaging/arch/PKGBUILD build/
+          cp "$tarball" build/fluffyframe-linux-x86_64.tar.gz
+          sha=$(sha256sum build/fluffyframe-linux-x86_64.tar.gz | cut -d' ' -f1)
+          sed -i -e "s/^pkgver=.*/pkgver=$version/" -e "s/^sha256sums=.*/sha256sums=('$sha')/" build/PKGBUILD
+          # makepkg won't run as root; the dependencies are only needed at run time.
+          useradd -m builder
+          chown -R builder build
+          su builder -c "cd build && makepkg --nodeps"
+          mkdir -p arch-dist
+          cp build/*.pkg.tar.zst arch-dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: arch-dist/*
 
   release:
-    needs: build
+    needs: [build, arch]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

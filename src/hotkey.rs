@@ -383,15 +383,22 @@ mod desktop_entry {
     /// the user's icon theme (Wayland shows windows with their entry's icon).
     pub fn ensure() -> std::io::Result<()> {
         let name = format!("{PORTAL_APP_ID}.desktop");
-        let system = ["/usr/share/applications", "/usr/local/share/applications"];
-        if system.iter().any(|d| std::path::Path::new(d).join(&name).is_file()) {
-            return Ok(());
-        }
         let Some(data) = data_dir() else { return Ok(()) };
-        install_icon(&data)?;
-        let path = data.join("applications").join(name);
+        let path = data.join("applications").join(&name);
         let exe = std::env::current_exe()?;
         let exe = exe.to_string_lossy();
+        let system = ["/usr/share/applications", "/usr/local/share/applications"];
+        if system.iter().any(|d| std::path::Path::new(d).join(&name).is_file()) {
+            // Installed as a package. An entry this app wrote for a loose
+            // binary would hide the package's (user entries come first) and
+            // start that binary instead: it goes.
+            if std::fs::read_to_string(&path).is_ok_and(|e| written_by_app(&e, &exe)) {
+                std::fs::remove_file(&path)?;
+                log::info!("removed {}: the installed package has its own", path.display());
+            }
+            return Ok(());
+        }
+        install_icon(&data)?;
         if path.is_file() && !std::fs::read_to_string(&path).is_ok_and(|e| written_before(&e, &exe)) {
             return Ok(());
         }
@@ -404,16 +411,24 @@ mod desktop_entry {
     }
 
     /// The app icon as `<id>.png` in the user's hicolor theme, unless it's
-    /// there already.
-    fn install_icon(data: &std::path::Path) -> std::io::Result<()> {
-        let path = data.join("icons/hicolor/256x256/apps").join(format!("{PORTAL_APP_ID}.png"));
-        if std::fs::read(&path).is_ok_and(|b| b == crate::assets::APP_ICON) {
-            return Ok(());
+    /// there already. The theme's folder is then made newer than the icon, as
+    /// the icon theme spec asks of installers: icon caches older than it
+    /// (`icon-theme.cache`, which don't list the icon) count as stale, so
+    /// docks and menus look the icon up in the folders.
+    pub(super) fn install_icon(data: &std::path::Path) -> std::io::Result<()> {
+        let theme = data.join("icons/hicolor");
+        let path = theme.join("256x256/apps").join(format!("{PORTAL_APP_ID}.png"));
+        if !std::fs::read(&path).is_ok_and(|b| b == crate::assets::APP_ICON) {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(&path, crate::assets::APP_ICON)?;
         }
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+        let modified = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified());
+        if modified(&theme)? < modified(&path)? {
+            std::fs::File::open(&theme)?.set_modified(std::time::SystemTime::now())?;
         }
-        std::fs::write(&path, crate::assets::APP_ICON)
+        Ok(())
     }
 
     /// The window's class is the entry's own name, so docks match the two.
@@ -424,9 +439,18 @@ mod desktop_entry {
     /// Whether `entry` is one an earlier version wrote, so may be replaced
     /// (for any build of the app: its `Exec` aside).
     pub(super) fn written_before(entry: &str, exe: &str) -> bool {
-        let others = |e: &str| e.lines().filter(|l| !l.starts_with("Exec=")).collect::<Vec<_>>().join("\n");
         let earlier = [entry_for(exe, APP_ID, None), entry_for(exe, APP_ID, Some(PORTAL_APP_ID))];
-        earlier.iter().any(|e| others(e) == others(entry))
+        earlier.iter().any(|e| same_but_exec(e, entry))
+    }
+
+    /// Whether this app wrote `entry`, now or earlier (for any build).
+    pub(super) fn written_by_app(entry: &str, exe: &str) -> bool {
+        written_before(entry, exe) || same_but_exec(&contents(exe), entry)
+    }
+
+    fn same_but_exec(a: &str, b: &str) -> bool {
+        let others = |e: &str| e.lines().filter(|l| !l.starts_with("Exec=")).collect::<Vec<_>>().join("\n");
+        others(a) == others(b)
     }
 
     /// An entry for `exe` whose windows have the class (Wayland: app id)
@@ -482,6 +506,29 @@ mod tests {
         assert!(desktop_entry::written_before(&with_icon, "/opt/fluffyframe"));
         assert!(!desktop_entry::written_before(&entry, "/opt/fluffyframe"), "already has the icon");
         assert!(!desktop_entry::written_before(&earlier.replace("Categories=Game;", "Categories=Game;Utility;"), "/x"));
+        // With a package installed, entries the app wrote go, the user's own stay.
+        assert!(desktop_entry::written_by_app(&entry, "/opt/fluffyframe") && desktop_entry::written_by_app(earlier, "/x"));
+        assert!(!desktop_entry::written_by_app(&entry.replace("Comment=Warframe companion", "Comment=Mine"), "/x"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn installing_the_icon_outdates_icon_caches() {
+        let data = std::env::temp_dir().join(format!("ff-icons-{}", std::process::id()));
+        let theme = data.join("icons/hicolor");
+        std::fs::create_dir_all(&theme).unwrap();
+        // A cache as old as the folder: it doesn't list the icon.
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::write(theme.join("icon-theme.cache"), b"").unwrap();
+        std::fs::File::open(theme.join("icon-theme.cache")).unwrap().set_modified(old).unwrap();
+        std::fs::File::open(&theme).unwrap().set_modified(old).unwrap();
+
+        desktop_entry::install_icon(&data).unwrap();
+        let modified = |p: &std::path::Path| std::fs::metadata(p).unwrap().modified().unwrap();
+        let icon = theme.join("256x256/apps/fyi.fluffypunk.fluffyframe.png");
+        assert!(modified(&theme) >= modified(&icon), "the theme folder is newer than the icon");
+        assert!(modified(&theme) > modified(&theme.join("icon-theme.cache")), "so the old cache is stale");
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

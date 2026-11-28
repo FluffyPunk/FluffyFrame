@@ -16,6 +16,12 @@ Warframe companion app. It is a native egui app with no Electron and no Node.
 
 There are portable binaries on [releases](https://github.com/FluffyPunk/FluffyFrame/releases). Just download and open.
 
+On Linux there are also packages with a menu entry and icon: a `.deb` (Debian, Ubuntu), an `.rpm` (Fedora), a `.pkg.tar.zst` (Arch, CachyOS: `sudo pacman -U fluffyframe-*.pkg.tar.zst`), and a tarball laid out like `~/.local`:
+
+```sh
+tar -xzf fluffyframe-*-linux-x86_64.tar.gz --strip-components=1 -C ~/.local
+```
+
 ```sh
 cargo run --release
 ```
@@ -118,7 +124,7 @@ Unique solutions: invirogations forecast(same as browse.wf)
 
 WIP:
 
-- the other in-game overlays (relic planner, riven, trade notification)
+- Trade notification overlay
 - Run analyzers - Profit-Taker, Tridolon, Arbitrations
 - Market Analytics and Missions/Enemies views
 - the custom theme builder and custom CSS

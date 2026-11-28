@@ -1,0 +1,28 @@
+# The pacman package, from the release tarball (.github/workflows/release.yml
+# sets pkgver and the checksum). By hand: put the tarball next to this file as
+# fluffyframe-linux-x86_64.tar.gz, set pkgver, and run `makepkg -si`.
+#
+# The display libraries are loaded at run time, not linked, so they are listed
+# by hand (as in Cargo.toml's .deb and .rpm).
+
+pkgname=fluffyframe
+pkgver=0.5.0
+pkgrel=1
+pkgdesc="Unofficial Warframe companion app"
+arch=('x86_64')
+url="https://github.com/FluffyPunk/FluffyFrame"
+license=('MIT')
+depends=('glibc' 'gcc-libs' 'wayland' 'libxkbcommon' 'libxkbcommon-x11' 'libx11' 'libxcursor' 'libxrandr' 'libxi')
+# Already stripped by the release build.
+options=('!strip' '!debug')
+source=("fluffyframe-linux-x86_64.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+    cd fluffyframe-*-linux-x86_64
+    install -Dm755 bin/fluffyframe "$pkgdir/usr/bin/fluffyframe"
+    install -Dm644 share/applications/fyi.fluffypunk.fluffyframe.desktop "$pkgdir/usr/share/applications/fyi.fluffypunk.fluffyframe.desktop"
+    install -Dm644 share/icons/hicolor/256x256/apps/fyi.fluffypunk.fluffyframe.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/fyi.fluffypunk.fluffyframe.png"
+    install -Dm644 share/icons/hicolor/scalable/apps/fyi.fluffypunk.fluffyframe.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/fyi.fluffypunk.fluffyframe.svg"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/fluffyframe/README.md"
+}

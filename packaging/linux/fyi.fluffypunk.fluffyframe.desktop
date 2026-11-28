@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=FluffyFrame
+Comment=Warframe companion
+Exec=fluffyframe
+Terminal=false
+Categories=Game;
+StartupWMClass=fyi.fluffypunk.fluffyframe
+Icon=fyi.fluffypunk.fluffyframe
