@@ -89,6 +89,15 @@ fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     ui.add_space(2.0);
 }
 
+/// A "?" that explains its row on hover.
+fn hint(ui: &mut Ui, text: &str) {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+    let color = if resp.hovered() { ACCENT() } else { TEXT_MUTED() };
+    ui.painter().circle_stroke(rect.center(), 6.5, egui::Stroke::new(1.0, color));
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "?", egui::FontId::proportional(10.0), color);
+    resp.on_hover_text(text);
+}
+
 fn toggle(ui: &mut Ui, label: &str, value: &mut bool) {
     row(ui, label, |ui| {
         ui.checkbox(value, "");
@@ -207,8 +216,7 @@ impl SettingsView {
                 s.setup_complete = false;
             }
         });
-        self.hotkey(m, backend, s, crate::hotkey::Action::CheckRiven);
-        self.hotkey(m, backend, s, crate::hotkey::Action::ReviewTrade);
+        self.hotkeys(m, backend, s);
         self.overlay(m, backend, s);
         m.panel(tr("Startup"), |ui| {
             row(ui, tr("Open on"), |ui| {
@@ -224,87 +232,112 @@ impl SettingsView {
         });
     }
 
-    fn hotkey(&mut self, m: &mut Masonry, backend: &Backend, s: &mut Settings, action: crate::hotkey::Action) {
+    /// Every hotkey in one box: a row each, what it does in a hint tooltip.
+    fn hotkeys(&mut self, m: &mut Masonry, backend: &Backend, s: &mut Settings) {
         use crate::hotkey::{self, Action, Status};
-        let (title, about) = match action {
-            Action::CheckRiven => (
-                tr("Riven hotkey"),
-                tr("Press it on the riven cycle screen to read the new roll at once, instead of waiting ~10 s for the game log."),
-            ),
-            Action::ReviewTrade => (
-                tr("Review hotkey"),
-                tr("Press it after a trade to leave its partner a positive warframe.market review. Partners you already reviewed are skipped."),
-            ),
-        };
-        m.panel(title, |ui| {
+        m.panel(tr("Hotkeys"), |ui| {
             let note = |ui: &mut Ui, text: &str| {
                 ui.label(RichText::new(text).size(11.5).color(TEXT_MUTED()));
             };
-            note(ui, about);
-            ui.add_space(4.0);
-            let status = backend.hotkeys.status(action);
-            if backend.hotkeys.desktop_owned(action) {
-                row(ui, tr("Key"), |ui| match &status {
-                    Status::Portal(key) if !key.is_empty() => {
-                        ui.label(RichText::new(key).strong());
-                    }
-                    Status::Starting => {
-                        ui.spinner();
-                    }
-                    // Hyprland doesn't tell the portal: look in its binds.
-                    _ => match backend.hotkeys.desktop_key(action) {
-                        Some(key) => {
-                            ui.label(RichText::new(key).strong());
+            // Desktop-owned keys (Linux), and those not bound yet.
+            let mut owned: Vec<Action> = Vec::new();
+            let mut unbound: Vec<Action> = Vec::new();
+            for action in Action::ALL {
+                let (name, about) = match action {
+                    Action::CheckRiven => (
+                        tr("Check riven"),
+                        tr("Press it on the riven cycle screen to read the new roll at once, instead of waiting ~10 s for the game log."),
+                    ),
+                    Action::ReviewTrade => (
+                        tr("Review trade"),
+                        tr("Press it after a trade to leave its partner a positive warframe.market review. Partners you already reviewed are skipped."),
+                    ),
+                };
+                let status = backend.hotkeys.status(action);
+                let desktop = backend.hotkeys.desktop_owned(action);
+                let recording = self.recording_hotkey == Some(action);
+                ui.horizontal(|ui| {
+                    ui.label(name).on_hover_text(about);
+                    hint(ui, about);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if desktop {
+                            owned.push(action);
+                            let key = match &status {
+                                Status::Portal(key) if !key.is_empty() => Some(key.clone()),
+                                Status::Starting => {
+                                    ui.spinner();
+                                    return;
+                                }
+                                // Hyprland doesn't tell the portal: look in its binds.
+                                _ => backend.hotkeys.desktop_key(action),
+                            };
+                            match key {
+                                Some(key) => {
+                                    ui.label(RichText::new(key).strong()).on_hover_text(tr("Your desktop owns this key: change it in its keyboard shortcut settings."));
+                                }
+                                None => {
+                                    ui.label(RichText::new(tr("Not bound")).color(WARNING()));
+                                    unbound.push(action);
+                                }
+                            }
+                            return;
                         }
-                        None => {
-                            ui.label(RichText::new(tr("Set in your desktop")).color(TEXT_SECONDARY()));
-                        }
-                    },
-                });
-                #[cfg(target_os = "linux")]
-                {
-                    row(ui, tr("Shortcut"), |ui| {
-                        ui.add(egui::Label::new(RichText::new(hotkey::portal_shortcut(action)).monospace().size(11.5)).selectable(true));
-                    });
-                    note(ui, tr("Your desktop owns this key: change it in its keyboard shortcut settings."));
-                    let bind = hyprland_bind(hotkey::combo(s, action), action);
-                    note(ui, &trf(tr("On Hyprland, bind the shortcut above in its config, e.g. `{}`"), &[&bind]));
-                }
-                return;
-            }
-            let recording = self.recording_hotkey == Some(action);
-            row(ui, tr("Key"), |ui| {
-                if kit::ghost_button(ui, tr("Reset")).clicked() {
-                    *hotkey::combo_mut(s, action) = hotkey::combo(&Settings::default(), action).to_string();
-                    self.recording_hotkey = None;
-                }
-                let label = if recording { tr("Press a key…") } else { hotkey::combo(s, action) };
-                if kit::ghost_button(ui, label).clicked() {
-                    self.recording_hotkey = if recording { None } else { Some(action) };
-                }
-            });
-            if recording {
-                let pressed = ui.input(|i| {
-                    i.events.iter().find_map(|e| match e {
-                        egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
-                        _ => None,
-                    })
-                });
-                match pressed {
-                    Some((egui::Key::Escape, _)) => self.recording_hotkey = None,
-                    Some((key, modifiers)) => match hotkey::combo_of(modifiers, key) {
-                        Some(combo) => {
-                            *hotkey::combo_mut(s, action) = combo;
+                        if kit::ghost_button(ui, tr("Reset")).clicked() {
+                            *hotkey::combo_mut(s, action) = hotkey::combo(&Settings::default(), action).to_string();
                             self.recording_hotkey = None;
                         }
-                        None => note(ui, tr("That key can't be a global hotkey.")),
-                    },
-                    None => note(ui, tr("Hold the modifiers and press the key; Esc cancels.")),
+                        let label = if recording { tr("Press a key…") } else { hotkey::combo(s, action) };
+                        if kit::ghost_button(ui, label).clicked() {
+                            self.recording_hotkey = if recording { None } else { Some(action) };
+                        }
+                    });
+                });
+                #[cfg(target_os = "linux")]
+                if unbound.contains(&action) {
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.add(egui::Label::new(RichText::new(hotkey::portal_shortcut(action)).monospace().size(11.5)).selectable(true))
+                            .on_hover_text(tr("The shortcut to bind: select it to copy."));
+                    });
                 }
+                if recording {
+                    let pressed = ui.input(|i| {
+                        i.events.iter().find_map(|e| match e {
+                            egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
+                            _ => None,
+                        })
+                    });
+                    match pressed {
+                        Some((egui::Key::Escape, _)) => self.recording_hotkey = None,
+                        Some((key, modifiers)) => match hotkey::combo_of(modifiers, key) {
+                            Some(combo) => {
+                                *hotkey::combo_mut(s, action) = combo;
+                                self.recording_hotkey = None;
+                            }
+                            None => note(ui, tr("That key can't be a global hotkey.")),
+                        },
+                        None => note(ui, tr("Hold the modifiers and press the key; Esc cancels.")),
+                    }
+                }
+                if let Status::Failed(e) = &status {
+                    ui.label(RichText::new(trf(tr("Couldn't register this key: {}"), &[e])).size(12.0).color(WARNING()));
+                }
+                ui.add_space(4.0);
             }
-            if let Status::Failed(e) = &status {
-                ui.label(RichText::new(trf(tr("Couldn't register this key: {}"), &[e])).size(12.0).color(WARNING()));
+            // How desktop-owned keys are bound or changed, whether or not they are yet.
+            #[cfg(target_os = "linux")]
+            if let Some(&first) = unbound.first().or(owned.first()) {
+                ui.separator();
+                if unbound.is_empty() {
+                    note(ui, tr("Your desktop owns these keys: change them in its keyboard shortcut settings (KDE, GNOME)."));
+                } else {
+                    note(ui, tr("Your desktop owns these keys: bind each shortcut shown above to a key in its keyboard shortcut settings (KDE, GNOME)."));
+                }
+                let bind = hyprland_bind(hotkey::combo(s, first), first);
+                note(ui, &trf(tr("On Hyprland, add a bind for each to its config, e.g. `{}`"), &[&bind]));
             }
+            #[cfg(not(target_os = "linux"))]
+            let _ = (&owned, &unbound);
         });
     }
 
