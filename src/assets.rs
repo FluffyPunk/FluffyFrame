@@ -16,7 +16,7 @@ pub const DUCATS_SMALL: ImageSource<'static> = include_image!("../assets/icons/d
 pub const AYA: ImageSource<'static> = include_image!("../assets/icons/aya.webp");
 pub const VITUS: ImageSource<'static> = include_image!("../assets/icons/vitus.png");
 pub const RIVEN: ImageSource<'static> = include_image!("../assets/icons/riven.png");
-pub const TRADE: ImageSource<'static> = include_image!("../assets/icons/trade.png");
+pub const TRADE: ImageSource<'static> = include_image!("../assets/icons/nav/feedback.png");
 pub const RELIC: ImageSource<'static> = include_image!("../assets/icons/IconRelic256.png");
 pub const MASTERY: ImageSource<'static> = include_image!("../assets/icons/Mastery.png");
 pub const ENDO: ImageSource<'static> = include_image!("../assets/icons/endo.png");
@@ -64,20 +64,23 @@ pub fn element_icon(tag: &str) -> Option<ImageSource<'static>> {
     })
 }
 
+/// A view's icon. These are only drawn small (24 points in the sidebar), so
+/// they ship pre-shrunk to 48 px: the GPU scaling a 512 px image down to
+/// 24 px without mipmaps (egui-wgpu has none) skips texels and looks jagged.
 pub fn view_icon(view: ViewName) -> ImageSource<'static> {
     match view {
         ViewName::Dashboard | ViewName::Setup => include_image!("../assets/icons/Dashboard.svg"),
-        ViewName::Inventory => include_image!("../assets/icons/IconWarframe_256.png"),
-        ViewName::Foundry => include_image!("../assets/icons/Foundry.png"),
-        ViewName::Mastery => include_image!("../assets/icons/Mastery_bw2.png"),
-        ViewName::Stats => include_image!("../assets/icons/Stats.png"),
-        ViewName::World => include_image!("../assets/icons/Navigation.png"),
+        ViewName::Inventory => include_image!("../assets/icons/nav/inventory.png"),
+        ViewName::Foundry => include_image!("../assets/icons/nav/foundry.png"),
+        ViewName::Mastery => include_image!("../assets/icons/nav/mastery.png"),
+        ViewName::Stats => include_image!("../assets/icons/nav/stats.png"),
+        ViewName::World => include_image!("../assets/icons/nav/world.png"),
         ViewName::Syndicates => include_image!("../assets/icons/Syndicates.svg"),
-        ViewName::Market => include_image!("../assets/icons/Market.png"),
-        ViewName::Relics => include_image!("../assets/icons/IconRelic256.png"),
+        ViewName::Market => include_image!("../assets/icons/nav/market.png"),
+        ViewName::Relics => include_image!("../assets/icons/nav/relics.png"),
         ViewName::Wiki => include_image!("../assets/icons/Wiki.svg"),
-        ViewName::Rivens => include_image!("../assets/icons/Rivens.png"),
-        ViewName::Settings => include_image!("../assets/icons/Settings.png"),
+        ViewName::Rivens => include_image!("../assets/icons/nav/rivens.png"),
+        ViewName::Settings => include_image!("../assets/icons/nav/settings.png"),
     }
 }
 

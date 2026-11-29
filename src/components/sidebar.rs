@@ -39,26 +39,41 @@ fn nav_item(ui: &mut Ui, selected: bool, collapsed: bool, icon: egui::ImageSourc
     if collapsed { resp.on_hover_text(label) } else { resp }
 }
 
-pub fn show(ui: &mut Ui, current: &mut ViewName, hidden: &[String], collapsed: &mut bool) {
+/// How the sidebar is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Kept open beside the page.
+    Pinned,
+    /// Icons only.
+    Collapsed,
+    /// Opened over the page while hovered.
+    Peek,
+}
+
+/// Draws the sidebar; true when its pin button was clicked.
+pub fn show(ui: &mut Ui, current: &mut ViewName, hidden: &[String], mode: Mode) -> bool {
+    let collapsed = mode == Mode::Collapsed;
     ui.add_space(14.0);
-    let label = if *collapsed { "›".to_string() } else { format!("‹   {}", tr("Collapse")) };
+    let label = match mode {
+        Mode::Pinned => format!("‹   {}", tr("Collapse")),
+        Mode::Collapsed => "›".to_string(),
+        Mode::Peek => format!("›   {}", tr("Keep open")),
+    };
     let resp = ui.add(egui::Label::new(RichText::new(label).font(FontId::new(15.0, theme::display())).color(TEXT_SECONDARY())).sense(Sense::click()));
-    if resp.clicked() {
-        *collapsed = !*collapsed;
-    }
+    let toggled = resp.clicked();
     ui.add_space(10.0);
     for view in ViewName::SIDEBAR {
         if view.hideable() && hidden.iter().any(|h| h == view.id()) {
             continue;
         }
-        if nav_item(ui, *current == view, *collapsed, assets::view_icon(view), view.label()).clicked() {
+        if nav_item(ui, *current == view, collapsed, assets::view_icon(view), view.label()).clicked() {
             *current = view;
         }
         ui.add_space(3.0);
     }
     ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
         ui.add_space(12.0);
-        let feedback = nav_item(ui, false, *collapsed, assets::TRADE, tr("Feedback"));
+        let feedback = nav_item(ui, false, collapsed, assets::TRADE, tr("Feedback"));
         if feedback.clicked() {
             ui.ctx().open_url(egui::OpenUrl::new_tab(format!("{}/issues", fluffyframe_core::config::app_meta::REPO_URL)));
         }
@@ -66,4 +81,5 @@ pub fn show(ui: &mut Ui, current: &mut ViewName, hidden: &[String], collapsed: &
     let r = ui.max_rect();
     ui.painter().vline(r.right() + 7.0, r.y_range(), Stroke::new(1.0, BORDER()));
     let _ = ui::caption;
+    toggled
 }

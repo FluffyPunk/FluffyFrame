@@ -15,7 +15,10 @@ pub struct FluffyFrameApp {
     state: AppState,
     views: Views,
     current: ViewName,
+    /// Collapsed to icons, opening over the page while hovered (else kept open).
     sidebar_collapsed: bool,
+    /// The collapsed sidebar is open over the page.
+    sidebar_peek: bool,
     item_modal: crate::components::item_modal::ItemModal,
 }
 
@@ -38,7 +41,7 @@ impl FluffyFrameApp {
             ViewName::Setup
         };
         let backend = Backend::start(cc.egui_ctx.clone(), settings);
-        Self { backend, state: AppState::new(), views: Views::default(), current, sidebar_collapsed: false, item_modal: Default::default() }
+        Self { backend, state: AppState::new(), views: Views::default(), current, sidebar_collapsed: true, sidebar_peek: false, item_modal: Default::default() }
     }
 }
 
@@ -74,13 +77,19 @@ impl eframe::App for FluffyFrameApp {
         });
         if self.current != ViewName::Setup {
             let width = if self.sidebar_collapsed { sidebar::COLLAPSED_WIDTH } else { sidebar::WIDTH };
-            egui::Panel::left("sidebar")
+            let mode = if self.sidebar_collapsed { sidebar::Mode::Collapsed } else { sidebar::Mode::Pinned };
+            let panel = egui::Panel::left("sidebar")
                 .resizable(false)
                 .exact_size(width)
                 .frame(egui::Frame::new().fill(theme::BG_SIDEBAR()).inner_margin(Margin::symmetric(8, 0)))
-                .show(ui, |ui| {
-                    sidebar::show(ui, &mut self.current, &settings.hidden_views, &mut self.sidebar_collapsed);
-                });
+                .show(ui, |ui| sidebar::show(ui, &mut self.current, &settings.hidden_views, mode));
+            if panel.inner {
+                self.sidebar_collapsed = !self.sidebar_collapsed;
+                self.sidebar_peek = false;
+            }
+            if self.sidebar_collapsed {
+                self.sidebar_peek(ui, panel.response.rect, &settings.hidden_views);
+            }
         }
         let content = egui::Frame::new().fill(theme::BG_BASE()).inner_margin(Margin { left: 28, right: 20, top: 18, bottom: 8 });
         egui::CentralPanel::default().frame(content).show(ui, |ui| {
@@ -90,5 +99,34 @@ impl eframe::App for FluffyFrameApp {
         });
         self.item_modal.show(ui.ctx(), &mut self.state, &self.backend);
         toasts::show(ui.ctx(), &mut self.state);
+    }
+}
+
+impl FluffyFrameApp {
+    /// Opens the collapsed sidebar over the page while the pointer is on it,
+    /// so the page doesn't move.
+    fn sidebar_peek(&mut self, ui: &mut egui::Ui, rail: egui::Rect, hidden: &[String]) {
+        let open = egui::Rect::from_min_size(rail.min, egui::vec2(sidebar::WIDTH, rail.height()));
+        let pointer = ui.ctx().input(|i| i.pointer.hover_pos());
+        let area = if self.sidebar_peek { open } else { rail };
+        self.sidebar_peek = pointer.is_some_and(|p| area.contains(p));
+        if !self.sidebar_peek {
+            return;
+        }
+        let pinned = egui::Area::new(egui::Id::unique("sidebar-peek"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(open.min)
+            .show(ui.ctx(), |ui| {
+                ui.painter().rect_filled(open, 0.0, theme::BG_SIDEBAR());
+                ui.scope_builder(egui::UiBuilder::new().max_rect(open.shrink2(egui::vec2(8.0, 0.0))), |ui| {
+                    sidebar::show(ui, &mut self.current, hidden, sidebar::Mode::Peek)
+                })
+                .inner
+            })
+            .inner;
+        if pinned {
+            self.sidebar_collapsed = false;
+            self.sidebar_peek = false;
+        }
     }
 }

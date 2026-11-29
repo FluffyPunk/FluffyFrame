@@ -1,6 +1,7 @@
 {
   "App shell": {
     "Collapse": "Згорнути",
+    "Keep open": "Не згортати",
     "EE.log found": "EE.log знайдено",
     "EE.log not found": "EE.log не знайдено",
     "Feedback": "Відгук",
