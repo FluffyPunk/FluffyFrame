@@ -70,6 +70,9 @@ pub struct Settings {
     /// The "check riven" hotkey ("Ctrl+Alt+R"). On Wayland the desktop owns
     /// the key: this is only the one asked for.
     pub riven_hotkey: String,
+    /// The "review last trade" hotkey: a positive warframe.market review for
+    /// the last trade's partner. On Wayland, like the riven one.
+    pub review_hotkey: String,
     /// The in-game overlay (a riven cycle's rolls over the game).
     pub overlay_enabled: bool,
     /// Monitor the overlay goes on (None: Wayland compositors pick the focused
@@ -141,6 +144,7 @@ impl Default for Settings {
             inventory_rows: false,
             riven_compact: false,
             riven_hotkey: "Ctrl+Alt+R".into(),
+            review_hotkey: "Ctrl+Alt+P".into(),
             overlay_enabled: true,
             overlay_monitor: None,
             overlay_layout: OverlayLayout::default(),

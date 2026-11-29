@@ -28,8 +28,8 @@ pub struct SettingsView {
     tab: Tab,
     ee_log_edit: Option<String>,
     fissure_mission: String,
-    /// The riven hotkey button waits for the new key.
-    recording_hotkey: bool,
+    /// The hotkey whose button waits for the new key.
+    recording_hotkey: Option<crate::hotkey::Action>,
     /// Monitors for the overlay picker, listed when the panel is first shown.
     monitors: Option<Vec<fluffyframe_overlay::Monitor>>,
 }
@@ -147,8 +147,11 @@ impl SettingsView {
         if !s.overlay_enabled && before.overlay_enabled {
             backend.overlay.hide();
         }
-        if s.riven_hotkey != before.riven_hotkey {
-            backend.hotkey.set(&s.riven_hotkey);
+        for action in crate::hotkey::Action::ALL {
+            let combo = crate::hotkey::combo(&s, action);
+            if combo != crate::hotkey::combo(&before, action) {
+                backend.hotkeys.set(action, combo);
+            }
         }
         if serde_json::to_string(&s).ok() != serde_json::to_string(&before).ok() {
             stores::update_settings(backend, |cur| *cur = s);
@@ -204,7 +207,8 @@ impl SettingsView {
                 s.setup_complete = false;
             }
         });
-        self.riven_hotkey(m, backend, s);
+        self.hotkey(m, backend, s, crate::hotkey::Action::CheckRiven);
+        self.hotkey(m, backend, s, crate::hotkey::Action::ReviewTrade);
         self.overlay(m, backend, s);
         m.panel(tr("Startup"), |ui| {
             row(ui, tr("Open on"), |ui| {
@@ -220,16 +224,26 @@ impl SettingsView {
         });
     }
 
-    fn riven_hotkey(&mut self, m: &mut Masonry, backend: &Backend, s: &mut Settings) {
-        use crate::hotkey::{self, Status};
-        m.panel(tr("Riven hotkey"), |ui| {
+    fn hotkey(&mut self, m: &mut Masonry, backend: &Backend, s: &mut Settings, action: crate::hotkey::Action) {
+        use crate::hotkey::{self, Action, Status};
+        let (title, about) = match action {
+            Action::CheckRiven => (
+                tr("Riven hotkey"),
+                tr("Press it on the riven cycle screen to read the new roll at once, instead of waiting ~10 s for the game log."),
+            ),
+            Action::ReviewTrade => (
+                tr("Review hotkey"),
+                tr("Press it after a trade to leave its partner a positive warframe.market review. Partners you already reviewed are skipped."),
+            ),
+        };
+        m.panel(title, |ui| {
             let note = |ui: &mut Ui, text: &str| {
                 ui.label(RichText::new(text).size(11.5).color(TEXT_MUTED()));
             };
-            note(ui, tr("Press it on the riven cycle screen to read the new roll at once, instead of waiting ~10 s for the game log."));
+            note(ui, about);
             ui.add_space(4.0);
-            let status = backend.hotkey.status();
-            if backend.hotkey.desktop_owned() {
+            let status = backend.hotkeys.status(action);
+            if backend.hotkeys.desktop_owned(action) {
                 row(ui, tr("Key"), |ui| match &status {
                     Status::Portal(key) if !key.is_empty() => {
                         ui.label(RichText::new(key).strong());
@@ -238,7 +252,7 @@ impl SettingsView {
                         ui.spinner();
                     }
                     // Hyprland doesn't tell the portal: look in its binds.
-                    _ => match backend.hotkey.desktop_key() {
+                    _ => match backend.hotkeys.desktop_key(action) {
                         Some(key) => {
                             ui.label(RichText::new(key).strong());
                         }
@@ -250,24 +264,26 @@ impl SettingsView {
                 #[cfg(target_os = "linux")]
                 {
                     row(ui, tr("Shortcut"), |ui| {
-                        ui.add(egui::Label::new(RichText::new(crate::hotkey::portal_shortcut()).monospace().size(11.5)).selectable(true));
+                        ui.add(egui::Label::new(RichText::new(hotkey::portal_shortcut(action)).monospace().size(11.5)).selectable(true));
                     });
                     note(ui, tr("Your desktop owns this key: change it in its keyboard shortcut settings."));
-                    note(ui, &trf(tr("On Hyprland, bind the shortcut above in its config, e.g. `{}`"), &[&hyprland_bind(&s.riven_hotkey)]));
+                    let bind = hyprland_bind(hotkey::combo(s, action), action);
+                    note(ui, &trf(tr("On Hyprland, bind the shortcut above in its config, e.g. `{}`"), &[&bind]));
                 }
                 return;
             }
+            let recording = self.recording_hotkey == Some(action);
             row(ui, tr("Key"), |ui| {
                 if kit::ghost_button(ui, tr("Reset")).clicked() {
-                    s.riven_hotkey = Settings::default().riven_hotkey;
-                    self.recording_hotkey = false;
+                    *hotkey::combo_mut(s, action) = hotkey::combo(&Settings::default(), action).to_string();
+                    self.recording_hotkey = None;
                 }
-                let label = if self.recording_hotkey { tr("Press a key…") } else { s.riven_hotkey.as_str() };
+                let label = if recording { tr("Press a key…") } else { hotkey::combo(s, action) };
                 if kit::ghost_button(ui, label).clicked() {
-                    self.recording_hotkey = !self.recording_hotkey;
+                    self.recording_hotkey = if recording { None } else { Some(action) };
                 }
             });
-            if self.recording_hotkey {
+            if recording {
                 let pressed = ui.input(|i| {
                     i.events.iter().find_map(|e| match e {
                         egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
@@ -275,11 +291,11 @@ impl SettingsView {
                     })
                 });
                 match pressed {
-                    Some((egui::Key::Escape, _)) => self.recording_hotkey = false,
+                    Some((egui::Key::Escape, _)) => self.recording_hotkey = None,
                     Some((key, modifiers)) => match hotkey::combo_of(modifiers, key) {
                         Some(combo) => {
-                            s.riven_hotkey = combo;
-                            self.recording_hotkey = false;
+                            *hotkey::combo_mut(s, action) = combo;
+                            self.recording_hotkey = None;
                         }
                         None => note(ui, tr("That key can't be a global hotkey.")),
                     },
@@ -537,13 +553,13 @@ impl SettingsView {
     }
 }
 
-/// A `hyprland.conf` line binding the riven hotkey's portal shortcut to
+/// A `hyprland.conf` line binding `action`'s portal shortcut to
 /// `combo` ("Ctrl+Alt+R" →
 /// "bind = CTRL ALT, R, global, fyi.fluffypunk.fluffyframe:check-riven").
 #[cfg(target_os = "linux")]
-fn hyprland_bind(combo: &str) -> String {
+fn hyprland_bind(combo: &str, action: crate::hotkey::Action) -> String {
     let mut parts: Vec<String> = combo.split('+').map(|p| p.trim().to_uppercase()).collect();
     let key = parts.pop().unwrap_or_default();
     let mods: Vec<&str> = parts.iter().map(|m| if m == "CTRL" || m == "CONTROL" { "CTRL" } else { m.as_str() }).collect();
-    format!("bind = {}, {key}, global, {}", mods.join(" "), crate::hotkey::portal_shortcut())
+    format!("bind = {}, {key}, global, {}", mods.join(" "), crate::hotkey::portal_shortcut(action))
 }

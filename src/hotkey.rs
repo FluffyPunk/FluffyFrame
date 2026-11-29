@@ -1,14 +1,16 @@
-//! The global "check riven" hotkey: reads the inventory at once for the roll
-//! on the riven cycle screen, which EE.log reports only ~10 s late (the game
-//! writes it in batches).
+//! The app's global hotkeys ([`Action`]): "check riven" reads the inventory
+//! at once for the roll on the riven cycle screen, which EE.log reports only
+//! ~10 s late (the game writes it in batches); "review trade" leaves a
+//! positive warframe.market review for the last trade's partner.
 //!
-//! - Windows, X11, macOS: the key in settings, registered with the system;
-//!   changing the setting registers the new key.
-//! - Wayland: the desktop portal's global shortcuts (Hyprland, KDE, GNOME 48+).
-//!   The compositor owns the key: the setting is only the one asked for on
-//!   first use; KDE and GNOME change it in their shortcut settings, Hyprland
-//!   in its config. Hyprland doesn't tell the portal the key: it is looked up
-//!   in Hyprland's own list of binds ([`Hotkey::desktop_key`]).
+//! - Windows, X11, macOS: the keys in settings, registered with the system;
+//!   changing a setting registers the new key.
+//! - Wayland: the desktop portal's global shortcuts (Hyprland, KDE, GNOME 48+),
+//!   all bound in one session. The compositor owns the keys: the settings are
+//!   only the ones asked for on first use; KDE and GNOME change them in their
+//!   shortcut settings, Hyprland in its config. Hyprland doesn't tell the
+//!   portal the keys: they are looked up in Hyprland's own list of binds
+//!   ([`Hotkeys::desktop_key`]).
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,11 +18,56 @@ use std::sync::{Arc, Mutex};
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 
-/// The shortcut's id with the portal.
-#[cfg(target_os = "linux")]
-pub const PORTAL_ID: &str = "check-riven";
+/// What a hotkey does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    CheckRiven,
+    ReviewTrade,
+}
 
-/// Where the hotkey stands, for settings.
+impl Action {
+    pub const ALL: [Action; 2] = [Action::CheckRiven, Action::ReviewTrade];
+
+    fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The shortcut's id with the portal.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    fn portal_id(self) -> &'static str {
+        match self {
+            Action::CheckRiven => "check-riven",
+            Action::ReviewTrade => "review-trade",
+        }
+    }
+
+    /// What the desktop's shortcut settings call it.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    fn description(self) -> &'static str {
+        match self {
+            Action::CheckRiven => "Check the riven being cycled",
+            Action::ReviewTrade => "Review the last trade's partner on warframe.market",
+        }
+    }
+}
+
+/// `action`'s key in `settings`.
+pub fn combo(settings: &fluffyframe_core::config::settings::Settings, action: Action) -> &str {
+    match action {
+        Action::CheckRiven => &settings.riven_hotkey,
+        Action::ReviewTrade => &settings.review_hotkey,
+    }
+}
+
+/// `action`'s key in `settings`, to change it.
+pub fn combo_mut(settings: &mut fluffyframe_core::config::settings::Settings, action: Action) -> &mut String {
+    match action {
+        Action::CheckRiven => &mut settings.riven_hotkey,
+        Action::ReviewTrade => &mut settings.review_hotkey,
+    }
+}
+
+/// Where a hotkey stands, for settings.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Status {
     Starting,
@@ -33,14 +80,18 @@ pub enum Status {
     Failed(String),
 }
 
-/// Keeps the hotkey registered while alive.
-pub struct Hotkey {
-    status: Arc<Mutex<Status>>,
+type Statuses = [Mutex<Status>; Action::ALL.len()];
+/// A key looked up with the desktop (None: not found), and when.
+type DesktopKey = Mutex<Option<(std::time::Instant, Option<String>)>>;
+
+/// Keeps the hotkeys registered while alive.
+pub struct Hotkeys {
+    status: Arc<Statuses>,
     /// Windows, X11, macOS; `None` through the portal or when the system
     /// refused a manager.
     native: Option<Mutex<Native>>,
-    /// The last key looked up with the desktop, and when.
-    desktop_key: Mutex<Option<(std::time::Instant, Option<String>)>>,
+    /// Per action, the last key looked up with the desktop, and when.
+    desktop_key: [DesktopKey; Action::ALL.len()],
 }
 
 /// How long a key looked up with the desktop is reused (settings ask every frame).
@@ -48,9 +99,9 @@ const DESKTOP_KEY_FOR: std::time::Duration = std::time::Duration::from_secs(3);
 
 struct Native {
     manager: GlobalHotKeyManager,
-    current: Option<HotKey>,
-    /// The id the event handler answers to.
-    id: Arc<AtomicU32>,
+    current: [Option<HotKey>; Action::ALL.len()],
+    /// The ids the event handler answers to, per action (0: none).
+    ids: Arc<[AtomicU32; Action::ALL.len()]>,
 }
 
 /// `combo` ("Ctrl+Alt+R") as a hotkey, or why it isn't one.
@@ -81,105 +132,124 @@ pub fn combo_of(modifiers: egui::Modifiers, key: egui::Key) -> Option<String> {
     })
 }
 
-impl Hotkey {
-    /// Registers `combo`; `on_press` runs (on another thread) each time it is
-    /// pressed. Must be called on the UI thread: Windows and macOS deliver
-    /// system hotkeys through its event loop. Failing only shows in
-    /// [`status`](Self::status) and the log.
-    pub fn start(combo: &str, on_press: impl Fn() + Send + Sync + 'static) -> Self {
-        let status = Arc::new(Mutex::new(Status::Starting));
+impl Hotkeys {
+    /// Registers each action's combo (`combo` gives it); `on_press` runs (on
+    /// another thread) with the action whose key was pressed. Must be called
+    /// on the UI thread: Windows and macOS deliver system hotkeys through its
+    /// event loop. Failing only shows in [`status`](Self::status) and the log.
+    pub fn start(combo: impl Fn(Action) -> String, on_press: impl Fn(Action) + Send + Sync + 'static) -> Self {
+        let status: Arc<Statuses> = Arc::new(std::array::from_fn(|_| Mutex::new(Status::Starting)));
+        let desktop_key = std::array::from_fn(|_| Mutex::new(None));
         #[cfg(target_os = "linux")]
         if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-            let (trigger, shared) = (portal_trigger(combo), status.clone());
+            let triggers = Action::ALL.map(|a| (a, portal_trigger(&combo(a))));
+            let shared = status.clone();
             let spawned = std::thread::Builder::new().name("hotkey".into()).spawn(move || {
-                if let Err(e) = ashpd::zbus::block_on(portal(&trigger, &shared, &on_press)) {
-                    log::warn!("riven hotkey unavailable (desktop portal global shortcuts): {e}");
-                    *shared.lock().unwrap() = Status::Failed(e.to_string());
+                if let Err(e) = ashpd::zbus::block_on(portal(&triggers, &shared, &on_press)) {
+                    log::warn!("hotkeys unavailable (desktop portal global shortcuts): {e}");
+                    for s in shared.iter() {
+                        *s.lock().unwrap() = Status::Failed(e.to_string());
+                    }
                 }
             });
             if let Err(e) = spawned {
-                *status.lock().unwrap() = Status::Failed(e.to_string());
+                for s in status.iter() {
+                    *s.lock().unwrap() = Status::Failed(e.to_string());
+                }
             }
-            return Self { status, native: None, desktop_key: Mutex::new(None) };
+            return Self { status, native: None, desktop_key };
         }
         let native = match GlobalHotKeyManager::new() {
             Ok(manager) => {
-                let id = Arc::new(AtomicU32::new(0));
-                let handler_id = id.clone();
+                let ids: Arc<[AtomicU32; Action::ALL.len()]> = Arc::new(std::array::from_fn(|_| AtomicU32::new(0)));
+                let handler_ids = ids.clone();
+                // One handler for the process: it serves every action.
                 GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
-                    if e.id() == handler_id.load(Ordering::Relaxed) && e.state() == HotKeyState::Pressed {
-                        on_press();
+                    if e.state() != HotKeyState::Pressed {
+                        return;
+                    }
+                    if let Some(action) = Action::ALL.into_iter().find(|a| handler_ids[a.index()].load(Ordering::Relaxed) == e.id()) {
+                        on_press(action);
                     }
                 }));
-                Some(Mutex::new(Native { manager, current: None, id }))
+                Some(Mutex::new(Native { manager, current: [None; Action::ALL.len()], ids }))
             }
             Err(e) => {
-                *status.lock().unwrap() = Status::Failed(e.to_string());
+                for s in status.iter() {
+                    *s.lock().unwrap() = Status::Failed(e.to_string());
+                }
                 None
             }
         };
-        let hotkey = Self { status, native, desktop_key: Mutex::new(None) };
-        hotkey.set(combo);
-        hotkey
+        let hotkeys = Self { status, native, desktop_key };
+        for action in Action::ALL {
+            hotkeys.set(action, &combo(action));
+        }
+        hotkeys
     }
 
-    pub fn status(&self) -> Status {
-        self.status.lock().unwrap().clone()
+    pub fn status(&self, action: Action) -> Status {
+        self.status[action.index()].lock().unwrap().clone()
     }
 
-    /// The key the desktop bound the portal shortcut to when the portal
-    /// doesn't say (Hyprland): looked up again every few seconds, so a
+    /// The key the desktop bound `action`'s portal shortcut to when the
+    /// portal doesn't say (Hyprland): looked up again every few seconds, so a
     /// config reload shows.
-    pub fn desktop_key(&self) -> Option<String> {
-        let mut cached = self.desktop_key.lock().unwrap();
+    pub fn desktop_key(&self, action: Action) -> Option<String> {
+        let mut cached = self.desktop_key[action.index()].lock().unwrap();
         if let Some((at, key)) = cached.as_ref()
             && at.elapsed() < DESKTOP_KEY_FOR
         {
             return key.clone();
         }
         #[cfg(target_os = "linux")]
-        let key = hyprland::bound_key(&portal_shortcut()).or_else(|| hyprland::configured_key(&portal_shortcut()));
+        let key = {
+            let shortcut = portal_shortcut(action);
+            hyprland::bound_key(&shortcut).or_else(|| hyprland::configured_key(&shortcut))
+        };
         #[cfg(not(target_os = "linux"))]
         let key = None;
         *cached = Some((std::time::Instant::now(), key.clone()));
         key
     }
 
-    /// Whether the desktop owns the key (Wayland), so settings can't change it.
-    pub fn desktop_owned(&self) -> bool {
-        self.native.is_none() && !matches!(self.status(), Status::Failed(_))
+    /// Whether the desktop owns `action`'s key (Wayland), so settings can't change it.
+    pub fn desktop_owned(&self, action: Action) -> bool {
+        self.native.is_none() && !matches!(self.status(action), Status::Failed(_))
     }
 
-    /// Registers `combo` in place of the current key (Windows, X11, macOS).
-    /// When the system refuses it, nothing stays registered and
-    /// [`status`](Self::status) says why.
-    pub fn set(&self, combo: &str) {
+    /// Registers `combo` for `action` in place of its current key (Windows,
+    /// X11, macOS). When the system refuses it, nothing stays registered for
+    /// the action and [`status`](Self::status) says why.
+    pub fn set(&self, action: Action, combo: &str) {
         let Some(native) = &self.native else { return };
         let mut native = native.lock().unwrap();
-        if let Some(old) = native.current.take() {
+        let i = action.index();
+        native.ids[i].store(0, Ordering::Relaxed);
+        if let Some(old) = native.current[i].take() {
             let _ = native.manager.unregister(old);
         }
         let result = parse(combo).and_then(|key| native.manager.register(key).map(|()| key).map_err(|e| e.to_string()));
         let status = match result {
             Ok(key) => {
-                native.id.store(key.id(), Ordering::Relaxed);
-                native.current = Some(key);
-                log::info!("riven hotkey: {combo}");
+                native.ids[i].store(key.id(), Ordering::Relaxed);
+                native.current[i] = Some(key);
+                log::info!("{action:?} hotkey: {combo}");
                 Status::Registered(combo.to_string())
             }
             Err(e) => {
-                log::warn!("riven hotkey {combo} not registered: {e}");
+                log::warn!("{action:?} hotkey {combo} not registered: {e}");
                 Status::Failed(e)
             }
         };
-        *self.status.lock().unwrap() = status;
+        *self.status[i].lock().unwrap() = status;
     }
 }
 
-/// The shortcut's full name with the portal: `fyi.fluffypunk.fluffyframe:check-riven`.
+/// `action`'s shortcut's full name with the portal: `fyi.fluffypunk.fluffyframe:check-riven`.
 #[cfg(target_os = "linux")]
-pub fn portal_shortcut() -> String {
-    format!("{}:{PORTAL_ID}", fluffyframe_core::config::app_meta::PORTAL_APP_ID)
+pub fn portal_shortcut(action: Action) -> String {
+    format!("{}:{}", fluffyframe_core::config::app_meta::PORTAL_APP_ID, action.portal_id())
 }
 
 /// Hyprland's binds, over its IPC socket.
@@ -302,11 +372,11 @@ fn portal_trigger(combo: &str) -> String {
         .join("+")
 }
 
-/// Binds the shortcut with the portal, asking for `trigger`, then runs
-/// `on_press` on each activation and keeps `status` showing the key the
-/// desktop gives it, for as long as the session lasts.
+/// Binds every action's shortcut with the portal in one session, asking for
+/// its trigger, then runs `on_press` on each activation and keeps `status`
+/// showing the keys the desktop gives them, for as long as the session lasts.
 #[cfg(target_os = "linux")]
-async fn portal(trigger: &str, status: &Mutex<Status>, on_press: &(impl Fn() + Send + Sync)) -> Result<(), ashpd::Error> {
+async fn portal(triggers: &[(Action, String)], status: &Statuses, on_press: &(impl Fn(Action) + Send + Sync)) -> Result<(), ashpd::Error> {
     use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut, Shortcut};
     use futures_util::StreamExt;
 
@@ -315,24 +385,31 @@ async fn portal(trigger: &str, status: &Mutex<Status>, on_press: &(impl Fn() + S
         Changed(Vec<Shortcut>),
     }
     let show = |shortcuts: &[Shortcut]| {
-        let key = shortcuts.iter().find(|s| s.id() == PORTAL_ID).map(|s| s.trigger_description().to_string()).unwrap_or_default();
-        log::info!("riven hotkey: portal shortcut '{PORTAL_ID}' bound to '{key}'");
-        *status.lock().unwrap() = Status::Portal(key);
+        for action in Action::ALL {
+            let id = action.portal_id();
+            let key = shortcuts.iter().find(|s| s.id() == id).map(|s| s.trigger_description().to_string()).unwrap_or_default();
+            log::info!("hotkeys: portal shortcut '{id}' bound to '{key}'");
+            *status[action.index()].lock().unwrap() = Status::Portal(key);
+        }
     };
 
     register_app().await;
     let portal = GlobalShortcuts::new().await?;
     let session = portal.create_session(Default::default()).await?;
-    let shortcut = NewShortcut::new(PORTAL_ID, "Check the riven being cycled").preferred_trigger(trigger);
+    let shortcuts: Vec<NewShortcut> =
+        triggers.iter().map(|(a, trigger)| NewShortcut::new(a.portal_id(), a.description()).preferred_trigger(trigger.as_str())).collect();
     let pressed = portal.receive_activated().await?.map(|a| Signal::Pressed(a.shortcut_id().to_string()));
     let changed = portal.receive_shortcuts_changed().await?.map(|c| Signal::Changed(c.shortcuts().to_vec()));
-    let bound = portal.bind_shortcuts(&session, &[shortcut], None, Default::default()).await?.response()?;
+    let bound = portal.bind_shortcuts(&session, &shortcuts, None, Default::default()).await?.response()?;
     show(bound.shortcuts());
     let mut signals = futures_util::stream::select(pressed, changed);
     while let Some(signal) = signals.next().await {
         match signal {
-            Signal::Pressed(id) if id == PORTAL_ID => on_press(),
-            Signal::Pressed(_) => {}
+            Signal::Pressed(id) => {
+                if let Some(action) = Action::ALL.into_iter().find(|a| a.portal_id() == id) {
+                    on_press(action);
+                }
+            }
             Signal::Changed(shortcuts) => show(&shortcuts),
         }
     }
@@ -488,7 +565,8 @@ mod tests {
         assert_eq!(combo_of(ctrl_alt, egui::Key::R).as_deref(), Some("Ctrl+Alt+R"));
         assert_eq!(combo_of(egui::Modifiers::SHIFT, egui::Key::F5).as_deref(), Some("Shift+F5"));
         assert_eq!(combo_of(egui::Modifiers::NONE, egui::Key::ArrowUp).as_deref(), Some("Up"));
-        assert!(parse(&fluffyframe_core::config::settings::Settings::default().riven_hotkey).is_ok());
+        let defaults = fluffyframe_core::config::settings::Settings::default();
+        assert!(parse(&defaults.riven_hotkey).is_ok() && parse(&defaults.review_hotkey).is_ok());
         assert!(parse("Ctrl+Nope").is_err());
     }
 
@@ -570,6 +648,13 @@ mod tests {
         assert_eq!(key(r#"-- hl.bind("F7", hl.dsp.global("fyi.fluffypunk.fluffyframe:check-riven"))"#), None);
         assert_eq!(key("# bind = , F8, global, fyi.fluffypunk.fluffyframe:check-riven"), None);
         assert_eq!(key(r#"hl.bind("F9", hl.dsp.global("menu.kando.Kando:main-menu"))"#), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn portal_shortcut_names() {
+        assert_eq!(portal_shortcut(Action::CheckRiven), "fyi.fluffypunk.fluffyframe:check-riven");
+        assert_eq!(portal_shortcut(Action::ReviewTrade), "fyi.fluffypunk.fluffyframe:review-trade");
     }
 
     #[cfg(target_os = "linux")]

@@ -30,6 +30,24 @@ pub struct Session {
     pub slug: Option<String>,
 }
 
+/// A request warframe.market answered with an error status; callers can
+/// tell statuses apart (`err.downcast_ref::<StatusError>()`).
+#[derive(Debug)]
+pub struct StatusError {
+    pub status: reqwest::StatusCode,
+    pub path: String,
+    /// The start of the response body.
+    pub body: String,
+}
+
+impl std::fmt::Display for StatusError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "warframe.market {} for {}: {}", self.status, self.path, self.body)
+    }
+}
+
+impl std::error::Error for StatusError {}
+
 #[derive(Debug, Clone, Copy)]
 pub enum Api {
     V1,
@@ -147,7 +165,7 @@ fn send(api: Api, method: Method, path: &str, body: Option<&Value>, auth: bool, 
         }
         let text = resp.text()?;
         if !status.is_success() {
-            bail!("warframe.market {status} for {path}: {}", text.chars().take(200).collect::<String>());
+            return Err(StatusError { status, path: path.to_string(), body: text.chars().take(200).collect() }.into());
         }
         if text.trim().is_empty() {
             return Ok(Value::Null);

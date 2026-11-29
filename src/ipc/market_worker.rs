@@ -5,13 +5,18 @@ use std::sync::Arc;
 use crossbeam_channel::Receiver;
 use fluffyframe_core::services::wfm_orders::{self, NewOrder};
 use fluffyframe_core::services::wfm_stats_price::Variant;
+use fluffyframe_core::services::trade_tracker::TradeLog;
+use fluffyframe_core::services::wfm_reviews::{self, Outcome};
 use fluffyframe_core::services::{wfm_client, wfm_riven_search};
+use fluffyframe_overlay::overlay::Panel;
 
 use super::{Emitter, Event, ToastKind};
 use crate::i18n::{tr, trf, trn};
 
 pub enum MarketCmd {
     TopOrders { slug: String, variant: Variant },
+    /// Like `TopOrders`, offline users included (stored under [`all_orders_key`]).
+    AllOrders { slug: String, variant: Variant },
     SignIn { email: String, password: String },
     SignOut,
     MyOrders,
@@ -26,10 +31,20 @@ pub enum MarketCmd {
     MyAuctions,
     UpdateAuction { auction: Box<wfm_riven_search::RivenAuction>, price: u32, visible: bool },
     CloseAuction(String),
+    /// A positive review for the last trade's partner (the hotkey); the
+    /// outcome comes back as a [`Event::Notice`].
+    ReviewLastTrade,
 }
+
+/// What a hotkey review says on the profile.
+const REVIEW_TEXT: &str = "Smooth trade, thank you!";
 
 pub fn top_orders_key(slug: &str, variant: Variant) -> String {
     fluffyframe_core::services::wfm_stats_price::price_key(slug, variant)
+}
+
+pub fn all_orders_key(slug: &str, variant: Variant) -> String {
+    format!("{}|all", top_orders_key(slug, variant))
 }
 
 pub fn run(emitter: Emitter, rx: Receiver<MarketCmd>) {
@@ -38,6 +53,10 @@ pub fn run(emitter: Emitter, rx: Receiver<MarketCmd>) {
         match cmd {
             MarketCmd::TopOrders { slug, variant } => match wfm_orders::top_orders(&slug, variant) {
                 Ok(orders) => emitter.emit(Event::TopOrders { key: top_orders_key(&slug, variant), orders }),
+                Err(e) => emitter.toast(ToastKind::Error, trf("Order book for {}: {}", &[&slug, &e])),
+            },
+            MarketCmd::AllOrders { slug, variant } => match wfm_orders::all_orders(&slug, variant) {
+                Ok(orders) => emitter.emit(Event::TopOrders { key: all_orders_key(&slug, variant), orders }),
                 Err(e) => emitter.toast(ToastKind::Error, trf("Order book for {}: {}", &[&slug, &e])),
             },
             MarketCmd::SignIn { email, password } => match wfm_client::sign_in(&email, &password) {
@@ -115,6 +134,10 @@ pub fn run(emitter: Emitter, rx: Receiver<MarketCmd>) {
                 }
                 refresh_auctions(&emitter);
             }
+            MarketCmd::ReviewLastTrade => {
+                let lines = vec![review_last_trade()];
+                emitter.emit(Event::Notice(Panel { title: tr("warframe.market review").to_string(), lines }));
+            }
             MarketCmd::CloseAuction(id) => {
                 match wfm_riven_search::close_auction(&id) {
                     Ok(()) => emitter.toast(ToastKind::Success, tr("Contract removed")),
@@ -122,6 +145,26 @@ pub fn run(emitter: Emitter, rx: Receiver<MarketCmd>) {
                 }
                 refresh_auctions(&emitter);
             }
+        }
+    }
+}
+
+/// Reviews the partner of the last trade EE.log recorded, unless the user
+/// already reviewed them; what happened, for the notice.
+fn review_last_trade() -> String {
+    if wfm_client::session().is_none() {
+        return tr("Sign in to warframe.market to leave reviews.").to_string();
+    }
+    let Some(partner) = TradeLog::load().events.pop().map(|e| e.trade.partner) else {
+        return tr("No trade recorded yet.").to_string();
+    };
+    match wfm_reviews::review_positive(&partner, REVIEW_TEXT) {
+        Ok(Outcome::Sent) => trf("Positive review sent to {}.", &[&partner]),
+        Ok(Outcome::AlreadyReviewed) => trf("You already reviewed {}.", &[&partner]),
+        Ok(Outcome::NoProfile) => trf("{} has no warframe.market profile.", &[&partner]),
+        Err(e) => {
+            log::warn!("reviewing {partner}: {e:#}");
+            trf("Couldn't review {}: {}", &[&partner, &e])
         }
     }
 }

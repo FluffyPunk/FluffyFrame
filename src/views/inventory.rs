@@ -72,6 +72,10 @@ pub struct InventoryView {
     pending_open: Option<String>,
     rank_view: Option<u32>,
     sort_by_reputation: (bool, bool),
+    /// Sell and buy orders listed in the panel ("Show more" adds [`ORDERS_STEP`]),
+    /// for the order book under `orders_key`.
+    orders_shown: (usize, usize),
+    orders_key: String,
     filters_open: bool,
     vaulted_only: bool,
     tradable_only: bool,
@@ -79,6 +83,8 @@ pub struct InventoryView {
     show_incomplete_sets: bool,
     /// Set slugs already sent to the price worker.
     sets_requested: HashSet<String>,
+    /// Full order books (offline users included) already asked for, by key.
+    all_orders_requested: HashSet<String>,
     /// Full set shown in the market panel (sets are not inventory rows).
     selected_set: Option<InventoryRow>,
     selected: Option<String>,
@@ -99,6 +105,8 @@ impl Default for InventoryView {
             pending_open: None,
             rank_view: None,
             sort_by_reputation: (false, false),
+            orders_shown: (ORDERS_STEP, ORDERS_STEP),
+            orders_key: String::new(),
             filters_open: false,
             vaulted_only: false,
             tradable_only: false,
@@ -114,6 +122,7 @@ impl Default for InventoryView {
             .into(),
             show_incomplete_sets: false,
             sets_requested: HashSet::new(),
+            all_orders_requested: HashSet::new(),
             selected_set: None,
             selected: None,
             bulk_mode: false,
@@ -145,6 +154,15 @@ fn set_row(set: &full_sets::FullSet, db: &fluffyframe_core::services::item_datab
         subtype: None,
     }
 }
+
+/// A lettered circle on a card's image: "M" mastered, "V" vaulted.
+fn badge(ui: &Ui, center: egui::Pos2, letter: &str, color: egui::Color32) {
+    ui.painter().circle(center, 8.0, alpha(color, 0.15), Stroke::new(1.0, color));
+    ui.painter().text(center, egui::Align2::CENTER_CENTER, letter, FontId::new(9.5, theme::body_strong()), color);
+}
+
+/// Orders the market panel lists per side at first, and adds per "Show more".
+const ORDERS_STEP: usize = 30;
 
 /// Selection key of a full set, apart from the built item's own row.
 fn set_key(result: &str) -> String {
@@ -524,9 +542,7 @@ impl InventoryView {
             );
             if r.vaulted || mastered {
                 let (letter, color) = if r.vaulted { ("V", NEGATIVE()) } else { ("M", POSITIVE()) };
-                let c = well.left_top() + vec2(16.0, 16.0);
-                ui.painter().circle(c, 8.0, alpha(color, 0.15), Stroke::new(1.0, color));
-                ui.painter().text(c, egui::Align2::CENTER_CENTER, letter, FontId::new(9.5, theme::body_strong()), color);
+                badge(ui, well.left_top() + vec2(16.0, 16.0), letter, color);
             }
             if bulk_on {
                 ui.painter().text(well.right_top() + vec2(-10.0, 8.0), egui::Align2::RIGHT_TOP, "✔", FontId::proportional(14.0), ACCENT());
@@ -722,6 +738,8 @@ impl InventoryView {
                     if kit::ghost_button(ui, tr("Refresh")).clicked() {
                         backend.prices(PriceCmd::Refresh(vec![(slug.clone(), variant)]));
                         backend.market(MarketCmd::TopOrders { slug: slug.clone(), variant });
+                        // The full book is fetched again when next shown.
+                        self.all_orders_requested.clear();
                     }
                     if kit::ghost_button(ui, tr("Statistics")).clicked() {
                         ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://warframe.market/items/{slug}/statistics")));
@@ -782,15 +800,29 @@ impl InventoryView {
                 ui.label(RichText::new(tr("Not tradable on warframe.market.")).color(TEXT_MUTED()));
                 return;
             };
-            let book = state.top_orders.get(&price_key(&slug, variant)).cloned();
+            // Every order, as on warframe.market's item page; the filter hides
+            // offline users (`/top` would have online users only).
+            let key = crate::ipc::all_orders_key(&slug, variant);
+            if self.all_orders_requested.insert(key.clone()) {
+                backend.market(MarketCmd::AllOrders { slug: slug.clone(), variant });
+            }
+            if self.orders_key != key {
+                self.orders_shown = (ORDERS_STEP, ORDERS_STEP);
+                self.orders_key = key.clone();
+            }
+            let book = state.top_orders.get(&key).cloned();
             let online = |o: &&fluffyframe_core::services::wfm_orders::Order| !self.online_only || o.user_status.as_deref().is_some_and(|s| s != "offline");
             let mut sells: Vec<_> = book.as_ref().map(|b| b.sell.iter().filter(online).cloned().collect()).unwrap_or_default();
             let mut buys: Vec<_> = book.as_ref().map(|b| b.buy.iter().filter(online).cloned().collect()).unwrap_or_default();
+            // Status first (the book's order), then reputation instead of price.
+            let by_reputation = |o: &fluffyframe_core::services::wfm_orders::Order| {
+                (fluffyframe_core::services::wfm_orders::status_rank(o), std::cmp::Reverse(o.reputation.unwrap_or(0)))
+            };
             if self.sort_by_reputation.0 {
-                sells.sort_by_key(|o| std::cmp::Reverse(o.reputation.unwrap_or(0)));
+                sells.sort_by_key(by_reputation);
             }
             if self.sort_by_reputation.1 {
-                buys.sort_by_key(|o| std::cmp::Reverse(o.reputation.unwrap_or(0)));
+                buys.sort_by_key(by_reputation);
             }
             // Per unit: a bulk order's platinum buys a whole batch.
             let best_wts = book.as_ref().and_then(|b| b.sell.iter().filter(online).map(|o| o.unit_price()).min_by(f64::total_cmp));
@@ -896,7 +928,8 @@ impl InventoryView {
                                 ui.label(RichText::new(trf("{} offline, hidden by the filter", &[&hidden])).size(11.0).color(TEXT_MUTED()));
                             }
                         }
-                        for o in list.iter().take(15) {
+                        let shown = if title == "WTS" { &mut self.orders_shown.0 } else { &mut self.orders_shown.1 };
+                        for o in list.iter().take(*shown) {
                             egui::Frame::new().stroke(Stroke::new(1.0, BORDER())).inner_margin(Margin::symmetric(6, 5)).show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.spacing_mut().item_spacing.y = 3.0;
@@ -935,6 +968,14 @@ impl InventoryView {
                                     }
                                 });
                             });
+                        }
+                        let more = list.len().saturating_sub(*shown);
+                        if more > 0 {
+                            ui.add_space(4.0);
+                            let step = more.min(ORDERS_STEP);
+                            if ui.add_sized([ui.available_width(), 22.0], egui::Button::new(RichText::new(trf("Show {} more ({} left)", &[&step, &more])).size(11.5))).clicked() {
+                                *shown += ORDERS_STEP;
+                            }
                         }
                     }
                 });
@@ -1122,7 +1163,11 @@ impl InventoryView {
             let resp = kit::grid_card(ui, color, |ui| {
                 egui::Frame::new().inner_margin(Margin::same(12)).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        kit::remote_image(ui, db.image_url(&set.result).as_deref(), vec2(40.0, 40.0));
+                        let image = kit::remote_image(ui, db.image_url(&set.result).as_deref(), vec2(40.0, 40.0));
+                        if state.mastered.contains(&set.result) {
+                            badge(ui, image.rect.left_top(), "M", POSITIVE());
+                            image.on_hover_text(tr("Mastered"));
+                        }
                         ui.vertical(|ui| {
                             kit::card_title(ui, &set.name);
                             ui.horizontal(|ui| {

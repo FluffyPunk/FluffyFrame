@@ -217,6 +217,7 @@ impl AppState {
             }
             Event::RelicRewards(cards) => crate::relic_overlay::read(self, backend, cards),
             Event::Toast(kind, text) => self.toast(kind, text),
+            Event::Notice(panel) => notice(backend, panel),
         }
     }
 
@@ -356,4 +357,21 @@ pub fn apply_theme(ctx: &egui::Context, s: &Settings) {
 
 pub fn settings(backend: &Backend) -> Settings {
     backend.shared.settings.read().unwrap().clone()
+}
+
+/// How long a notice stays on the overlay.
+const NOTICE_FOR: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Shows `panel` over the game when the overlay is on, else as a desktop
+/// notification.
+fn notice(backend: &Backend, panel: fluffyframe_overlay::overlay::Panel) {
+    let (enabled, monitor) = {
+        let s = backend.shared.settings.read().unwrap();
+        (s.overlay_enabled, s.overlay_monitor.clone())
+    };
+    if enabled {
+        backend.overlay.show_for(monitor.as_deref(), panel, NOTICE_FOR);
+    } else {
+        fluffyframe_core::services::notifications::send(&panel.title, &panel.lines.join("\n"));
+    }
 }

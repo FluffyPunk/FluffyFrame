@@ -34,7 +34,7 @@ use fluffyframe_core::services::world_state::WorldState;
 pub use data_worker::DataCmd;
 pub use inventory_worker::InventoryCmd;
 pub use log_router::LogCmd;
-pub use market_worker::MarketCmd;
+pub use market_worker::{MarketCmd, all_orders_key};
 pub use presence_worker::PresenceCmd;
 pub use price_worker::PriceCmd;
 pub use reward_worker::{RewardCmd, limit_ocr_threads};
@@ -75,6 +75,9 @@ pub enum Event {
     RelicRewards(Vec<String>),
     Trade(TradeEvent),
     Toast(ToastKind, String),
+    /// A short notice for the user, who may be in the game: shown on the
+    /// overlay when it's on, else as a desktop notification.
+    Notice(fluffyframe_overlay::overlay::Panel),
 }
 
 /// State the workers share with the UI.
@@ -113,7 +116,7 @@ pub struct Backend {
     market: Sender<MarketCmd>,
     log: Sender<LogCmd>,
     presence: Sender<PresenceCmd>,
-    pub hotkey: crate::hotkey::Hotkey,
+    pub hotkeys: crate::hotkey::Hotkeys,
     pub overlay: fluffyframe_overlay::overlay::Overlay,
 }
 
@@ -166,13 +169,20 @@ impl Backend {
             move || presence_worker::run(s, e, presence_rx)
         });
 
-        let combo = shared.settings.read().unwrap().riven_hotkey.clone();
-        let hotkey = crate::hotkey::Hotkey::start(&combo, {
-            let inventory = inventory.clone();
-            move || {
-                let _ = inventory.send(InventoryCmd::CheckRiven);
-            }
-        });
+        let hotkeys = {
+            let s = shared.settings.read().unwrap();
+            crate::hotkey::Hotkeys::start(|a| crate::hotkey::combo(&s, a).to_string(), {
+                let (inventory, market) = (inventory.clone(), market.clone());
+                move |action| match action {
+                    crate::hotkey::Action::CheckRiven => {
+                        let _ = inventory.send(InventoryCmd::CheckRiven);
+                    }
+                    crate::hotkey::Action::ReviewTrade => {
+                        let _ = market.send(MarketCmd::ReviewLastTrade);
+                    }
+                }
+            })
+        };
 
         let layout = shared.settings.read().unwrap().overlay_layout;
         let overlay = fluffyframe_overlay::overlay::Overlay::start(crate::theme::overlay_fonts(), overlay_layout(layout), {
@@ -186,7 +196,7 @@ impl Backend {
             }
         });
 
-        Self { shared, events, data, inventory, prices, market, log, presence, hotkey, overlay }
+        Self { shared, events, data, inventory, prices, market, log, presence, hotkeys, overlay }
     }
 
     pub fn data(&self, cmd: DataCmd) {

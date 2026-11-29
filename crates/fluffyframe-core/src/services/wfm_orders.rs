@@ -124,6 +124,33 @@ pub fn top_orders(slug: &str, variant: Variant) -> crate::Result<TopOrders> {
     })
 }
 
+/// Every order for an item, as warframe.market's item page lists them (v2
+/// `/orders/item/{slug}`: any status; `/top` has online users only). That
+/// endpoint ignores rank and refinement, so the variant is picked out here.
+pub fn all_orders(slug: &str, variant: Variant) -> crate::Result<TopOrders> {
+    let data = wfm_client::unwrap_v2(wfm_client::get(Api::V2, &format!("/orders/item/{slug}"))?)?;
+    Ok(order_book(parse_list(&data), variant))
+}
+
+/// Where a user's status sorts: in game, online, then offline.
+pub fn status_rank(order: &Order) -> u8 {
+    match order.user_status.as_deref() {
+        Some("ingame") => 0,
+        Some("online") => 1,
+        _ => 2,
+    }
+}
+
+/// The visible orders of `variant`, by status and then price: cheapest sells
+/// and highest buys first.
+fn order_book(orders: Vec<Order>, variant: Variant) -> TopOrders {
+    let (mut sell, mut buy): (Vec<Order>, Vec<Order>) =
+        orders.into_iter().filter(|o| o.visible && o.variant() == variant).partition(|o| o.order_type == OrderType::Sell);
+    sell.sort_by(|a, b| status_rank(a).cmp(&status_rank(b)).then(a.unit_price().total_cmp(&b.unit_price())));
+    buy.sort_by(|a, b| status_rank(a).cmp(&status_rank(b)).then(b.unit_price().total_cmp(&a.unit_price())));
+    TopOrders { sell, buy }
+}
+
 pub fn my_orders() -> crate::Result<Vec<Order>> {
     let data = wfm_client::unwrap_v2(wfm_client::request(Api::V2, Method::GET, "/orders/my", None, true)?)?;
     Ok(parse_list(&data))
@@ -165,4 +192,46 @@ pub fn update_order(id: &str, platinum: u32, quantity: u32, visible: bool) -> cr
 pub fn delete_order(id: &str) -> crate::Result<()> {
     wfm_client::request(Api::V2, Method::DELETE, &format!("/order/{id}"), None, true)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod best_orders_tests {
+    use super::*;
+
+    fn order(kind: OrderType, platinum: u32, rank: Option<u32>, status: &str) -> Order {
+        Order {
+            id: format!("{platinum}"),
+            item_id: String::new(),
+            order_type: kind,
+            platinum,
+            quantity: 1,
+            rank,
+            visible: true,
+            user_name: None,
+            user_slug: None,
+            user_status: Some(status.into()),
+            reputation: None,
+            per_trade: 1,
+            subtype: None,
+        }
+    }
+
+    #[test]
+    fn lists_every_order_of_the_variant_by_status_then_price() {
+        let mut orders: Vec<Order> = (1..=8).map(|p| order(OrderType::Sell, 10 + p, Some(5), "offline")).collect();
+        orders.push(order(OrderType::Sell, 1, Some(0), "ingame")); // other rank
+        orders.push(order(OrderType::Sell, 30, Some(5), "online"));
+        orders.push(order(OrderType::Sell, 40, Some(5), "ingame"));
+        orders.push(order(OrderType::Sell, 35, Some(5), "ingame"));
+        orders.push(order(OrderType::Buy, 9, Some(5), "online"));
+        orders.push(order(OrderType::Buy, 12, Some(5), "offline"));
+        orders.push(order(OrderType::Buy, 7, Some(5), "ingame"));
+        let mut hidden = order(OrderType::Sell, 2, Some(5), "ingame");
+        hidden.visible = false;
+        orders.push(hidden);
+        let book = order_book(orders, Variant::Rank(5));
+        let prices = |o: &[Order]| o.iter().map(|o| o.platinum).collect::<Vec<_>>();
+        assert_eq!(prices(&book.sell), vec![35, 40, 30, 11, 12, 13, 14, 15, 16, 17, 18]);
+        assert_eq!(prices(&book.buy), vec![7, 9, 12]);
+    }
 }
