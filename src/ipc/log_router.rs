@@ -1,13 +1,16 @@
 //! Routes EE.log events to side effects (original: `ipc/tradeWorkflow.ts`,
-//! `ipc/messageNotificationIpc.ts`, the login hook in `apiHelperRunner.ts`).
+//! `ipc/messageNotificationIpc.ts`, the login hook in `apiHelperRunner.ts`),
+//! and the arbitration being played, saved once it ends.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use chrono::Utc;
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
+use fluffyframe_core::services::arbi_run::ArbiRun;
 use fluffyframe_core::services::ee_log_monitor::{self, LogEvent, TradeKind};
 use fluffyframe_core::services::notifications;
+use fluffyframe_core::services::run_log::RunLog;
 use fluffyframe_core::services::trade_tracker::{TradeEvent, TradeLog};
 
 use super::{Emitter, Event, InventoryCmd, RewardCmd, Shared};
@@ -20,6 +23,8 @@ pub enum LogCmd {
 
 pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventory: Sender<InventoryCmd>, rewards: Sender<RewardCmd>) {
     let mut trades = TradeLog::load();
+    let mut runs = RunLog::load();
+    let mut arbitration: Option<ArbiRun> = None;
     loop {
         let (tx, events) = unbounded();
         let path = shared.settings.read().unwrap().ee_log_path.clone();
@@ -29,6 +34,7 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventor
                 recv(events) -> ev => {
                     let Ok(ev) = ev else { break false };
                     handle(&shared, &emitter, &inventory, &rewards, &mut trades, &ev);
+                    track_arbitration(&emitter, &mut arbitration, &mut runs, &ev);
                     emitter.emit(Event::Log(ev));
                 }
                 recv(rx) -> cmd => match cmd {
@@ -122,6 +128,34 @@ fn handle(
         LogEvent::Attached(_)
         | LogEvent::ArbitrationStarted { .. }
         | LogEvent::ArbiDroneSpawned(_)
-        | LogEvent::ArbiDroneDespawned(_) => {}
+        | LogEvent::ArbiDroneDespawned(_)
+        | LogEvent::ArbitrationEnded(_) => {}
     }
+}
+
+/// Follows the arbitration being played, sends it to the UI as it changes,
+/// and saves it once it ends.
+fn track_arbitration(emitter: &Emitter, run: &mut Option<ArbiRun>, runs: &mut RunLog, ev: &LogEvent) {
+    if let LogEvent::ArbitrationStarted { at, node, name } = ev {
+        if let Some(mut old) = run.take() {
+            old.cut_short();
+            save_arbitration(emitter, &old, runs);
+        }
+        *run = Some(ArbiRun::new(node.clone(), name.clone(), *at));
+    } else if !run.as_mut().is_some_and(|r| r.apply(ev)) {
+        return;
+    }
+    let Some(current) = run else { return };
+    emitter.emit(Event::ArbiRun(current.clone()));
+    if current.ended.is_some() {
+        save_arbitration(emitter, current, runs);
+        *run = None;
+    }
+}
+
+fn save_arbitration(emitter: &Emitter, run: &ArbiRun, runs: &mut RunLog) {
+    let record = run.record(Utc::now());
+    runs.add_arbitration(record.clone());
+    runs.save();
+    emitter.emit(Event::ArbiRunSaved(record));
 }

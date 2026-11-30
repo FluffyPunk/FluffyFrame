@@ -60,6 +60,10 @@ pub fn inventory_snapshot_file() -> PathBuf {
 pub fn trades_file() -> PathBuf {
     user_file("trades.json")
 }
+/// Finished runs for the run analyzer.
+pub fn runs_file() -> PathBuf {
+    user_file("runs.json")
+}
 pub fn stats_file() -> PathBuf {
     user_file("stats.json")
 }

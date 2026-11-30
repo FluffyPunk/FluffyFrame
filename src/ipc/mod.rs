@@ -74,6 +74,10 @@ pub enum Event {
     /// The relic reward screen's cards read so far, left to right (unique names).
     RelicRewards(Vec<String>),
     Trade(TradeEvent),
+    /// The arbitration being played, as it changes (see `log_router`).
+    ArbiRun(fluffyframe_core::services::arbi_run::ArbiRun),
+    /// A finished arbitration, saved to the run log.
+    ArbiRunSaved(fluffyframe_core::services::arbi_run::ArbiRecord),
     Toast(ToastKind, String),
     /// A short notice for the user, who may be in the game: shown on the
     /// overlay when it's on, else as a desktop notification.

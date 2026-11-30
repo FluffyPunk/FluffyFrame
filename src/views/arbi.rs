@@ -1,14 +1,10 @@
 //! Arbitrations tab of World (original: `src/components/world/ArbiSchedule.svelte`,
-//! `services/arbiSchedule.ts`), and the run being played, from EE.log. The
-//! original's run analysis and post-run summary are not ported.
+//! `services/arbiSchedule.ts`). The run analysis is the Runs view's.
 
 use std::collections::BTreeMap;
 
 use chrono::{Local, Utc};
 use egui::{Align, Layout, Margin, RichText, Stroke, Ui};
-
-use fluffyframe_core::services::arbi_run::ArbiRun;
-use fluffyframe_core::services::item_database::ItemDb;
 
 use crate::components::{format, ui as kit};
 use crate::ipc::Backend;
@@ -96,11 +92,6 @@ impl ArbiView {
                     }
                 });
             });
-
-        if let Some(run) = &state.arbi_run {
-            run_panel(ui, run, &db);
-            ui.add_space(8.0);
-        }
 
         // Right: schedule grouped by day.
         ui.horizontal(|ui| {
@@ -201,60 +192,3 @@ impl ArbiView {
     }
 }
 
-/// The arbitration being played: its clock and when its drones spawned.
-fn run_panel(ui: &mut Ui, run: &ArbiRun, db: &ItemDb) {
-    kit::card(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            kit::caption(ui, tr("Current run"));
-            kit::card_title(ui, &crate::arbi_overlay::run_name(run, Some(db)));
-            if run.ended {
-                kit::pill(ui, tr("Ended"), TEXT_MUTED());
-            } else {
-                kit::pill(ui, tr("Live"), POSITIVE());
-            }
-            if !run.ended {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(format::clock(run.elapsed())).size(17.0).family(theme::body_strong()));
-                });
-            }
-        });
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            let stat = |ui: &mut Ui, label: &str, value: String| {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    kit::caption(ui, label);
-                    ui.label(RichText::new(value).size(15.0).family(theme::body_strong()));
-                });
-                ui.add_space(18.0);
-            };
-            stat(ui, tr("Drones spawned"), run.drones.len().to_string());
-            stat(ui, tr("Despawned"), run.despawned.to_string());
-            let last = match (run.ended, run.since_last_drone()) {
-                (false, Some(since)) => trf("{} ago", &[&format::clock(since)]),
-                (true, Some(_)) => format::clock(*run.drones.last().unwrap_or(&0.0)),
-                (_, None) => "—".into(),
-            };
-            stat(ui, tr("Last drone"), last);
-            stat(ui, tr("Average gap"), run.mean_interval().map_or("—".into(), format::clock));
-        });
-        ui.add_space(6.0);
-        if run.drones.is_empty() {
-            ui.label(
-                RichText::new(tr("No drones logged yet. Only the host's log has them: as a client you won't see any."))
-                    .size(12.0)
-                    .color(TEXT_MUTED()),
-            );
-        } else {
-            kit::caption(ui, tr("Spawn times"));
-            ui.horizontal_wrapped(|ui| {
-                let newest = run.drones.len() - 1;
-                for (i, at) in run.drones.iter().enumerate() {
-                    let color = if i == newest && !run.ended { ACCENT() } else { TEXT_SECONDARY() };
-                    ui.label(RichText::new(format::clock(*at)).size(12.5).color(color));
-                }
-            });
-        }
-    });
-}

@@ -91,6 +91,8 @@ pub enum LogEvent {
     ArbiDroneSpawned(f64),
     /// The game removed a drone that saw no player for 20 s (log time).
     ArbiDroneDespawned(f64),
+    /// The arbitration ended: extracted, failed or aborted (log time).
+    ArbitrationEnded(f64),
 }
 
 /// What the log tells about a relic reward screen. The other players' cards
@@ -354,7 +356,11 @@ impl LineParser {
                 out.push(LogEvent::ArbitrationStarted { at, node: node.to_string(), name: self.mission_name.take() });
             }
         } else if line.contains("Sys [Info]: EOM missionLocationUnlocked=") || line.contains("TopMenu.lua: Abort:") {
-            self.in_arbitration = false;
+            if std::mem::take(&mut self.in_arbitration)
+                && let Some(at) = line_time(line)
+            {
+                out.push(LogEvent::ArbitrationEnded(at));
+            }
         } else if self.in_arbitration
             && let Some(at) = line_time(line)
         {
@@ -754,14 +760,21 @@ mod tests {
         let arbi: Vec<_> = out
             .into_iter()
             .filter(|e| {
-                matches!(e, LogEvent::ArbitrationStarted { .. } | LogEvent::ArbiDroneSpawned(_) | LogEvent::ArbiDroneDespawned(_))
+                matches!(
+                    e,
+                    LogEvent::ArbitrationStarted { .. }
+                        | LogEvent::ArbiDroneSpawned(_)
+                        | LogEvent::ArbiDroneDespawned(_)
+                        | LogEvent::ArbitrationEnded(_)
+                )
             })
             .collect();
-        assert_eq!(arbi.len(), 3);
+        assert_eq!(arbi.len(), 4);
         assert!(matches!(&arbi[0], LogEvent::ArbitrationStarted { at, node, name }
             if *at == 398.055 && node == "ClanNode21" && name.as_deref() == Some("Kelashin (Neptune) - Arbitration")));
         assert!(matches!(arbi[1], LogEvent::ArbiDroneSpawned(t) if t == 413.161));
         assert!(matches!(arbi[2], LogEvent::ArbiDroneDespawned(t) if t == 473.162));
+        assert!(matches!(arbi[3], LogEvent::ArbitrationEnded(t) if t == 1960.384));
     }
 
     #[test]

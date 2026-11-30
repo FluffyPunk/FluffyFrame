@@ -8,6 +8,7 @@ use std::time::Instant;
 use fluffyframe_core::config::settings::Settings;
 use fluffyframe_core::services::api_helper_runner::HelperStatus;
 use fluffyframe_core::services::arbi_run::ArbiRun;
+use fluffyframe_core::services::run_log::RunLog;
 use fluffyframe_core::services::arbi_schedule::ArbiSchedule;
 use fluffyframe_core::services::drop_data::DropIndex;
 use fluffyframe_core::services::ee_log_monitor::LogEvent;
@@ -55,6 +56,8 @@ pub struct AppState {
     pub arbi: Option<Arc<ArbiSchedule>>,
     /// The arbitration being (or last) played, from EE.log.
     pub arbi_run: Option<ArbiRun>,
+    /// Finished runs for the run analyzer.
+    pub runs: RunLog,
     /// The arbitration panel the overlay last showed (see [`crate::arbi_overlay`]).
     pub arbi_overlay: Option<fluffyframe_overlay::overlay::Panel>,
     pub drops: Option<Arc<DropIndex>>,
@@ -113,7 +116,7 @@ fn parent_index(db: &ItemDb) -> HashMap<String, String> {
 
 impl AppState {
     pub fn new() -> Self {
-        Self { trades: TradeLog::load(), stats: StatsHistory::load(), ..Default::default() }
+        Self { trades: TradeLog::load(), stats: StatsHistory::load(), runs: RunLog::load(), ..Default::default() }
     }
 
     /// Opens the item detail modal (original: `ItemDetailModal.svelte`).
@@ -188,17 +191,6 @@ impl AppState {
                 self.riven_auctions.insert(slug, auctions);
             }
             Event::Log(ev) => {
-                if let Some(run) = &mut self.arbi_run {
-                    run.apply(&ev);
-                }
-                let arbi = matches!(
-                    ev,
-                    LogEvent::ArbitrationStarted { .. }
-                        | LogEvent::ArbiDroneSpawned(_)
-                        | LogEvent::ArbiDroneDespawned(_)
-                        | LogEvent::MissionEnded
-                        | LogEvent::GameStarted
-                );
                 match ev {
                     LogEvent::Attached(p) => self.ee_log = p,
                     LogEvent::LoginComplete => self.logged_in = true,
@@ -215,8 +207,10 @@ impl AppState {
                     LogEvent::RelicRewardsShown(rewards) => crate::relic_overlay::shown(self, backend, rewards),
                     LogEvent::RelicRewardsClosed => crate::relic_overlay::closed(self, backend),
                     LogEvent::GameLanguage(language) => self.game_language = Some(language),
-                    LogEvent::ArbitrationStarted { at, node, name } => self.arbi_run = Some(ArbiRun::new(node, name, at)),
-                    LogEvent::ArbiDroneSpawned(_) | LogEvent::ArbiDroneDespawned(_) => {}
+                    LogEvent::ArbitrationStarted { .. }
+                    | LogEvent::ArbiDroneSpawned(_)
+                    | LogEvent::ArbiDroneDespawned(_)
+                    | LogEvent::ArbitrationEnded(_) => {}
                     // The roll was chosen: nothing is pending any more. The read
                     // that follows brings the riven as kept.
                     LogEvent::RivenChosen => {
@@ -230,10 +224,12 @@ impl AppState {
                         crate::riven_overlay::update(self, backend);
                     }
                 }
-                if arbi {
-                    crate::arbi_overlay::update(self, backend);
-                }
             }
+            Event::ArbiRun(run) => {
+                self.arbi_run = Some(run);
+                crate::arbi_overlay::update(self, backend);
+            }
+            Event::ArbiRunSaved(record) => self.runs.add_arbitration(record),
             Event::Trade(t) => {
                 self.push_history(crate::i18n::trf("Trade with {}: {}p", &[&t.trade.partner, &t.trade.platinum]));
                 self.trades.events.push(t);

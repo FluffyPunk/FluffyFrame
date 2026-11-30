@@ -18,15 +18,15 @@ use crate::stores::AppState;
 /// come every ~40 s, so a quiet run this long has ended or isn't hosted.
 const SHOW_FOR: Duration = Duration::from_secs(10 * 60);
 
-/// The run's name: the game's own, else the node's.
-pub fn run_name(run: &ArbiRun, db: Option<&ItemDb>) -> String {
-    run.name.clone().unwrap_or_else(|| db.map_or_else(|| run.node.clone(), |db| format::node(&db.node_label(&run.node))))
+/// A run's name: the game's own, else its node's.
+pub fn run_name(name: Option<&str>, node: &str, db: Option<&ItemDb>) -> String {
+    name.map(str::to_string).unwrap_or_else(|| db.map_or_else(|| node.to_string(), |db| format::node(&db.node_label(node))))
 }
 
 /// Shows the panel for a live run, again when its drones change, and hides
 /// it when the run ends.
 pub fn update(state: &mut AppState, backend: &Backend) {
-    let Some(run) = state.arbi_run.as_ref().filter(|r| !r.ended) else {
+    let Some(run) = state.arbi_run.as_ref().filter(|r| r.ended.is_none()) else {
         if state.arbi_overlay.take().is_some() {
             backend.overlay.hide();
         }
@@ -60,5 +60,5 @@ fn panel(run: &ArbiRun, db: Option<&ItemDb>) -> Panel {
             lines.push(parts.join(" · ").into());
         }
     }
-    Panel { title: run_name(run, db), lines }
+    Panel { title: run_name(run.name.as_deref(), &run.node, db), lines }
 }

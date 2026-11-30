@@ -75,6 +75,7 @@ pub fn view_icon(view: ViewName) -> ImageSource<'static> {
         ViewName::Mastery => include_image!("../assets/icons/nav/mastery.png"),
         ViewName::Stats => include_image!("../assets/icons/nav/stats.png"),
         ViewName::World => include_image!("../assets/icons/nav/world.png"),
+        ViewName::Runs => include_image!("../assets/icons/nav/runs.png"),
         ViewName::Syndicates => include_image!("../assets/icons/Syndicates.svg"),
         ViewName::Market => include_image!("../assets/icons/nav/market.png"),
         ViewName::Relics => include_image!("../assets/icons/nav/relics.png"),

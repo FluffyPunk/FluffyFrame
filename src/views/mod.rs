@@ -1,7 +1,7 @@
 //! Views (original: `src/views/*.svelte`, `src/lib/viewRegistry.ts`).
 //!
-//! Not ported: the in-game overlays, the OCR riven scanner and the arbitration
-//! summary (excluded by request), plus Market Analytics and Missions/Enemies.
+//! Not ported: the OCR riven scanner, Market Analytics and Missions/Enemies.
+//! The arbitration analysis is rebuilt as the Runs view.
 
 pub mod arbi;
 mod bounties;
@@ -15,6 +15,7 @@ mod relics;
 mod riven_calc;
 mod riven_finder;
 mod rivens;
+mod runs;
 mod settings;
 mod setup;
 mod stats;
@@ -37,6 +38,7 @@ pub enum ViewName {
     Mastery,
     Stats,
     World,
+    Runs,
     Syndicates,
     Market,
     Relics,
@@ -47,13 +49,14 @@ pub enum ViewName {
 
 impl ViewName {
     /// Sidebar order (setup is wizard-only).
-    pub const SIDEBAR: [ViewName; 12] = [
+    pub const SIDEBAR: [ViewName; 13] = [
         ViewName::Dashboard,
         ViewName::Inventory,
         ViewName::Foundry,
         ViewName::Mastery,
         ViewName::Stats,
         ViewName::World,
+        ViewName::Runs,
         ViewName::Syndicates,
         ViewName::Market,
         ViewName::Relics,
@@ -71,6 +74,7 @@ impl ViewName {
             ViewName::Mastery => "mastery",
             ViewName::Stats => "stats",
             ViewName::World => "world",
+            ViewName::Runs => "runs",
             ViewName::Syndicates => "syndicates",
             ViewName::Market => "market",
             ViewName::Relics => "relics",
@@ -93,6 +97,7 @@ impl ViewName {
             ViewName::Mastery => tr("Mastery"),
             ViewName::Stats => tr("Stats"),
             ViewName::World => tr("World"),
+            ViewName::Runs => tr("Runs"),
             ViewName::Syndicates => tr("Syndicates"),
             ViewName::Market => tr("Market"),
             ViewName::Relics => tr("Relics"),
@@ -116,6 +121,7 @@ pub struct Views {
     mastery: mastery::MasteryView,
     stats: stats::StatsView,
     world: world::WorldView,
+    runs: runs::RunsView,
     syndicates: syndicates::SyndicatesView,
     market: market::MarketView,
     relics: relics::RelicsView,
@@ -136,6 +142,7 @@ impl Views {
             ViewName::Mastery => self.mastery.ui(ui, state),
             ViewName::Stats => self.stats.ui(ui, state),
             ViewName::World => self.world.ui(ui, state, backend),
+            ViewName::Runs => self.runs.ui(ui, state),
             ViewName::Syndicates => self.syndicates.ui(ui, state),
             ViewName::Market => self.market.ui(ui, state, backend),
             ViewName::Relics => self.relics.ui(ui, state, backend),
