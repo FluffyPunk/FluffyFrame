@@ -197,6 +197,11 @@ pub fn show(ui: &mut Ui, state: &AppState, backend: &Backend) {
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).size(11.0).color(Color32::from_gray(90)));
+            if let Some(tag) = &state.update
+                && ui.small_button(RichText::new(tr("⬆ Update")).color(POSITIVE())).on_hover_text(trf("{} is available", &[tag])).clicked()
+            {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(fluffyframe_core::services::update_check::latest_release_url()));
+            }
             if let Some(s) = &state.session {
                 // Right to left: the name, then its status dot before it.
                 let name = ui.label(small(trf("WFM: {}", &[&s.ingame_name.as_deref().unwrap_or(tr("signed in"))])));
