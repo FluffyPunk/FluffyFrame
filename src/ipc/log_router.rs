@@ -1,6 +1,6 @@
 //! Routes EE.log events to side effects (original: `ipc/tradeWorkflow.ts`,
 //! `ipc/messageNotificationIpc.ts`, the login hook in `apiHelperRunner.ts`),
-//! and the arbitration being played, saved once it ends.
+//! and the arbitrations and Profit-Taker runs being played, saved once they end.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -10,6 +10,7 @@ use crossbeam_channel::{Receiver, Sender, select, unbounded};
 use fluffyframe_core::services::arbi_run::ArbiRun;
 use fluffyframe_core::services::ee_log_monitor::{self, LogEvent, TradeKind};
 use fluffyframe_core::services::notifications;
+use fluffyframe_core::services::pt_run::{PtEvent, PtRun};
 use fluffyframe_core::services::run_log::RunLog;
 use fluffyframe_core::services::trade_tracker::{TradeEvent, TradeLog};
 
@@ -25,6 +26,7 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventor
     let mut trades = TradeLog::load();
     let mut runs = RunLog::load();
     let mut arbitration: Option<ArbiRun> = None;
+    let mut profit_taker: Option<PtRun> = None;
     loop {
         let (tx, events) = unbounded();
         let path = shared.settings.read().unwrap().ee_log_path.clone();
@@ -35,6 +37,7 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventor
                     let Ok(ev) = ev else { break false };
                     handle(&shared, &emitter, &inventory, &rewards, &mut trades, &ev);
                     track_arbitration(&emitter, &mut arbitration, &mut runs, &ev);
+                    track_profit_taker(&emitter, &mut profit_taker, &mut runs, &ev);
                     emitter.emit(Event::Log(ev));
                 }
                 recv(rx) -> cmd => match cmd {
@@ -129,8 +132,35 @@ fn handle(
         | LogEvent::ArbitrationStarted { .. }
         | LogEvent::ArbiDroneSpawned(_)
         | LogEvent::ArbiDroneDespawned(_)
-        | LogEvent::ArbitrationEnded { .. } => {}
+        | LogEvent::ArbitrationEnded { .. }
+        | LogEvent::ProfitTaker(..) => {}
     }
+}
+
+/// Follows a Profit-Taker run and saves it at the kill, or once the mission
+/// ends without one (aborted).
+fn track_profit_taker(emitter: &Emitter, run: &mut Option<PtRun>, runs: &mut RunLog, ev: &LogEvent) {
+    let ended = match ev {
+        LogEvent::ProfitTaker(at, PtEvent::Started) => {
+            if let Some(old) = run.replace(PtRun::new(*at)) {
+                save_profit_taker(emitter, &old, runs);
+            }
+            false
+        }
+        LogEvent::ProfitTaker(at, step) => run.as_mut().is_some_and(|r| r.apply(*at, step)),
+        LogEvent::MissionEnded | LogEvent::GameStarted => run.is_some(),
+        _ => false,
+    };
+    if ended && let Some(done) = run.take() {
+        save_profit_taker(emitter, &done, runs);
+    }
+}
+
+fn save_profit_taker(emitter: &Emitter, run: &PtRun, runs: &mut RunLog) {
+    let record = run.record(Utc::now());
+    runs.add_profit_taker(record.clone());
+    runs.save();
+    emitter.emit(Event::PtRunSaved(record));
 }
 
 /// Follows the arbitration being played, sends it to the UI as it changes,

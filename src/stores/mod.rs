@@ -210,7 +210,8 @@ impl AppState {
                     LogEvent::ArbitrationStarted { .. }
                     | LogEvent::ArbiDroneSpawned(_)
                     | LogEvent::ArbiDroneDespawned(_)
-                    | LogEvent::ArbitrationEnded { .. } => {}
+                    | LogEvent::ArbitrationEnded { .. }
+                    | LogEvent::ProfitTaker(..) => {}
                     // The roll was chosen: nothing is pending any more. The read
                     // that follows brings the riven as kept.
                     LogEvent::RivenChosen => {
@@ -230,6 +231,7 @@ impl AppState {
                 crate::arbi_overlay::update(self, backend);
             }
             Event::ArbiRunSaved(record) => self.runs.add_arbitration(record),
+            Event::PtRunSaved(record) => self.runs.add_profit_taker(record),
             Event::Trade(t) => {
                 self.push_history(crate::i18n::trf("Trade with {}: {}p", &[&t.trade.partner, &t.trade.platinum]));
                 self.trades.events.push(t);

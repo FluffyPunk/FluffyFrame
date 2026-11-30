@@ -1,6 +1,6 @@
 //! Run analyzer (no original): runs read from EE.log while they're played and
-//! kept once they end. Arbitrations only for now; Eidolon hunts and the
-//! Profit-Taker have their tabs planned.
+//! kept once they end: arbitrations and the Profit-Taker (its tab in
+//! [`super::runs_pt`]). Eidolon hunts have their tab planned.
 
 use egui::{Align, Layout, RichText, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
@@ -26,6 +26,8 @@ pub struct RunsView {
     tab: Tab,
     /// The saved arbitration shown in detail (when it ended).
     selected: Option<chrono::DateTime<chrono::Utc>>,
+    /// The saved Profit-Taker run shown in detail.
+    pt_selected: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl RunsView {
@@ -43,7 +45,7 @@ impl RunsView {
         match self.tab {
             Tab::Arbitrations => self.arbitrations(ui, state),
             Tab::Eidolons => kit::empty(ui, tr("Not tracked yet"), tr("Eidolon hunts will be read from EE.log in a later version.")),
-            Tab::ProfitTaker => kit::empty(ui, tr("Not tracked yet"), tr("Profit-Taker runs will be read from EE.log in a later version.")),
+            Tab::ProfitTaker => super::runs_pt::ui(ui, &state.runs.profit_taker, &mut self.pt_selected),
         }
     }
 
@@ -67,7 +69,9 @@ impl RunsView {
         ui.add_space(10.0);
         let selected = self.selected.and_then(|at| runs.iter().find(|r| r.ended_at == at));
         if let Some(run) = selected {
-            detail_panel(ui, run, db);
+            if clicked_away(ui, |ui| detail_panel(ui, run, db)) {
+                self.selected = None;
+            }
             ui.add_space(10.0);
         }
         self.history(ui, runs, db);
@@ -120,8 +124,15 @@ impl RunsView {
     }
 }
 
+/// Draws a run's detail card; true when it was clicked, which closes it
+/// like clicking its row again.
+pub(super) fn clicked_away(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> bool {
+    let rect = ui.scope(add).response.rect;
+    ui.interact(rect, ui.scope_id().with("run-detail"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 /// A run's result as a pill.
-fn outcome(ui: &mut Ui, completed: bool) {
+pub(super) fn outcome(ui: &mut Ui, completed: bool) {
     if completed {
         kit::pill(ui, tr("Completed"), POSITIVE());
     } else {
@@ -130,7 +141,7 @@ fn outcome(ui: &mut Ui, completed: bool) {
 }
 
 /// A heading and a row of labelled numbers.
-fn stats(ui: &mut Ui, items: &[(&str, String)]) {
+pub(super) fn stats(ui: &mut Ui, items: &[(&str, String)]) {
     ui.horizontal_wrapped(|ui| {
         for (label, value) in items {
             ui.vertical(|ui| {

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::arbi_run::ArbiRecord;
 use super::atomic_file;
+use super::pt_run::PtRecord;
 use crate::config::paths;
 
 /// Runs kept per kind; the oldest go first.
@@ -14,6 +15,8 @@ const MAX_RUNS: usize = 1000;
 pub struct RunLog {
     #[serde(default)]
     pub arbitrations: Vec<ArbiRecord>,
+    #[serde(default)]
+    pub profit_taker: Vec<PtRecord>,
 }
 
 impl RunLog {
@@ -28,10 +31,18 @@ impl RunLog {
     }
 
     pub fn add_arbitration(&mut self, record: ArbiRecord) {
-        self.arbitrations.push(record);
-        if self.arbitrations.len() > MAX_RUNS {
-            let drop = self.arbitrations.len() - MAX_RUNS;
-            self.arbitrations.drain(..drop);
-        }
+        push_capped(&mut self.arbitrations, record);
+    }
+
+    pub fn add_profit_taker(&mut self, record: PtRecord) {
+        push_capped(&mut self.profit_taker, record);
+    }
+}
+
+fn push_capped<T>(runs: &mut Vec<T>, record: T) {
+    runs.push(record);
+    if runs.len() > MAX_RUNS {
+        let drop = runs.len() - MAX_RUNS;
+        runs.drain(..drop);
     }
 }

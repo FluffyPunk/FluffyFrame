@@ -91,6 +91,8 @@ pub enum LogEvent {
     ArbiDroneSpawned(f64),
     /// The game removed a drone that saw no player for 20 s (log time).
     ArbiDroneDespawned(f64),
+    /// A step of a Profit-Taker fight (log time; see [`super::pt_run`]).
+    ProfitTaker(f64, super::pt_run::PtEvent),
     /// The arbitration ended (log time): `completed` when the mission ended
     /// on its own (extraction), not when the player aborted it.
     ArbitrationEnded { at: f64, completed: bool },
@@ -344,6 +346,7 @@ pub struct LineParser {
     mission_name: Option<String>,
     /// An arbitration's level is loaded: its drones count.
     in_arbitration: bool,
+    pt: super::pt_run::PtLines,
 }
 
 impl LineParser {
@@ -425,6 +428,12 @@ impl LineParser {
     pub fn handle(&mut self, line: &str, out: &mut Vec<LogEvent>) {
         self.relic_rewards(line, out);
         self.arbitration(line, out);
+        let mission_ended = line.contains(MISSION_END) || line.contains(MISSION_ABORT);
+        if let Some(ev) = self.pt.parse(line, mission_ended)
+            && let Some(at) = line_time(line)
+        {
+            out.push(LogEvent::ProfitTaker(at, ev));
+        }
         if is_login_line(line) {
             out.push(LogEvent::LoginComplete);
         }
@@ -437,7 +446,7 @@ impl LineParser {
         if let Some(name) = parse_whisper_username(line) {
             out.push(LogEvent::Whisper(name));
         }
-        if line.contains(MISSION_END) || line.contains(MISSION_ABORT) {
+        if mission_ended {
             out.push(LogEvent::MissionEnded);
         }
         if line.contains("Sys [Info]: OnInventoryResults completed") {

@@ -78,6 +78,8 @@ pub enum Event {
     ArbiRun(fluffyframe_core::services::arbi_run::ArbiRun),
     /// A finished arbitration, saved to the run log.
     ArbiRunSaved(fluffyframe_core::services::arbi_run::ArbiRecord),
+    /// A finished Profit-Taker run, saved to the run log.
+    PtRunSaved(fluffyframe_core::services::pt_run::PtRecord),
     Toast(ToastKind, String),
     /// A short notice for the user, who may be in the game: shown on the
     /// overlay when it's on, else as a desktop notification.
