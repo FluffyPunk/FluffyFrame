@@ -87,6 +87,12 @@ pub fn local_datetime(t: DateTime<Utc>) -> String {
     t.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string()
 }
 
+/// A run's time as "12:34".
+pub fn clock(secs: f64) -> String {
+    let secs = secs.max(0.0) as u64;
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
 pub fn duration_secs(secs: u64) -> String {
     let (h, m) = (secs / 3600, secs % 3600 / 60);
     match (h, m) {

@@ -50,6 +50,7 @@ pub mod bounty_cycle;
 pub mod world_state;
 
 // EE.log and trackers
+pub mod arbi_run;
 #[cfg(windows)]
 pub mod debug_output;
 pub mod ee_log_monitor;

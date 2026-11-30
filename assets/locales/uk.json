@@ -409,6 +409,18 @@
     "{}/{} sold · ends in {}": "{}/{} продано · закінчиться через {}"
   },
   "World: Arbitrations": {
+    "Current run": "Поточний забіг",
+    "Live": "Наживо",
+    "Ended": "Завершено",
+    "Drones spawned": "Дронів з'явилося",
+    "Despawned": "Зникли",
+    "Last drone": "Останній дрон",
+    "Average gap": "Середній інтервал",
+    "Spawn times": "Час появи",
+    "Last at {}": "Останній о {}",
+    "Despawned: {}": "Зникли: {}",
+    "Every ~{}": "Кожні ~{}",
+    "No drones logged yet. Only the host's log has them: as a client you won't see any.": "Дронів у журналі ще немає. Їх записує лише журнал хоста: як клієнт ви їх не побачите.",
     "Entries: {}": "Записів: {}",
     "Faction": "Фракція",
     "Favorite this node": "Додати вузол в улюблені",

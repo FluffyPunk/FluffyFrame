@@ -1,0 +1,64 @@
+//! The in-game panel for the arbitration being played: its drones so far.
+//! Redrawn only when a drone spawns or despawns, so it says when the last
+//! one came (run time, as the game's own timer counts) rather than how long
+//! ago, and leaves the full list of spawn times to the app's Arbitrations tab.
+
+use std::time::Duration;
+
+use fluffyframe_core::services::arbi_run::ArbiRun;
+use fluffyframe_core::services::item_database::ItemDb;
+use fluffyframe_overlay::overlay::{Badge, Line, Panel};
+
+use crate::components::format;
+use crate::i18n::{tr, trf};
+use crate::ipc::Backend;
+use crate::stores::AppState;
+
+/// Hidden after this without a drone (the log missed the run's end). Drones
+/// come every ~40 s, so a quiet run this long has ended or isn't hosted.
+const SHOW_FOR: Duration = Duration::from_secs(10 * 60);
+
+/// The run's name: the game's own, else the node's.
+pub fn run_name(run: &ArbiRun, db: Option<&ItemDb>) -> String {
+    run.name.clone().unwrap_or_else(|| db.map_or_else(|| run.node.clone(), |db| format::node(&db.node_label(&run.node))))
+}
+
+/// Shows the panel for a live run, again when its drones change, and hides
+/// it when the run ends.
+pub fn update(state: &mut AppState, backend: &Backend) {
+    let Some(run) = state.arbi_run.as_ref().filter(|r| !r.ended) else {
+        if state.arbi_overlay.take().is_some() {
+            backend.overlay.hide();
+        }
+        return;
+    };
+    let panel = panel(run, state.db.as_deref());
+    if state.arbi_overlay.as_ref() == Some(&panel) {
+        return;
+    }
+    let (enabled, monitor) = {
+        let s = backend.shared.settings.read().unwrap();
+        (s.overlay_enabled, s.overlay_monitor.clone())
+    };
+    if !enabled {
+        return;
+    }
+    backend.overlay.show_for(monitor.as_deref(), panel.clone(), SHOW_FOR);
+    state.arbi_overlay = Some(panel);
+}
+
+fn panel(run: &ArbiRun, db: Option<&ItemDb>) -> Panel {
+    let count = Badge { text: run.drones.len().to_string(), color: [74, 222, 128, 255] };
+    let mut lines = vec![Line::Heading { text: tr("Drones spawned").into(), accent: true, badges: vec![count] }];
+    match run.drones.last() {
+        None => lines.push(tr("No drones logged yet. Only the host's log has them: as a client you won't see any.").into()),
+        Some(&last) => {
+            let mut parts = vec![trf("Last at {}", &[&format::clock(last)]), trf("Despawned: {}", &[&run.despawned])];
+            if let Some(gap) = run.mean_interval() {
+                parts.push(trf("Every ~{}", &[&format::clock(gap)]));
+            }
+            lines.push(parts.join(" · ").into());
+        }
+    }
+    Panel { title: run_name(run, db), lines }
+}

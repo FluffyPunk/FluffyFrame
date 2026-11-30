@@ -85,6 +85,12 @@ pub enum LogEvent {
     RelicRewardsClosed,
     /// The game's language (`en`, `de`, `ru`…), which its item names are in.
     GameLanguage(String),
+    /// An arbitration's level connected (log time; see [`super::arbi_run`]).
+    ArbitrationStarted { at: f64, node: String, name: Option<String> },
+    /// An arbitration shield drone spawned (log time). Only the host logs it.
+    ArbiDroneSpawned(f64),
+    /// The game removed a drone that saw no player for 20 s (log time).
+    ArbiDroneDespawned(f64),
 }
 
 /// What the log tells about a relic reward screen. The other players' cards
@@ -118,6 +124,19 @@ const REWARD_INFO_FROM: &str = "got reward info from ";
 const REWARDS_SHOWN: &str = "ProjectionRewardChoice.lua: Got rewards";
 const REWARDS_CLOSED: [&str; 2] =
     ["ProjectionRewardChoice.lua: Relic reward screen shut down", "VoidProjections: CloseVoidProjectionRewardScreen"];
+
+/// The mission the squad picked (`Net [Info]: Set squad mission: {"difficulty":1,"name":"ClanNode21_EliteAlert"}`;
+/// empty when cleared). Arbitrations are the nodes' `_EliteAlert` missions.
+const SQUAD_MISSION: &str = "Set squad mission: ";
+const ARBITRATION_SUFFIX: &str = "_EliteAlert";
+/// Its name as the game shows it (`Mission name: Kelashin (Neptune) - Arbitration`).
+const MISSION_NAME: &str = "ThemedSquadOverlay.lua: Mission name: ";
+/// A level (mission, hub or ship) finished loading: the picked mission starts.
+const LEVEL_CONNECTED: &str = "Game successfully connected to: ";
+/// The host's AI creating a drone (`AI [Info]: OnAgentCreated /Npc/CorpusEliteShieldDroneAgent14 Live 9 …`).
+const DRONE_CREATED: &str = "OnAgentCreated /Npc/CorpusEliteShieldDroneAgent";
+/// `Arbitration.lua: Destroying CorpusEliteShieldDroneAvatar38 for not seeing a player for 20sec, …`
+const DRONE_DESPAWNED: &str = "Arbitration.lua: Destroying ";
 
 /// The riven cycle screen opening.
 const REROLL_SCREEN: &str = "Created /Lotus/Interface/OmegaRerollSelection.swf";
@@ -312,9 +331,41 @@ pub struct LineParser {
     rewards: Option<(Vec<String>, HashSet<String>)>,
     /// Whether the reward screen's cards are showing.
     rewards_shown: bool,
+    /// The squad's picked mission and its shown name, until its level loads.
+    squad_mission: Option<String>,
+    mission_name: Option<String>,
+    /// An arbitration's level is loaded: its drones count.
+    in_arbitration: bool,
 }
 
 impl LineParser {
+    /// An arbitration starting and its drones.
+    fn arbitration(&mut self, line: &str, out: &mut Vec<LogEvent>) {
+        if let Some((_, json)) = line.split_once(SQUAD_MISSION) {
+            self.squad_mission = serde_json::from_str::<serde_json::Value>(json.trim())
+                .ok()
+                .and_then(|v| v.get("name")?.as_str().map(str::to_string));
+        } else if let Some((_, name)) = line.split_once(MISSION_NAME) {
+            self.mission_name = Some(name.trim().to_string());
+        } else if line.contains(LEVEL_CONNECTED) {
+            let node = self.squad_mission.as_deref().and_then(|m| m.strip_suffix(ARBITRATION_SUFFIX));
+            self.in_arbitration = node.is_some();
+            if let (Some(node), Some(at)) = (node, line_time(line)) {
+                out.push(LogEvent::ArbitrationStarted { at, node: node.to_string(), name: self.mission_name.take() });
+            }
+        } else if line.contains("Sys [Info]: EOM missionLocationUnlocked=") || line.contains("TopMenu.lua: Abort:") {
+            self.in_arbitration = false;
+        } else if self.in_arbitration
+            && let Some(at) = line_time(line)
+        {
+            if line.contains(DRONE_CREATED) {
+                out.push(LogEvent::ArbiDroneSpawned(at));
+            } else if line.contains(DRONE_DESPAWNED) {
+                out.push(LogEvent::ArbiDroneDespawned(at));
+            }
+        }
+    }
+
     /// The relic reward screen and the squad's relics.
     fn relic_rewards(&mut self, line: &str, out: &mut Vec<LogEvent>) {
         if let Some((_, member)) = line.split_once(SQUAD_MEMBER) {
@@ -359,6 +410,7 @@ impl LineParser {
 
     pub fn handle(&mut self, line: &str, out: &mut Vec<LogEvent>) {
         self.relic_rewards(line, out);
+        self.arbitration(line, out);
         if is_login_line(line) {
             out.push(LogEvent::LoginComplete);
         }
@@ -677,6 +729,39 @@ mod tests {
         std::fs::write(&log, b"1.0 Sys [Info]: boot\n2.382 Sys [Info]: Using language: _de\r\n2.0 Sys [Info]: Logged in Tenno\r\n").unwrap();
         assert_eq!(catch_up(&log), CaughtUp { logged_in: false, name: Some("Tenno".into()), language: Some("de".into()) });
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn follows_an_arbitrations_drones() {
+        let lines = [
+            r#"380.383 Net [Info]: Set squad mission: {"name":"ClanNode21_EliteAlert"}"#,
+            "384.638 Net [Info]: Set squad mission: ",
+            r#"388.898 Net [Info]: Set squad mission: {"difficulty":1,"name":"ClanNode21_EliteAlert"}"#,
+            "393.796 Script [Info]: ThemedSquadOverlay.lua: Mission name: Kelashin (Neptune) - Arbitration",
+            "398.055 Sys [Info]: ===[ Game successfully connected to: /Lotus/Levels/Proc/Infestation/InfestedCorpusShipSurvival/VIZ.lp ]===",
+            "413.161 AI [Info]: OnAgentCreated /Npc/CorpusEliteShieldDroneAgent14 Live 9 Spawned 2 Ticking 5 Paused 4",
+            "473.162 Script [Info]: Arbitration.lua: Destroying CorpusEliteShieldDroneAvatar38 for not seeing a player for 20sec, 60.0sec after creation",
+            "1960.384 Sys [Info]: EOM missionLocationUnlocked=1",
+            r#"2004.604 Net [Info]: Set squad mission: {"difficulty":0.5,"name":"SaturnHUB_HUB"}"#,
+            "2014.283 Sys [Info]: ===[ Game successfully connected to: /Lotus/Levels/Proc/Hub/RelayStationHubMain/Y.lp ]===",
+            "2020.000 AI [Info]: OnAgentCreated /Npc/CorpusEliteShieldDroneAgent99 Live 1",
+        ];
+        let mut parser = LineParser::default();
+        let mut out = Vec::new();
+        for line in lines {
+            parser.handle(line, &mut out);
+        }
+        let arbi: Vec<_> = out
+            .into_iter()
+            .filter(|e| {
+                matches!(e, LogEvent::ArbitrationStarted { .. } | LogEvent::ArbiDroneSpawned(_) | LogEvent::ArbiDroneDespawned(_))
+            })
+            .collect();
+        assert_eq!(arbi.len(), 3);
+        assert!(matches!(&arbi[0], LogEvent::ArbitrationStarted { at, node, name }
+            if *at == 398.055 && node == "ClanNode21" && name.as_deref() == Some("Kelashin (Neptune) - Arbitration")));
+        assert!(matches!(arbi[1], LogEvent::ArbiDroneSpawned(t) if t == 413.161));
+        assert!(matches!(arbi[2], LogEvent::ArbiDroneDespawned(t) if t == 473.162));
     }
 
     #[test]

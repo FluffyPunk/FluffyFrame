@@ -119,6 +119,9 @@ fn handle(
         LogEvent::GameLanguage(language) => {
             let _ = rewards.send(RewardCmd::Language(language.clone()));
         }
-        LogEvent::Attached(_) => {}
+        LogEvent::Attached(_)
+        | LogEvent::ArbitrationStarted { .. }
+        | LogEvent::ArbiDroneSpawned(_)
+        | LogEvent::ArbiDroneDespawned(_) => {}
     }
 }
