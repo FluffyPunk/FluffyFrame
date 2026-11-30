@@ -7,7 +7,9 @@ use egui_extras::{Column, TableBuilder};
 use fluffyframe_core::services::pt_run::{PhaseKind, PtPhase, PtRecord};
 
 use super::runs::{clicked_away, outcome, stats};
+use crate::pt_overlay::{element, limb};
 use crate::components::{format, ui as kit};
+use format::{precise, precise_opt as opt};
 use crate::i18n::{tr, trf};
 use crate::theme::*;
 
@@ -29,52 +31,6 @@ pub fn ui(ui: &mut Ui, runs: &[PtRecord], selected: &mut Option<DateTime<Utc>>) 
         ui.add_space(10.0);
     }
     history(ui, runs, selected);
-}
-
-/// Seconds as "8.111s", or "2:29.052" past a minute.
-fn precise(secs: f64) -> String {
-    let secs = secs.max(0.0);
-    if secs < 60.0 {
-        format!("{secs:.3}s")
-    } else {
-        format!("{}:{:06.3}", (secs / 60.0) as u64, secs % 60.0)
-    }
-}
-
-fn opt(secs: Option<f64>) -> String {
-    secs.map_or("—".into(), precise)
-}
-
-/// A shield damage type (`DT_FIRE`) by its in-game name.
-fn element(dt: &str) -> String {
-    match dt {
-        "DT_FIRE" => tr("Heat"),
-        "DT_FREEZE" => tr("Cold"),
-        "DT_ELECTRICITY" => tr("Electricity"),
-        "DT_POISON" => tr("Toxin"),
-        "DT_EXPLOSION" => tr("Blast"),
-        "DT_CORROSIVE" => tr("Corrosive"),
-        "DT_GAS" => tr("Gas"),
-        "DT_MAGNETIC" => tr("Magnetic"),
-        "DT_RADIATION" => tr("Radiation"),
-        "DT_VIRAL" => tr("Viral"),
-        "DT_IMPACT" => tr("Impact"),
-        "DT_PUNCTURE" => tr("Puncture"),
-        "DT_SLASH" => tr("Slash"),
-        other => return other.trim_start_matches("DT_").to_string(),
-    }
-    .to_string()
-}
-
-fn limb(part: &str) -> String {
-    match part {
-        "ARM_LEFT" => tr("Left arm"),
-        "ARM_RIGHT" => tr("Right arm"),
-        "LEG_LEFT" => tr("Left leg"),
-        "LEG_RIGHT" => tr("Right leg"),
-        other => return other.to_string(),
-    }
-    .to_string()
 }
 
 /// Totals over the saved fights; times count only fights that killed it.

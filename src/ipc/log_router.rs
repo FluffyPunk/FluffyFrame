@@ -1,17 +1,17 @@
 //! Routes EE.log events to side effects (original: `ipc/tradeWorkflow.ts`,
 //! `ipc/messageNotificationIpc.ts`, the login hook in `apiHelperRunner.ts`),
-//! and the arbitrations and Profit-Taker runs being played, saved once they end.
+//! and the arbitrations, Profit-Taker runs and Eidolon hunts being played,
+//! saved once they end.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use chrono::Utc;
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
-use fluffyframe_core::services::arbi_run::ArbiRun;
 use fluffyframe_core::services::ee_log_monitor::{self, LogEvent, TradeKind};
 use fluffyframe_core::services::notifications;
-use fluffyframe_core::services::pt_run::{PtEvent, PtRun};
 use fluffyframe_core::services::run_log::RunLog;
+use fluffyframe_core::services::run_tracker::{Finished, RunTracker};
 use fluffyframe_core::services::trade_tracker::{TradeEvent, TradeLog};
 
 use super::{Emitter, Event, InventoryCmd, RewardCmd, Shared};
@@ -25,8 +25,7 @@ pub enum LogCmd {
 pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventory: Sender<InventoryCmd>, rewards: Sender<RewardCmd>) {
     let mut trades = TradeLog::load();
     let mut runs = RunLog::load();
-    let mut arbitration: Option<ArbiRun> = None;
-    let mut profit_taker: Option<PtRun> = None;
+    let mut tracker = RunTracker::default();
     loop {
         let (tx, events) = unbounded();
         let path = shared.settings.read().unwrap().ee_log_path.clone();
@@ -36,8 +35,19 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventor
                 recv(events) -> ev => {
                     let Ok(ev) = ev else { break false };
                     handle(&shared, &emitter, &inventory, &rewards, &mut trades, &ev);
-                    track_arbitration(&emitter, &mut arbitration, &mut runs, &ev);
-                    track_profit_taker(&emitter, &mut profit_taker, &mut runs, &ev);
+                    let update = tracker.apply(&ev, Utc::now());
+                    if let Some(run) = update.arbitration {
+                        emitter.emit(Event::ArbiRun(run));
+                    }
+                    if let Some(run) = update.profit_taker {
+                        emitter.emit(Event::ProfitTaker(run));
+                    }
+                    if let Some(hunt) = update.hunt {
+                        emitter.emit(Event::EidolonHunt(hunt));
+                    }
+                    for done in update.finished {
+                        save_run(&emitter, &mut runs, done);
+                    }
                     emitter.emit(Event::Log(ev));
                 }
                 recv(rx) -> cmd => match cmd {
@@ -133,59 +143,27 @@ fn handle(
         | LogEvent::ArbiDroneSpawned(_)
         | LogEvent::ArbiDroneDespawned(_)
         | LogEvent::ArbitrationEnded { .. }
-        | LogEvent::ProfitTaker(..) => {}
+        | LogEvent::ProfitTaker(..)
+        | LogEvent::Eidolon(..) => {}
     }
 }
 
-/// Follows a Profit-Taker run and saves it at the kill, or once the mission
-/// ends without one (aborted).
-fn track_profit_taker(emitter: &Emitter, run: &mut Option<PtRun>, runs: &mut RunLog, ev: &LogEvent) {
-    let ended = match ev {
-        LogEvent::ProfitTaker(at, PtEvent::Started) => {
-            if let Some(old) = run.replace(PtRun::new(*at)) {
-                save_profit_taker(emitter, &old, runs);
-            }
-            false
+/// Saves a finished run and tells the UI.
+fn save_run(emitter: &Emitter, runs: &mut RunLog, done: Finished) {
+    let event = match done {
+        Finished::Arbitration(r) => {
+            runs.add_arbitration(r.clone());
+            Event::ArbiRunSaved(r)
         }
-        LogEvent::ProfitTaker(at, step) => run.as_mut().is_some_and(|r| r.apply(*at, step)),
-        LogEvent::MissionEnded | LogEvent::GameStarted => run.is_some(),
-        _ => false,
+        Finished::ProfitTaker(r) => {
+            runs.add_profit_taker(r.clone());
+            Event::PtRunSaved(r)
+        }
+        Finished::Eidolons(r) => {
+            runs.add_eidolons(r.clone());
+            Event::EidolonRunSaved(r)
+        }
     };
-    if ended && let Some(done) = run.take() {
-        save_profit_taker(emitter, &done, runs);
-    }
-}
-
-fn save_profit_taker(emitter: &Emitter, run: &PtRun, runs: &mut RunLog) {
-    let record = run.record(Utc::now());
-    runs.add_profit_taker(record.clone());
     runs.save();
-    emitter.emit(Event::PtRunSaved(record));
-}
-
-/// Follows the arbitration being played, sends it to the UI as it changes,
-/// and saves it once it ends.
-fn track_arbitration(emitter: &Emitter, run: &mut Option<ArbiRun>, runs: &mut RunLog, ev: &LogEvent) {
-    if let LogEvent::ArbitrationStarted { at, node, name } = ev {
-        if let Some(mut old) = run.take() {
-            old.cut_short();
-            save_arbitration(emitter, &old, runs);
-        }
-        *run = Some(ArbiRun::new(node.clone(), name.clone(), *at));
-    } else if !run.as_mut().is_some_and(|r| r.apply(ev)) {
-        return;
-    }
-    let Some(current) = run else { return };
-    emitter.emit(Event::ArbiRun(current.clone()));
-    if current.ended.is_some() {
-        save_arbitration(emitter, current, runs);
-        *run = None;
-    }
-}
-
-fn save_arbitration(emitter: &Emitter, run: &ArbiRun, runs: &mut RunLog) {
-    let record = run.record(Utc::now());
-    runs.add_arbitration(record.clone());
-    runs.save();
-    emitter.emit(Event::ArbiRunSaved(record));
+    emitter.emit(event);
 }

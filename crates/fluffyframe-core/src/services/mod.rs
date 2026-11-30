@@ -55,10 +55,12 @@ pub mod arbi_run;
 pub mod debug_output;
 pub mod ee_log_monitor;
 pub mod ee_log_path;
+pub mod eidolon_run;
 #[cfg(not(windows))]
 pub mod proton_log;
 pub mod pt_run;
 pub mod run_log;
+pub mod run_tracker;
 pub mod stats_tracker;
 pub mod trade_tracker;
 

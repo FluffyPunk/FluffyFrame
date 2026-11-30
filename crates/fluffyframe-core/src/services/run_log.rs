@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::arbi_run::ArbiRecord;
 use super::atomic_file;
+use super::eidolon_run::EidolonRecord;
 use super::pt_run::PtRecord;
 use crate::config::paths;
 
@@ -17,6 +18,8 @@ pub struct RunLog {
     pub arbitrations: Vec<ArbiRecord>,
     #[serde(default)]
     pub profit_taker: Vec<PtRecord>,
+    #[serde(default)]
+    pub eidolons: Vec<EidolonRecord>,
 }
 
 impl RunLog {
@@ -36,6 +39,10 @@ impl RunLog {
 
     pub fn add_profit_taker(&mut self, record: PtRecord) {
         push_capped(&mut self.profit_taker, record);
+    }
+
+    pub fn add_eidolons(&mut self, record: EidolonRecord) {
+        push_capped(&mut self.eidolons, record);
     }
 }
 

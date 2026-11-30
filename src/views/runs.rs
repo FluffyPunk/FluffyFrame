@@ -1,6 +1,6 @@
 //! Run analyzer (no original): runs read from EE.log while they're played and
-//! kept once they end: arbitrations and the Profit-Taker (its tab in
-//! [`super::runs_pt`]). Eidolon hunts have their tab planned.
+//! kept once they end: arbitrations, Eidolon hunts ([`super::runs_eidolon`])
+//! and the Profit-Taker ([`super::runs_pt`]).
 
 use egui::{Align, Layout, RichText, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
@@ -26,6 +26,8 @@ pub struct RunsView {
     tab: Tab,
     /// The saved arbitration shown in detail (when it ended).
     selected: Option<chrono::DateTime<chrono::Utc>>,
+    /// The saved Eidolon hunt shown in detail.
+    eidolon_selected: Option<chrono::DateTime<chrono::Utc>>,
     /// The saved Profit-Taker run shown in detail.
     pt_selected: Option<chrono::DateTime<chrono::Utc>>,
 }
@@ -44,7 +46,7 @@ impl RunsView {
         );
         match self.tab {
             Tab::Arbitrations => self.arbitrations(ui, state),
-            Tab::Eidolons => kit::empty(ui, tr("Not tracked yet"), tr("Eidolon hunts will be read from EE.log in a later version.")),
+            Tab::Eidolons => super::runs_eidolon::ui(ui, &state.runs.eidolons, &mut self.eidolon_selected),
             Tab::ProfitTaker => super::runs_pt::ui(ui, &state.runs.profit_taker, &mut self.pt_selected),
         }
     }

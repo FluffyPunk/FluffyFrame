@@ -12,6 +12,8 @@ cargo run --release                 # run the app
 cargo build --release --locked      # what CI builds (Linux + Windows)
 cargo test --workspace              # all tests (includes the locale-file check)
 cargo run -p fluffyframe-core --example read_rewards   # OCR a saved reward-screen screenshot
+cargo run -p fluffyframe-core --example runs [EE.log]  # print the log's runs with each timing's calculation
+cargo run -p fluffyframe-core --example replay -- <EE.log> <target> [--speed N] [--from S] [--to S]  # replay a saved log for the app (FLUFFYFRAME_EE_LOG=<target>)
 cargo run -p fluffyframe-overlay --example show        # overlay demo
 cargo run -p fluffyframe-overlay --example capture     # game-window capture demo
 ```

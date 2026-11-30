@@ -87,6 +87,20 @@ pub fn local_datetime(t: DateTime<Utc>) -> String {
     t.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string()
 }
 
+/// Seconds as "8.111s", or "2:29.052" past a minute (run analyzer timings).
+pub fn precise(secs: f64) -> String {
+    let secs = secs.max(0.0);
+    if secs < 60.0 {
+        format!("{secs:.3}s")
+    } else {
+        format!("{}:{:06.3}", (secs / 60.0) as u64, secs % 60.0)
+    }
+}
+
+pub fn precise_opt(secs: Option<f64>) -> String {
+    secs.map_or("—".into(), precise)
+}
+
 /// A run's time as "12:34".
 pub fn clock(secs: f64) -> String {
     let secs = secs.max(0.0) as u64;

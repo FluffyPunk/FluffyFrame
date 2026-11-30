@@ -16,6 +16,7 @@ mod riven_calc;
 mod riven_finder;
 mod rivens;
 mod runs;
+mod runs_eidolon;
 mod runs_pt;
 mod settings;
 mod setup;

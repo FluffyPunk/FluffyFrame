@@ -58,6 +58,14 @@ pub struct AppState {
     pub arbi_run: Option<ArbiRun>,
     /// Finished runs for the run analyzer.
     pub runs: RunLog,
+    /// The Profit-Taker run in play (or just killed), from EE.log.
+    pub pt_run: Option<fluffyframe_core::services::pt_run::PtRecord>,
+    /// The fight panel the overlay last showed (see [`crate::pt_overlay`]).
+    pub pt_overlay: Option<fluffyframe_overlay::overlay::Panel>,
+    /// The Eidolon hunt in play, from EE.log.
+    pub eidolon_hunt: Option<fluffyframe_core::services::eidolon_run::EidolonRecord>,
+    /// The hunt panel the overlay last showed (see [`crate::eidolon_overlay`]).
+    pub eidolon_overlay: Option<fluffyframe_overlay::overlay::Panel>,
     /// The arbitration panel the overlay last showed (see [`crate::arbi_overlay`]).
     pub arbi_overlay: Option<fluffyframe_overlay::overlay::Panel>,
     pub drops: Option<Arc<DropIndex>>,
@@ -211,7 +219,8 @@ impl AppState {
                     | LogEvent::ArbiDroneSpawned(_)
                     | LogEvent::ArbiDroneDespawned(_)
                     | LogEvent::ArbitrationEnded { .. }
-                    | LogEvent::ProfitTaker(..) => {}
+                    | LogEvent::ProfitTaker(..)
+                    | LogEvent::Eidolon(..) => {}
                     // The roll was chosen: nothing is pending any more. The read
                     // that follows brings the riven as kept.
                     LogEvent::RivenChosen => {
@@ -232,6 +241,15 @@ impl AppState {
             }
             Event::ArbiRunSaved(record) => self.runs.add_arbitration(record),
             Event::PtRunSaved(record) => self.runs.add_profit_taker(record),
+            Event::ProfitTaker(run) => {
+                self.pt_run = run;
+                crate::pt_overlay::update(self, backend);
+            }
+            Event::EidolonHunt(hunt) => {
+                self.eidolon_hunt = hunt;
+                crate::eidolon_overlay::update(self, backend);
+            }
+            Event::EidolonRunSaved(record) => self.runs.add_eidolons(record),
             Event::Trade(t) => {
                 self.push_history(crate::i18n::trf("Trade with {}: {}p", &[&t.trade.partner, &t.trade.platinum]));
                 self.trades.events.push(t);

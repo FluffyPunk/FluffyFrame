@@ -1,0 +1,124 @@
+//! The in-game panel for the Profit-Taker fight being played: each phase's
+//! shield elements and limbs as they break, the pylons, and the kill, timed
+//! like the Runs view (see `pt_run`). Redrawn when a step happens; after the
+//! kill it shows the result for a few seconds.
+
+use std::time::Duration;
+
+use fluffyframe_core::services::pt_run::{PhaseKind, PtRecord};
+use fluffyframe_overlay::overlay::{Badge, Line, Panel};
+
+use crate::components::format::precise;
+use crate::i18n::{tr, trf};
+use crate::ipc::Backend;
+use crate::stores::AppState;
+
+/// Hidden after this without a step (the log missed the run's end).
+const SHOW_FOR: Duration = Duration::from_secs(10 * 60);
+/// The result after the kill.
+const RESULT_FOR: Duration = Duration::from_secs(20);
+
+const GOOD: [u8; 4] = [74, 222, 128, 255];
+const MUTED: [u8; 4] = [148, 148, 160, 255];
+
+/// A shield damage type (`DT_FIRE`) by its in-game name.
+pub fn element(dt: &str) -> String {
+    match dt {
+        "DT_FIRE" => tr("Heat"),
+        "DT_FREEZE" => tr("Cold"),
+        "DT_ELECTRICITY" => tr("Electricity"),
+        "DT_POISON" => tr("Toxin"),
+        "DT_EXPLOSION" => tr("Blast"),
+        "DT_CORROSIVE" => tr("Corrosive"),
+        "DT_GAS" => tr("Gas"),
+        "DT_MAGNETIC" => tr("Magnetic"),
+        "DT_RADIATION" => tr("Radiation"),
+        "DT_VIRAL" => tr("Viral"),
+        "DT_IMPACT" => tr("Impact"),
+        "DT_PUNCTURE" => tr("Puncture"),
+        "DT_SLASH" => tr("Slash"),
+        other => return other.trim_start_matches("DT_").to_string(),
+    }
+    .to_string()
+}
+
+pub fn limb(part: &str) -> String {
+    match part {
+        "ARM_LEFT" => tr("Left arm"),
+        "ARM_RIGHT" => tr("Right arm"),
+        "LEG_LEFT" => tr("Left leg"),
+        "LEG_RIGHT" => tr("Right leg"),
+        other => return other.to_string(),
+    }
+    .to_string()
+}
+
+/// Shows the panel for the fight in play, again when it changes, and hides
+/// it when the run was aborted.
+pub fn update(state: &mut AppState, backend: &Backend) {
+    let Some(run) = &state.pt_run else {
+        if state.pt_overlay.take().is_some() {
+            backend.overlay.hide();
+        }
+        return;
+    };
+    let panel = panel(run);
+    if state.pt_overlay.as_ref() == Some(&panel) {
+        return;
+    }
+    let (enabled, monitor) = {
+        let s = backend.shared.settings.read().unwrap();
+        (s.overlay_enabled, s.overlay_monitor.clone())
+    };
+    if !enabled {
+        return;
+    }
+    let show_for = if run.killed.is_some() { RESULT_FOR } else { SHOW_FOR };
+    backend.overlay.show_for(monitor.as_deref(), panel.clone(), show_for);
+    state.pt_overlay = Some(panel);
+}
+
+fn panel(run: &PtRecord) -> Panel {
+    let mut lines = Vec::new();
+    if let Some(pre) = run.pre_fight() {
+        lines.push(trf("Pre-fight {}", &[&precise(pre)]).into());
+    }
+    let (mut attack, mut pylons) = (0, 0);
+    for p in &run.phases {
+        lines.push(Line::Gap);
+        match p.kind {
+            PhaseKind::Attack => {
+                attack += 1;
+                let badge = match p.duration().filter(|_| p.limbs.len() >= 4) {
+                    Some(d) => Badge { text: precise(d), color: GOOD },
+                    None => Badge { text: format!("{}/4", p.limbs.len()), color: MUTED },
+                };
+                lines.push(Line::Heading { text: trf("Phase {}", &[&attack]), accent: true, badges: vec![badge] });
+                let shields: Vec<String> =
+                    p.shield_elements().into_iter().map(|(e, t)| format!("{}\u{a0}{}", element(e), t.map_or("…".into(), precise))).collect();
+                if !shields.is_empty() {
+                    lines.push(trf("Shield {}", &[&shields.join("  ")]).into());
+                }
+                // Name and time joined by a no-break space: the line wraps between pairs.
+                let limbs: Vec<String> = p.limb_breaks().into_iter().map(|(l, t)| format!("{}\u{a0}{}", limb(l), precise(t))).collect();
+                if !limbs.is_empty() {
+                    lines.push(limbs.join("  ").into());
+                }
+            }
+            PhaseKind::Pylons => {
+                pylons += 1;
+                let badge = match p.duration() {
+                    Some(d) => Badge { text: precise(d), color: GOOD },
+                    None => Badge { text: "…".into(), color: MUTED },
+                };
+                lines.push(Line::Heading { text: trf("Pylons {}", &[&pylons]), accent: false, badges: vec![badge] });
+            }
+        }
+    }
+    if let Some(fight) = run.fight() {
+        lines.push(Line::Gap);
+        let body = run.body().map(|b| format!(" · {}", trf("Body {}", &[&precise(b)]))).unwrap_or_default();
+        lines.push(format!("{}{body}", trf("Fight {}", &[&precise(fight)])).into());
+    }
+    Panel { title: tr("Profit-Taker").into(), lines }
+}

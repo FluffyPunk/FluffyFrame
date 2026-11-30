@@ -91,6 +91,8 @@ pub enum LogEvent {
     ArbiDroneSpawned(f64),
     /// The game removed a drone that saw no player for 20 s (log time).
     ArbiDroneDespawned(f64),
+    /// A step of an Eidolon hunt (log time; see [`super::eidolon_run`]).
+    Eidolon(f64, super::eidolon_run::EidolonEvent),
     /// A step of a Profit-Taker fight (log time; see [`super::pt_run`]).
     ProfitTaker(f64, super::pt_run::PtEvent),
     /// The arbitration ended (log time): `completed` when the mission ended
@@ -433,6 +435,11 @@ impl LineParser {
             && let Some(at) = line_time(line)
         {
             out.push(LogEvent::ProfitTaker(at, ev));
+        }
+        if let Some(ev) = super::eidolon_run::parse_line(line)
+            && let Some(at) = line_time(line)
+        {
+            out.push(LogEvent::Eidolon(at, ev));
         }
         if is_login_line(line) {
             out.push(LogEvent::LoginComplete);

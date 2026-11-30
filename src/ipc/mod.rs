@@ -78,6 +78,13 @@ pub enum Event {
     ArbiRun(fluffyframe_core::services::arbi_run::ArbiRun),
     /// A finished arbitration, saved to the run log.
     ArbiRunSaved(fluffyframe_core::services::arbi_run::ArbiRecord),
+    /// The Profit-Taker run in play, as it changes (the kill included);
+    /// `None` once it was aborted.
+    ProfitTaker(Option<fluffyframe_core::services::pt_run::PtRecord>),
+    /// The Eidolon hunt in play, as it changes; `None` once it ended.
+    EidolonHunt(Option<fluffyframe_core::services::eidolon_run::EidolonRecord>),
+    /// A finished Eidolon hunt, saved to the run log.
+    EidolonRunSaved(fluffyframe_core::services::eidolon_run::EidolonRecord),
     /// A finished Profit-Taker run, saved to the run log.
     PtRunSaved(fluffyframe_core::services::pt_run::PtRecord),
     Toast(ToastKind, String),
