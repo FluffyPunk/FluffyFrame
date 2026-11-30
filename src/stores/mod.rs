@@ -372,6 +372,6 @@ fn notice(backend: &Backend, panel: fluffyframe_overlay::overlay::Panel) {
     if enabled {
         backend.overlay.show_for(monitor.as_deref(), panel, NOTICE_FOR);
     } else {
-        fluffyframe_core::services::notifications::send(&panel.title, &panel.lines.join("\n"));
+        fluffyframe_core::services::notifications::send(&panel.title, &panel.lines.iter().map(|l| l.plain()).collect::<Vec<_>>().join("\n"));
     }
 }

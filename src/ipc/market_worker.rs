@@ -136,7 +136,7 @@ pub fn run(emitter: Emitter, rx: Receiver<MarketCmd>) {
             }
             MarketCmd::ReviewLastTrade => {
                 let lines = vec![review_last_trade()];
-                emitter.emit(Event::Notice(Panel { title: tr("warframe.market review").to_string(), lines }));
+                emitter.emit(Event::Notice(Panel { title: tr("warframe.market review").to_string(), lines: lines.into_iter().map(Into::into).collect() }));
             }
             MarketCmd::CloseAuction(id) => {
                 match wfm_riven_search::close_auction(&id) {

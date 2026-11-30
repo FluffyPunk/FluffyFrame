@@ -39,7 +39,77 @@ pub const MAX_SCALE: f32 = 2.5;
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Panel {
     pub title: String,
-    pub lines: Vec<String>,
+    pub lines: Vec<Line>,
+}
+
+/// An RGBA colour (straight alpha).
+pub type Rgba = [u8; 4];
+
+/// One line of a [`Panel`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Line {
+    /// Plain text, wrapped to the panel's width.
+    Text(String),
+    /// A small uppercase section heading ("CURRENT"), then coloured badges.
+    Heading { text: String, accent: bool, badges: Vec<Badge> },
+    /// A riven stat on a green (buff) or red (curse) row.
+    Stat(StatLine),
+    /// A coloured label ("GOOD BUFFS") and chips, wrapped; highlighted chips
+    /// stand out.
+    Chips { label: String, good: bool, chips: Vec<(String, bool)> },
+    /// A little space.
+    Gap,
+}
+
+impl Line {
+    /// The line as plain text (for desktop notifications).
+    pub fn plain(&self) -> String {
+        match self {
+            Line::Text(t) => t.clone(),
+            Line::Heading { text, badges, .. } => {
+                std::iter::once(text.as_str()).chain(badges.iter().map(|b| b.text.as_str())).collect::<Vec<_>>().join(" · ")
+            }
+            Line::Stat(s) => format!("{} {}", s.value, s.name),
+            Line::Chips { label, chips, .. } => {
+                format!("{label}: {}", chips.iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join(", "))
+            }
+            Line::Gap => String::new(),
+        }
+    }
+}
+
+impl From<String> for Line {
+    fn from(text: String) -> Self {
+        Line::Text(text)
+    }
+}
+
+impl From<&str> for Line {
+    fn from(text: &str) -> Self {
+        Line::Text(text.to_string())
+    }
+}
+
+/// Text on a coloured, rounded box.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Badge {
+    pub text: String,
+    pub color: Rgba,
+}
+
+/// "● +184.8% Critical Chance  [A]  x1.07".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatLine {
+    pub value: String,
+    pub name: String,
+    pub curse: bool,
+    /// The quality dot's colour.
+    pub dot: Rgba,
+    /// Drawn in the "good" colour: a stat wanted on the weapon.
+    pub highlight: bool,
+    pub grade: Option<Badge>,
+    /// The roll's quality as text, at the row's right end ("x1.07").
+    pub quality: Option<String>,
 }
 
 /// Where the panel sits and how big it is: its top-right corner's distance

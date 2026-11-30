@@ -97,7 +97,7 @@ fn panel(state: &AppState, screen: &RelicScreen) -> Option<Panel> {
             lines.push(tr("The other cards can't be read in the game's language.").to_string());
         }
     }
-    Some(Panel { title: tr("Relic rewards").to_string(), lines })
+    Some(Panel { title: tr("Relic rewards").to_string(), lines: lines.into_iter().map(Into::into).collect() })
 }
 
 struct Card {

@@ -4,11 +4,11 @@
 
 use std::time::Duration;
 
-use fluffyframe_core::services::riven_good_rolls::{GoodRollData, sheet_tag};
+use fluffyframe_core::services::riven_good_rolls::{AttrGrade, GoodRollData, sheet_tag};
 use fluffyframe_core::services::rivens::{self, DecodedRiven, DecodedStat, OwnedRiven};
-use fluffyframe_overlay::overlay::Panel;
+use fluffyframe_overlay::overlay::{Badge, Line, Panel, Rgba, StatLine};
 
-use crate::i18n::{tr, trf};
+use crate::i18n::tr;
 use crate::ipc::Backend;
 use crate::stores::AppState;
 
@@ -42,7 +42,9 @@ pub fn update(state: &mut AppState, backend: &Backend) {
 }
 
 /// `riven`'s current roll and the one on offer, as a panel (None: the game
-/// data to decode them isn't loaded yet).
+/// data to decode them isn't loaded yet). Styled after WFHelper's riven
+/// overlay: green buff and red curse rows with grade badges, and the weapon's
+/// good stats as chips.
 fn panel(state: &AppState, riven: &OwnedRiven) -> Option<Panel> {
     let db = state.db.as_ref()?;
     let decode = |r: &OwnedRiven| rivens::decode(r, &db.rivens, state.good_rolls.as_deref());
@@ -52,41 +54,54 @@ fn panel(state: &AppState, riven: &OwnedRiven) -> Option<Panel> {
     let label = |tag: &str| db.rivens.entry(&riven.item_type, tag).map_or_else(|| tag.to_string(), |e| e.name.clone());
 
     let title = format!("{} {}", current.weapon_name, current.suffix).trim().to_string();
-    let mut lines = roll_lines(tr("Current"), &current, sheet);
-    lines.push(String::new());
-    lines.extend(roll_lines(tr("New roll"), &new, sheet));
-    lines.push(String::new());
+    let mut lines = roll_lines(tr("Current"), false, &current, sheet);
+    lines.push(Line::Gap);
+    lines.extend(roll_lines(tr("New roll"), true, &new, sheet));
+    lines.push(Line::Gap);
     match sheet {
         Some(data) => {
-            let wanted: Vec<String> = data.wanted().into_iter().map(label).collect();
-            let curses: Vec<String> = data.accepted_bad.iter().map(|t| label(t)).collect();
-            lines.extend(wrap(tr("Good buffs:"), &wanted, tr("any")));
-            lines.extend(wrap(tr("Good curses:"), &curses, tr("none")));
+            // Highlighted: what the new roll has.
+            let has = |tag: &str, positive: bool| new.stats.iter().any(|s| s.positive == positive && sheet_tag(&s.tag) == tag);
+            let chips = |tags: Vec<&str>, positive: bool, empty: &str| -> Vec<(String, bool)> {
+                if tags.is_empty() {
+                    return vec![(empty.to_string(), false)];
+                }
+                tags.into_iter().map(|t| (label(t), has(t, positive))).collect()
+            };
+            lines.push(Line::Chips { label: tr("Good buffs").into(), good: true, chips: chips(data.wanted(), true, tr("any")) });
+            let curses: Vec<&str> = data.accepted_bad.iter().map(String::as_str).collect();
+            lines.push(Line::Chips { label: tr("Good curses").into(), good: false, chips: chips(curses, false, tr("none")) });
         }
-        None => lines.push(tr("No good-roll data for this weapon.").to_string()),
+        None => lines.push(tr("No good-roll data for this weapon.").into()),
     }
-    lines.push(trf(tr("Rerolls: {}"), &[&riven.rerolls]));
     Some(Panel { title, lines })
 }
 
-/// "Current · A- · 71% · Good", then a line per stat:
-/// "+184.8% Critical Chance  x1.07  A *", where `*` marks a buff the sheet
-/// wants (or a curse it tolerates) on this weapon.
-fn roll_lines(label: &str, d: &DecodedRiven, sheet: Option<&GoodRollData>) -> Vec<String> {
-    let mut head = format!("{label} · {} · {}%", d.grade, (d.perfect * 100.0).round());
+/// A roll's heading ("CURRENT · 71%" with its grade and the sheet's verdict)
+/// and a row per stat: value, name (green when the weapon wants it), grade
+/// and the roll's multiplier ("x1.07").
+fn roll_lines(label: &str, accent: bool, d: &DecodedRiven, sheet: Option<&GoodRollData>) -> Vec<Line> {
+    let mut badges = vec![Badge { text: d.grade.to_string(), color: grade_color(d.grade) }];
     if let Some(g) = d.attr_grade {
-        head.push_str(" · ");
-        head.push_str(tr(g.label()));
+        badges.push(Badge { text: tr(g.label()).to_string(), color: attr_color(g) });
     }
+    let heading = Line::Heading { text: format!("{label} · {}%", (d.perfect * 100.0).round()), accent, badges };
     let good = |s: &DecodedStat| {
         let tag = sheet_tag(&s.tag);
         sheet.is_some_and(|data| if s.positive { data.wanted().contains(&tag.as_str()) } else { data.accepted_bad.contains(&tag) })
     };
     let stats = d.stats.iter().map(|s| {
-        let mark = if good(s) { " *" } else { "" };
-        format!("   {} {}  x{:.2}  {}{mark}", s.value_text(), s.name, ratio(s.roll), s.grade)
+        Line::Stat(StatLine {
+            value: s.value_text(),
+            name: s.name.clone(),
+            curse: !s.positive,
+            dot: dot_color(s.grade),
+            highlight: good(s),
+            grade: Some(Badge { text: s.grade.to_string(), color: grade_color(s.grade) }),
+            quality: Some(format!("x{:.2}", ratio(s.roll))),
+        })
     });
-    std::iter::once(head).chain(stats).collect()
+    std::iter::once(heading).chain(stats).collect()
 }
 
 /// A stat's multiplier on its base value: rolls span 0.9x to 1.1x.
@@ -94,28 +109,43 @@ fn ratio(roll: f64) -> f64 {
     0.9 + 0.2 * roll.clamp(0.0, 1.0)
 }
 
-/// Characters per line before a list wraps (the panel is ~640 px wide).
-const WRAP_AT: usize = 52;
+/// Grade badge colours (WFHelper): S bright green, A green, B yellow, C
+/// orange, F red.
+fn grade_color(grade: &str) -> Rgba {
+    match grade.chars().next() {
+        Some('S') => [74, 222, 128, 255],
+        Some('A') => [106, 171, 122, 255],
+        Some('B') => [250, 204, 21, 255],
+        Some('C') => [249, 115, 22, 255],
+        _ => [239, 68, 68, 255],
+    }
+}
 
-/// "Good buffs: Critical Chance, Multishot, …", wrapped onto indented lines;
-/// `empty` when there are none.
-fn wrap(label: &str, items: &[String], empty: &str) -> Vec<String> {
-    let mut lines = vec![label.to_string()];
-    if items.is_empty() {
-        lines[0] = format!("{label} {empty}");
-        return lines;
+/// The quality dot's colour: finer than the badge, per grade step (WFHelper).
+fn dot_color(grade: &str) -> Rgba {
+    match grade {
+        "S" => [212, 160, 23, 255],
+        "A+" => [46, 204, 64, 255],
+        "A" => [39, 174, 96, 255],
+        "A-" => [30, 132, 73, 255],
+        "B+" => [52, 152, 219, 255],
+        "B" => [41, 128, 185, 255],
+        "B-" => [36, 113, 163, 255],
+        "C+" => [230, 126, 34, 255],
+        "C" => [211, 84, 0, 255],
+        "C-" => [160, 64, 0, 255],
+        _ => [231, 76, 60, 255],
     }
-    for (i, item) in items.iter().enumerate() {
-        let piece = if i + 1 < items.len() { format!("{item},") } else { item.clone() };
-        let last = lines.last_mut().expect("starts with the label");
-        if last.chars().count() + 1 + piece.chars().count() > WRAP_AT && last.trim() != label {
-            lines.push(format!("   {piece}"));
-        } else {
-            last.push(' ');
-            last.push_str(&piece);
-        }
+}
+
+/// The weapon sheet's verdict colours (WFHelper): Great, Good, OK, Bad.
+fn attr_color(g: AttrGrade) -> Rgba {
+    match g {
+        AttrGrade::Great => [74, 222, 128, 255],
+        AttrGrade::Good => [106, 171, 122, 255],
+        AttrGrade::Ok => [250, 204, 21, 255],
+        AttrGrade::Bad => [239, 68, 68, 255],
     }
-    lines
 }
 
 #[cfg(test)]
@@ -130,12 +160,9 @@ mod tests {
     }
 
     #[test]
-    fn lists_wrap_on_indented_lines() {
-        let items: Vec<String> = ["Critical Chance", "Critical Damage", "Multishot", "Damage", "Fire Rate"].map(String::from).into();
-        let lines = wrap("Good buffs:", &items, "any");
-        assert_eq!(lines[0], "Good buffs: Critical Chance, Critical Damage,");
-        assert_eq!(lines[1], "   Multishot, Damage, Fire Rate");
-        assert!(lines.iter().all(|l| l.chars().count() <= WRAP_AT));
-        assert_eq!(wrap("Good curses:", &[], "none"), ["Good curses: none"]);
+    fn colours_follow_the_grade() {
+        assert_eq!(grade_color("A-"), grade_color("A+"));
+        assert_ne!(dot_color("A-"), dot_color("A+"));
+        assert_eq!(grade_color("F"), [239, 68, 68, 255]);
     }
 }

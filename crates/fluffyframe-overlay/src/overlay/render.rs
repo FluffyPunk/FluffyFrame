@@ -10,7 +10,9 @@ const PAD: f32 = 14.0;
 const TITLE_PX: f32 = 20.0;
 const LINE_PX: f32 = 16.0;
 const GAP: f32 = 4.0;
-const MAX_WIDTH: f32 = 640.0;
+/// The panel's width (times its scale), the same whatever it shows: text
+/// wraps and chips flow onto more rows, so it never grows across the game.
+const WIDTH: f32 = 420.0;
 const RADIUS: f32 = 8.0;
 const GRIP: f32 = 18.0;
 
@@ -98,16 +100,135 @@ pub fn grip(scale: f32) -> f32 {
     (GRIP * scale).max(12.0)
 }
 
+/// Rich-line metrics and colours (WFHelper's riven overlay: green buff and red
+/// curse rows, coloured grade badges, chips).
+const HEADING_PX: f32 = 11.5;
+const HEADING_H: f32 = 22.0;
+const STAT_H: f32 = 28.0;
+const STAT_VALUE_PX: f32 = 16.0;
+const STAT_NAME_PX: f32 = 13.5;
+const VALUE_COL: f32 = 70.0;
+const BADGE_PX: f32 = 12.0;
+const QUALITY_PX: f32 = 13.0;
+const QUALITY_COL: f32 = 44.0;
+const CHIP_PX: f32 = 12.0;
+const CHIP_H: f32 = 22.0;
+const SPACER: f32 = 8.0;
+
+const DIM: [u8; 4] = [140, 152, 172, 255];
+const OK: [u8; 4] = [72, 199, 116, 255];
+const BAD: [u8; 4] = [255, 90, 90, 255];
+const BUFF_ROW: [u8; 4] = [39, 174, 96, 90];
+const CURSE_ROW: [u8; 4] = [231, 76, 60, 90];
+const BADGE_TEXT: [u8; 4] = [12, 20, 14, 255];
+const QUALITY: [u8; 4] = [200, 208, 222, 255];
+const CHIP_BG: [u8; 4] = [30, 36, 50, 235];
+const CHIP_BORDER: [u8; 4] = [72, 84, 108, 255];
+const CHIP_TEXT: [u8; 4] = [170, 182, 200, 255];
+const CHIP_MATCH_BG: [u8; 4] = [39, 174, 96, 40];
+
+fn fill_rect(pixmap: &mut Pixmap, (x, y, w, h): (f32, f32, f32, f32), r: f32, color: [u8; 4]) {
+    if w <= 0.0 || h <= 0.0 {
+        return;
+    }
+    let Some(path) = rounded_rect(w, h, r.min(w / 2.0).min(h / 2.0)) else { return };
+    let mut paint = Paint { anti_alias: true, ..Default::default() };
+    paint.set_color(rgba(color));
+    pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::from_translate(x, y), None);
+}
+
+fn stroke_rect(pixmap: &mut Pixmap, (x, y, w, h): (f32, f32, f32, f32), r: f32, color: [u8; 4]) {
+    let Some(path) = rounded_rect(w, h, r.min(w / 2.0).min(h / 2.0)) else { return };
+    let mut paint = Paint { anti_alias: true, ..Default::default() };
+    paint.set_color(rgba(color));
+    pixmap.stroke_path(&path, &paint, &Stroke { width: 1.0, ..Default::default() }, Transform::from_translate(x + 0.5, y + 0.5), None);
+}
+
+fn fill_circle(pixmap: &mut Pixmap, (cx, cy): (f32, f32), r: f32, color: [u8; 4]) {
+    let Some(path) = PathBuilder::from_circle(cx, cy, r) else { return };
+    let mut paint = Paint { anti_alias: true, ..Default::default() };
+    paint.set_color(rgba(color));
+    pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+}
+
+/// Width of a badge holding `text`.
+fn badge_width(fonts: &Fonts, text: &str, k: f32) -> f32 {
+    (fonts.width(text, BADGE_PX * k) + 10.0 * k).max(28.0 * k)
+}
+
+/// Draws a badge with its left edge at `x`, centred on `cy`; returns its width.
+fn draw_badge(pixmap: &mut Pixmap, fonts: &Fonts, badge: &super::Badge, (x, cy): (f32, f32), k: f32) -> f32 {
+    let w = badge_width(fonts, &badge.text, k);
+    let h = 19.0 * k;
+    fill_rect(pixmap, (x, cy - h / 2.0, w, h), 4.0 * k, badge.color);
+    let tw = fonts.width(&badge.text, BADGE_PX * k);
+    // Centred text ends right at its box: clip a pixel past it.
+    fonts.draw(pixmap, &badge.text, (x + (w - tw) / 2.0, cy + BADGE_PX * k * 0.36), BADGE_PX * k, x + w + k, BADGE_TEXT);
+    w
+}
+
+/// `text` broken at spaces into lines no wider than `width` (a word wider
+/// than that gets a line of its own and is clipped).
+fn wrap_text(fonts: &Fonts, text: &str, px: f32, width: f32) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split(' ') {
+        match lines.last_mut() {
+            Some(line) if fonts.width(&format!("{line} {word}"), px) <= width => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.to_string()),
+        }
+    }
+    lines
+}
+
+/// A chip line's chips laid out in rows within `width` (the first row after
+/// the label): each chip's (row, x offset, width).
+fn chip_rows(fonts: &Fonts, label_w: f32, chips: &[(String, bool)], width: f32, k: f32) -> Vec<(usize, f32, f32)> {
+    let gap = 6.0 * k;
+    let (mut row, mut x) = (0, label_w + gap);
+    chips
+        .iter()
+        .map(|(text, _)| {
+            let w = fonts.width(text, CHIP_PX * k) + 16.0 * k;
+            if x + w > width && x > label_w + gap {
+                row += 1;
+                x = 0.0;
+            }
+            let at = (row, x, w);
+            x += w + gap;
+            at
+        })
+        .collect()
+}
+
+/// A line's height laid out `width` wide.
+fn line_height(line: &super::Line, fonts: &Fonts, k: f32, line_px: f32, gap: f32, width: f32) -> f32 {
+    use super::Line;
+    match line {
+        Line::Text(t) => wrap_text(fonts, t, line_px, width).len() as f32 * (line_px + gap),
+        Line::Heading { .. } => HEADING_H * k,
+        Line::Stat(_) => STAT_H * k,
+        Line::Chips { label, chips, .. } => {
+            let label_w = fonts.width(&label.to_uppercase(), CHIP_PX * k);
+            let rows = chip_rows(fonts, label_w, chips, width, k).last().map_or(0, |c| c.0) + 1;
+            rows as f32 * (CHIP_H + 5.0) * k + 2.0 * k
+        }
+        Line::Gap => SPACER * k,
+    }
+}
+
 /// The panel's pixels (premultiplied RGBA, row-major, no padding), every size
 /// times `scale`. In edit mode it has a bright border and a resize grip.
 pub fn render(panel: &Panel, fonts: &Fonts, scale: f32, editing: bool) -> Option<Pixmap> {
+    use super::Line;
     let k = scale.clamp(super::MIN_SCALE, super::MAX_SCALE);
     let (pad, title_px, line_px, gap) = (PAD * k, TITLE_PX * k, LINE_PX * k, GAP * k);
-    let text_w = std::iter::once(fonts.width(&panel.title, title_px))
-        .chain(panel.lines.iter().map(|l| fonts.width(l, line_px)))
-        .fold(0.0, f32::max);
-    let width = (text_w + pad * 2.0).clamp(160.0 * k, MAX_WIDTH * k).ceil();
-    let lines = panel.lines.len() as f32 * (line_px + gap) + if panel.lines.is_empty() { 0.0 } else { gap * 2.0 };
+    let width = (WIDTH * k).ceil();
+    let inner = width - pad * 2.0;
+    let lines: f32 = panel.lines.iter().map(|l| line_height(l, fonts, k, line_px, gap, inner)).sum::<f32>()
+        + if panel.lines.is_empty() { 0.0 } else { gap * 2.0 };
     let height = (pad * 2.0 + title_px + lines).ceil();
     let mut pixmap = Pixmap::new(width as u32, height as u32)?;
 
@@ -138,9 +259,67 @@ pub fn render(panel: &Panel, fonts: &Fonts, scale: f32, editing: bool) -> Option
     fonts.draw(&mut pixmap, &panel.title, (pad, y), title_px, max_x, TITLE);
     y += title_px * 0.2 + gap * 2.0;
     for line in &panel.lines {
-        y += line_px;
-        fonts.draw(&mut pixmap, line, (pad, y), line_px, max_x, TEXT);
-        y += gap;
+        let h = line_height(line, fonts, k, line_px, gap, inner);
+        match line {
+            Line::Text(text) => {
+                for (i, part) in wrap_text(fonts, text, line_px, inner).iter().enumerate() {
+                    fonts.draw(&mut pixmap, part, (pad, y + line_px + i as f32 * (line_px + gap)), line_px, max_x, TEXT);
+                }
+            }
+            Line::Heading { text, accent, badges } => {
+                let cy = y + h / 2.0;
+                let text = text.to_uppercase();
+                fonts.draw(&mut pixmap, &text, (pad, cy + HEADING_PX * k * 0.36), HEADING_PX * k, max_x, if *accent { TITLE } else { DIM });
+                let mut x = pad + fonts.width(&text, HEADING_PX * k) + 8.0 * k;
+                for badge in badges {
+                    x += draw_badge(&mut pixmap, fonts, badge, (x, cy), k) + 6.0 * k;
+                }
+            }
+            Line::Stat(s) => {
+                let row = (pad - 6.0 * k, y + 1.0 * k, inner + 12.0 * k, h - 2.0 * k);
+                fill_rect(&mut pixmap, row, 4.0 * k, if s.curse { CURSE_ROW } else { BUFF_ROW });
+                let cy = y + h / 2.0;
+                fill_circle(&mut pixmap, (pad + 4.0 * k, cy), 4.0 * k, s.dot);
+                let value_px = STAT_VALUE_PX * k;
+                let value_right = pad + (12.0 + VALUE_COL) * k;
+                let vw = fonts.width(&s.value, value_px);
+                // Right-aligned: it ends exactly at the edge, so clip a pixel past it.
+                fonts.draw(&mut pixmap, &s.value, (value_right - vw, cy + value_px * 0.36), value_px, value_right + k, TEXT);
+                // Right side: the quality number at the edge, the grade badge before it.
+                let mut right = max_x;
+                if let Some(quality) = &s.quality {
+                    let qpx = QUALITY_PX * k;
+                    let qw = fonts.width(quality, qpx);
+                    fonts.draw(&mut pixmap, quality, (right - qw, cy + qpx * 0.36), qpx, right + k, QUALITY);
+                    right -= QUALITY_COL * k + 6.0 * k;
+                }
+                if let Some(badge) = &s.grade {
+                    let bw = badge_width(fonts, &badge.text, k);
+                    draw_badge(&mut pixmap, fonts, badge, (right - bw, cy), k);
+                    right -= bw + 8.0 * k;
+                }
+                let name_px = STAT_NAME_PX * k;
+                let color = if s.highlight { OK } else { TEXT };
+                fonts.draw(&mut pixmap, &s.name, (value_right + 10.0 * k, cy + name_px * 0.36), name_px, right, color);
+            }
+            Line::Chips { label, good, chips } => {
+                let label = label.to_uppercase();
+                let chip_px = CHIP_PX * k;
+                let label_w = fonts.width(&label, chip_px);
+                let row_h = (CHIP_H + 5.0) * k;
+                let first_cy = y + 1.0 * k + CHIP_H * k / 2.0;
+                fonts.draw(&mut pixmap, &label, (pad, first_cy + chip_px * 0.36), chip_px, max_x, if *good { OK } else { BAD });
+                for ((text, matched), (row, x, w)) in chips.iter().zip(chip_rows(fonts, label_w, chips, inner, k)) {
+                    let (cx, cy) = (pad + x, first_cy + row as f32 * row_h);
+                    let rect = (cx, cy - CHIP_H * k / 2.0, w, CHIP_H * k);
+                    fill_rect(&mut pixmap, rect, 4.0 * k, if *matched { CHIP_MATCH_BG } else { CHIP_BG });
+                    stroke_rect(&mut pixmap, rect, 4.0 * k, if *matched { OK } else { CHIP_BORDER });
+                    fonts.draw(&mut pixmap, text, (cx + 8.0 * k, cy + chip_px * 0.36), chip_px, cx + w, if *matched { OK } else { CHIP_TEXT });
+                }
+            }
+            Line::Gap => {}
+        }
+        y += h;
     }
     Some(pixmap)
 }
@@ -156,6 +335,56 @@ pub fn to_bgra(pixmap: &Pixmap) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn barlow() -> Fonts {
+        Fonts::new(&[include_bytes!("../../../../assets/fonts/barlow-latin-600-normal.ttf")])
+    }
+
+    #[test]
+    fn the_width_is_the_same_whatever_is_shown() {
+        use crate::overlay::Line;
+        let short = Panel { title: "T".into(), lines: vec!["a".into()] };
+        let long = Panel {
+            title: "T".into(),
+            lines: vec![
+                "word ".repeat(200).as_str().into(),
+                Line::Chips { label: "Good".into(), good: true, chips: (0..40).map(|i| (format!("Chip {i}"), false)).collect() },
+            ],
+        };
+        let fonts = barlow();
+        let (a, b) = (render(&short, &fonts, 1.0, false).unwrap(), render(&long, &fonts, 1.0, false).unwrap());
+        assert_eq!((a.width(), b.width()), (WIDTH as u32, WIDTH as u32));
+        // Long text and many chips wrap: the panel grows down instead.
+        assert!(b.height() > 200);
+        assert_eq!(render(&long, &fonts, 2.0, false).unwrap().width(), (WIDTH * 2.0) as u32);
+    }
+
+    #[test]
+    fn stat_rows_are_tinted_green_and_red() {
+        use crate::overlay::{Badge, Line, StatLine};
+        let green = [74, 222, 128, 255];
+        let stat = |curse| {
+            Line::Stat(StatLine {
+                value: "+120.5%".into(),
+                name: "Critical Chance".into(),
+                curse,
+                dot: green,
+                highlight: !curse,
+                grade: Some(Badge { text: "A".into(), color: green }),
+                quality: Some("x1.07".into()),
+            })
+        };
+        let panel = Panel {
+            title: "Braton Crita-visicron".into(),
+            lines: vec![Line::Heading { text: "Current".into(), accent: false, badges: vec![] }, stat(false), stat(true)],
+        };
+        let pixmap = render(&panel, &barlow(), 1.0, false).unwrap();
+        // Sampled left of the dot.
+        let row = |y: f32| pixmap.pixel((PAD - 3.0) as u32, y as u32).unwrap();
+        let top = PAD + TITLE_PX + GAP * 2.0 + HEADING_H;
+        let (buff, curse) = (row(top + STAT_H / 2.0), row(top + STAT_H * 1.5));
+        assert!(buff.green() > buff.red() && curse.red() > curse.green());
+    }
 
     #[test]
     fn draws_a_panel_without_fonts() {
