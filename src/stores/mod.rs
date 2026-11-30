@@ -81,6 +81,8 @@ pub struct AppState {
     pub trades: TradeLog,
     pub stats: StatsHistory,
     pub session: Option<Session>,
+    /// Tag of a newer release on GitHub, if one is out.
+    pub update: Option<String>,
     pub my_orders: Vec<Order>,
     /// The user's open riven listings ("contracts").
     pub my_auctions: Vec<RivenAuction>,
@@ -171,6 +173,7 @@ impl AppState {
             Event::Helper(h) => self.helper = h,
             Event::World(w) => self.world = Some(w),
             Event::Arbi(a) => self.arbi = Some(a),
+            Event::UpdateAvailable(tag) => self.update = Some(tag),
             Event::Drops(d) => {
                 self.drops = Some(d);
                 self.drops_requested = true;

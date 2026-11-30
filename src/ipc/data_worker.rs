@@ -12,7 +12,7 @@ use fluffyframe_core::services::arbi_schedule::ArbiSchedule;
 use fluffyframe_core::services::item_database::ItemDb;
 use fluffyframe_core::services::world_state::{self, WorldState};
 use fluffyframe_core::services::bounty_cycle::{self, BountyBook};
-use fluffyframe_core::services::{drop_data, market_blueprints, notifications, region_mastery, public_export, riven_good_rolls, wfm_catalog};
+use fluffyframe_core::services::{drop_data, market_blueprints, notifications, region_mastery, public_export, riven_good_rolls, update_check, wfm_catalog};
 
 use super::{Emitter, Event, Shared, ToastKind};
 use crate::i18n::{tr, trf};
@@ -27,6 +27,9 @@ pub enum DataCmd {
 
 /// How often planet-cycle alerts are checked.
 const CYCLE_CHECK: Duration = Duration::from_secs(10);
+
+/// How often GitHub is asked for a newer release: the app may stay open for days.
+const UPDATE_CHECK: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// How long before a favorite arbitration starts to notify.
 const ARBI_LEAD: chrono::Duration = chrono::Duration::minutes(5);
@@ -54,7 +57,18 @@ fn load_game_data(shared: &Shared, emitter: &Emitter) -> Option<Arc<ItemDb>> {
     }
 }
 
+fn check_update(emitter: &Emitter) {
+    match update_check::newer_release() {
+        Ok(Some(tag)) => emitter.emit(Event::UpdateAvailable(tag)),
+        Ok(None) => {}
+        Err(e) => log::warn!("update check: {e:#}"),
+    }
+}
+
 pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<DataCmd>) {
+    // First: one quick request, while the game data load below can take minutes.
+    check_update(&emitter);
+    let mut next_update = Instant::now() + UPDATE_CHECK;
     let mut db = load_game_data(&shared, &emitter);
 
     emitter.emit(Event::Loading(Some(tr("Loading warframe.market catalog…").into())));
@@ -116,11 +130,15 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<DataCmd>) {
             }
             next_world = Instant::now() + WORLD_STATE_REFRESH;
         }
+        if Instant::now() >= next_update {
+            check_update(&emitter);
+            next_update = Instant::now() + UPDATE_CHECK;
+        }
         if Instant::now() >= next_cycles {
             notify_cycles(&shared, &mut cycle_watch, &world_state::cycles(Utc::now(), cetus_expiry));
             next_cycles = Instant::now() + CYCLE_CHECK;
         }
-        let wait = next_world.min(next_cycles).saturating_duration_since(Instant::now()).max(Duration::from_millis(50));
+        let wait = next_world.min(next_cycles).min(next_update).saturating_duration_since(Instant::now()).max(Duration::from_millis(50));
         match rx.recv_timeout(wait) {
             Ok(DataCmd::RefreshWorld) => next_world = Instant::now(),
             Ok(DataCmd::ReloadGameData) => {

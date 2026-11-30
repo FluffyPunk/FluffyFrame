@@ -87,6 +87,8 @@ pub enum Event {
     EidolonRunSaved(fluffyframe_core::services::eidolon_run::EidolonRecord),
     /// A finished Profit-Taker run, saved to the run log.
     PtRunSaved(fluffyframe_core::services::pt_run::PtRecord),
+    /// A release newer than this build is out (its tag).
+    UpdateAvailable(String),
     Toast(ToastKind, String),
     /// A short notice for the user, who may be in the game: shown on the
     /// overlay when it's on, else as a desktop notification.
