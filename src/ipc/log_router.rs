@@ -129,7 +129,7 @@ fn handle(
         | LogEvent::ArbitrationStarted { .. }
         | LogEvent::ArbiDroneSpawned(_)
         | LogEvent::ArbiDroneDespawned(_)
-        | LogEvent::ArbitrationEnded(_) => {}
+        | LogEvent::ArbitrationEnded { .. } => {}
     }
 }
 

@@ -91,8 +91,9 @@ pub enum LogEvent {
     ArbiDroneSpawned(f64),
     /// The game removed a drone that saw no player for 20 s (log time).
     ArbiDroneDespawned(f64),
-    /// The arbitration ended: extracted, failed or aborted (log time).
-    ArbitrationEnded(f64),
+    /// The arbitration ended (log time): `completed` when the mission ended
+    /// on its own (extraction), not when the player aborted it.
+    ArbitrationEnded { at: f64, completed: bool },
 }
 
 /// What the log tells about a relic reward screen. The other players' cards
@@ -139,6 +140,11 @@ const LEVEL_CONNECTED: &str = "Game successfully connected to: ";
 const DRONE_CREATED: &str = "OnAgentCreated /Npc/CorpusEliteShieldDroneAgent";
 /// `Arbitration.lua: Destroying CorpusEliteShieldDroneAvatar38 for not seeing a player for 20sec, …`
 const DRONE_DESPAWNED: &str = "Arbitration.lua: Destroying ";
+
+/// A mission's end screen (any mission, completed or aborted)…
+const MISSION_END: &str = "Sys [Info]: EOM missionLocationUnlocked=";
+/// …which an abort precedes (`TopMenu.lua: Abort: host/no session`).
+const MISSION_ABORT: &str = "TopMenu.lua: Abort:";
 
 /// The riven cycle screen opening.
 const REROLL_SCREEN: &str = "Created /Lotus/Interface/OmegaRerollSelection.swf";
@@ -355,11 +361,13 @@ impl LineParser {
             if let (Some(node), Some(at)) = (node, line_time(line)) {
                 out.push(LogEvent::ArbitrationStarted { at, node: node.to_string(), name: self.mission_name.take() });
             }
-        } else if line.contains("Sys [Info]: EOM missionLocationUnlocked=") || line.contains("TopMenu.lua: Abort:") {
+        } else if line.contains(MISSION_END) || line.contains(MISSION_ABORT) {
+            // An abort logs its line, then the mission's end: the first one
+            // seen tells how the run ended.
             if std::mem::take(&mut self.in_arbitration)
                 && let Some(at) = line_time(line)
             {
-                out.push(LogEvent::ArbitrationEnded(at));
+                out.push(LogEvent::ArbitrationEnded { at, completed: line.contains(MISSION_END) });
             }
         } else if self.in_arbitration
             && let Some(at) = line_time(line)
@@ -429,7 +437,7 @@ impl LineParser {
         if let Some(name) = parse_whisper_username(line) {
             out.push(LogEvent::Whisper(name));
         }
-        if line.contains("Sys [Info]: EOM missionLocationUnlocked=") || line.contains("TopMenu.lua: Abort:") {
+        if line.contains(MISSION_END) || line.contains(MISSION_ABORT) {
             out.push(LogEvent::MissionEnded);
         }
         if line.contains("Sys [Info]: OnInventoryResults completed") {
@@ -748,6 +756,8 @@ mod tests {
             "413.161 AI [Info]: OnAgentCreated /Npc/CorpusEliteShieldDroneAgent14 Live 9 Spawned 2 Ticking 5 Paused 4",
             "473.162 Script [Info]: Arbitration.lua: Destroying CorpusEliteShieldDroneAvatar38 for not seeing a player for 20sec, 60.0sec after creation",
             "1960.384 Sys [Info]: EOM missionLocationUnlocked=1",
+            // The player leaving the hub later isn't the run's abort.
+            "2108.691 Script [Info]: TopMenu.lua: Abort: in hub (1)",
             r#"2004.604 Net [Info]: Set squad mission: {"difficulty":0.5,"name":"SaturnHUB_HUB"}"#,
             "2014.283 Sys [Info]: ===[ Game successfully connected to: /Lotus/Levels/Proc/Hub/RelayStationHubMain/Y.lp ]===",
             "2020.000 AI [Info]: OnAgentCreated /Npc/CorpusEliteShieldDroneAgent99 Live 1",
@@ -765,7 +775,7 @@ mod tests {
                     LogEvent::ArbitrationStarted { .. }
                         | LogEvent::ArbiDroneSpawned(_)
                         | LogEvent::ArbiDroneDespawned(_)
-                        | LogEvent::ArbitrationEnded(_)
+                        | LogEvent::ArbitrationEnded { .. }
                 )
             })
             .collect();
@@ -774,7 +784,24 @@ mod tests {
             if *at == 398.055 && node == "ClanNode21" && name.as_deref() == Some("Kelashin (Neptune) - Arbitration")));
         assert!(matches!(arbi[1], LogEvent::ArbiDroneSpawned(t) if t == 413.161));
         assert!(matches!(arbi[2], LogEvent::ArbiDroneDespawned(t) if t == 473.162));
-        assert!(matches!(arbi[3], LogEvent::ArbitrationEnded(t) if t == 1960.384));
+        assert!(matches!(arbi[3], LogEvent::ArbitrationEnded { at, completed: true } if at == 1960.384));
+    }
+
+    #[test]
+    fn an_aborted_arbitration_is_not_completed() {
+        let lines = [
+            r#"9255.277 Net [Info]: Set squad mission: {"name":"SolNode147_EliteAlert"}"#,
+            "9264.232 Sys [Info]: ===[ Game successfully connected to: /Lotus/Levels/Proc/Grineer/GrineerShipyardsInterception/ANkE.lp ]===",
+            "9269.615 Script [Info]: TopMenu.lua: Abort: host/no session",
+            "9269.615 Sys [Info]: EOM missionLocationUnlocked=1",
+        ];
+        let mut parser = LineParser::default();
+        let mut out = Vec::new();
+        for line in lines {
+            parser.handle(line, &mut out);
+        }
+        let ends: Vec<_> = out.iter().filter(|e| matches!(e, LogEvent::ArbitrationEnded { .. })).collect();
+        assert!(matches!(ends[..], [LogEvent::ArbitrationEnded { at, completed: false }] if *at == 9269.615));
     }
 
     #[test]

@@ -80,9 +80,10 @@ impl RunsView {
             .sense(Sense::click())
             .column(Column::exact(130.0))
             .column(Column::remainder().at_least(220.0))
+            .column(Column::exact(100.0))
             .columns(Column::exact(90.0), 5)
             .header(26.0, |mut h| {
-                for t in [tr("Ended"), tr("Node"), tr("Duration"), tr("Drones"), tr("Despawned"), tr("Per hour"), tr("Average gap")] {
+                for t in [tr("Ended"), tr("Node"), tr("Result"), tr("Duration"), tr("Drones"), tr("Despawned"), tr("Per hour"), tr("Average gap")] {
                     h.col(|ui| {
                         kit::caption(ui, t);
                     });
@@ -95,15 +96,20 @@ impl RunsView {
                     let cells = [
                         format::local_datetime(run.ended_at),
                         run_name(run.name.as_deref(), &run.node, db),
+                        String::new(),
                         format::clock(run.duration),
                         run.drones.len().to_string(),
                         run.despawned.to_string(),
                         run.drones_per_hour().map_or("—".into(), |n| format!("{n:.1}")),
                         run.mean_interval().map_or("—".into(), format::clock),
                     ];
-                    for text in cells {
+                    for (i, text) in cells.into_iter().enumerate() {
                         row.col(|ui| {
-                            ui.label(text);
+                            if i == 2 {
+                                outcome(ui, run.completed);
+                            } else {
+                                ui.label(text);
+                            }
                         });
                     }
                     if row.response().clicked() {
@@ -111,6 +117,15 @@ impl RunsView {
                     }
                 });
             });
+    }
+}
+
+/// A run's result as a pill.
+fn outcome(ui: &mut Ui, completed: bool) {
+    if completed {
+        kit::pill(ui, tr("Completed"), POSITIVE());
+    } else {
+        kit::pill(ui, tr("Aborted"), TEXT_MUTED());
     }
 }
 
@@ -128,21 +143,25 @@ fn stats(ui: &mut Ui, items: &[(&str, String)]) {
     });
 }
 
-/// Totals over the saved runs. Rates count only runs with drones: a client's
-/// runs log none.
+/// Totals over the saved runs. Rates count only runs with drones (a client's
+/// runs log none), and the best only completed ones: a run aborted a minute
+/// in can't stand for a whole one.
 fn summary(ui: &mut Ui, runs: &[ArbiRecord]) {
     let hosted: Vec<&ArbiRecord> = runs.iter().filter(|r| !r.drones.is_empty()).collect();
     let drones: usize = hosted.iter().map(|r| r.drones.len()).sum();
     let hosted_secs: f64 = hosted.iter().map(|r| r.duration).sum();
     let total_secs: f64 = runs.iter().map(|r| r.duration).sum();
     let rate = (hosted_secs >= 60.0).then(|| drones as f64 * 3600.0 / hosted_secs);
-    let best = hosted.iter().filter_map(|r| r.drones_per_hour()).fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.max(v))));
+    let completed = runs.iter().filter(|r| r.completed).count();
+    let best = hosted.iter().filter(|r| r.completed).filter_map(|r| r.drones_per_hour()).fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.max(v))));
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
         stats(
             ui,
             &[
                 (tr("Runs"), runs.len().to_string()),
+                (tr("Completed"), completed.to_string()),
+                (tr("Aborted"), (runs.len() - completed).to_string()),
                 (tr("Time played"), format::duration_secs(total_secs as u64)),
                 (tr("Drones"), drones.to_string()),
                 (tr("Drones per hour"), rate.map_or("—".into(), |n| format!("{n:.1}"))),
@@ -185,6 +204,7 @@ fn detail_panel(ui: &mut Ui, run: &ArbiRecord, db: Option<&ItemDb>) {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             kit::card_title(ui, &run_name(run.name.as_deref(), &run.node, db));
+            outcome(ui, run.completed);
             ui.label(RichText::new(format::local_datetime(run.ended_at)).size(12.5).color(TEXT_MUTED()));
         });
         ui.add_space(6.0);

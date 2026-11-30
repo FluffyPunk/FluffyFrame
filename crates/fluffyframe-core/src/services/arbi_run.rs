@@ -27,6 +27,8 @@ pub struct ArbiRun {
     pub despawned: u32,
     /// When the run ended (seconds into it).
     pub ended: Option<f64>,
+    /// It ended on its own rather than aborted (or cut off by the game closing).
+    pub completed: bool,
     /// The newest log time seen and when it arrived, to tell the run's time
     /// between log lines.
     seen: (f64, Instant),
@@ -34,7 +36,7 @@ pub struct ArbiRun {
 
 impl ArbiRun {
     pub fn new(node: String, name: Option<String>, at: f64) -> Self {
-        Self { node, name, started: at, drones: Vec::new(), despawned: 0, ended: None, seen: (at, Instant::now()) }
+        Self { node, name, started: at, drones: Vec::new(), despawned: 0, ended: None, completed: false, seen: (at, Instant::now()) }
     }
 
     /// Applies an EE.log event; returns whether it changed the run.
@@ -51,7 +53,10 @@ impl ArbiRun {
                 self.despawned += 1;
                 self.saw(*at);
             }
-            LogEvent::ArbitrationEnded(at) => self.ended = Some(at - self.started),
+            LogEvent::ArbitrationEnded { at, completed } => {
+                self.ended = Some(at - self.started);
+                self.completed = *completed;
+            }
             // The game closed or crashed: the run ends at the last line seen.
             LogEvent::GameStarted => self.ended = Some(self.seen.0 - self.started),
             _ => return false,
@@ -95,6 +100,7 @@ impl ArbiRun {
             duration: self.elapsed(),
             drones: self.drones.clone(),
             despawned: self.despawned,
+            completed: self.completed,
         }
     }
 }
@@ -110,6 +116,14 @@ pub struct ArbiRecord {
     /// When each drone spawned (seconds into the run).
     pub drones: Vec<f64>,
     pub despawned: u32,
+    /// Extracted rather than aborted. Runs saved before this was kept count
+    /// as completed.
+    #[serde(default = "completed_by_default")]
+    pub completed: bool,
+}
+
+fn completed_by_default() -> bool {
+    true
 }
 
 impl ArbiRecord {
@@ -140,7 +154,7 @@ mod tests {
             LogEvent::ArbiDroneSpawned(474.0),
             LogEvent::ArbiDroneDespawned(475.0),
             LogEvent::ArbiDroneSpawned(533.0),
-            LogEvent::ArbitrationEnded(1598.0),
+            LogEvent::ArbitrationEnded { at: 1598.0, completed: true },
             LogEvent::ArbiDroneSpawned(1600.0),
         ] {
             run.apply(&ev);
@@ -148,9 +162,17 @@ mod tests {
         assert_eq!(run.drones, vec![15.0, 76.0, 135.0]);
         assert_eq!(run.despawned, 1);
         assert_eq!(run.ended, Some(1200.0));
+        assert!(run.completed);
         assert_eq!(run.mean_interval(), Some(60.0));
         let record = run.record(Utc::now());
         assert_eq!(record.duration, 1200.0);
         assert_eq!(record.drones_per_hour(), Some(9.0));
+    }
+
+    #[test]
+    fn runs_saved_before_the_flag_still_load() {
+        let json = r#"{"ended_at":"2026-11-30T19:50:09Z","node":"ClanNode21","name":null,"duration":60.0,"drones":[],"despawned":0}"#;
+        let record: ArbiRecord = serde_json::from_str(json).unwrap();
+        assert!(record.completed);
     }
 }

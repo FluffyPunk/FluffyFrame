@@ -210,7 +210,7 @@ impl AppState {
                     LogEvent::ArbitrationStarted { .. }
                     | LogEvent::ArbiDroneSpawned(_)
                     | LogEvent::ArbiDroneDespawned(_)
-                    | LogEvent::ArbitrationEnded(_) => {}
+                    | LogEvent::ArbitrationEnded { .. } => {}
                     // The roll was chosen: nothing is pending any more. The read
                     // that follows brings the riven as kept.
                     LogEvent::RivenChosen => {
