@@ -9,6 +9,7 @@ mod dailies;
 mod dashboard;
 mod foundry;
 mod inventory;
+mod inventory_loadouts;
 mod market;
 mod mastery;
 mod relics;

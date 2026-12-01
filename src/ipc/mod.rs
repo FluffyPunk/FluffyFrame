@@ -61,6 +61,8 @@ pub enum Event {
     MyAuctions(Vec<fluffyframe_core::services::wfm_riven_search::RivenAuction>),
     /// Empty when it couldn't be fetched.
     Bounties(Arc<fluffyframe_core::services::bounty_cycle::BountyBook>),
+    /// Underframe's site data for loadout share links; `None` when it failed to load.
+    Underframe(Option<Arc<fluffyframe_core::services::underframe::UnderframeData>>),
     /// Community riven good-rolls sheet (attribute grades).
     GoodRolls(Arc<fluffyframe_core::services::riven_good_rolls::GoodRolls>),
     Prices(Vec<(String, Price)>),

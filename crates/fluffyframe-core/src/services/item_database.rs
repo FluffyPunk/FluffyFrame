@@ -291,6 +291,15 @@ pub struct Region {
     pub max_level: u32,
 }
 
+/// The part a modular item is known by: a kitgun's chamber or an amp's prism
+/// (`…Barrel…`), a zaw's strike (`…Tip…`), a MOA's or hound's head, a K-drive's deck.
+pub fn modular_identity(parts: &[String]) -> Option<&str> {
+    ["Barrel", "Tip", "Head", "Deck"]
+        .iter()
+        .find_map(|key| parts.iter().find(|p| p.rsplit('/').next().is_some_and(|leaf| leaf.contains(key))))
+        .map(String::as_str)
+}
+
 #[derive(Default)]
 pub struct ItemDb {
     pub items: HashMap<String, ItemInfo>,
@@ -668,6 +677,17 @@ impl ItemDb {
             .get(unique)
             .map(|i| i.name.clone())
             .unwrap_or_else(|| fallback_name(unique))
+    }
+
+    /// What a modular item (kitgun, zaw, amp, MOA, hound, K-drive) is called in
+    /// game. DE gives them one generic type each ("LotusModularWeapon"), so the
+    /// name comes from the part that identifies it (see [`modular_identity`]).
+    pub fn modular_name(&self, parts: &[String]) -> Option<String> {
+        let name = &self.items.get(modular_identity(parts)?)?.name;
+        Some(match name.strip_suffix(" Prism") {
+            Some(stem) => format!("{stem} Amp"),
+            None => name.clone(),
+        })
     }
 
     /// Framed wiki card for mods/arcanes (and a few overrides), else DE's texture.

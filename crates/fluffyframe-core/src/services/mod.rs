@@ -23,6 +23,8 @@ pub mod api_helper_runner;
 pub mod inventory;
 pub mod invigorations;
 pub mod inventory_import;
+pub mod loadouts;
+pub mod underframe;
 
 // Derived inventory views
 pub mod foundry;

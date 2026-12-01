@@ -27,6 +27,8 @@ ocrs = { version = "0.14.0", default-features = false, features = ["onnx"] }
 rten = { version = "0.28.0", default-features = false, features = ["onnx_format"] }
 rten-tensor = "0.28.0"
 sha2 = "0.11.2"
+# Underframe share links carry the build as base64url JSON.
+base64 = "0.22.1"
 
 # The game's log lines as it writes them (debug output), not ~10 s later from EE.log.
 [target.'cfg(windows)'.dependencies]

@@ -20,6 +20,8 @@ pub const PEP_BASE: &str = "https://raw.githubusercontent.com/calamity-inc/warfr
 /// Zariman, Cavia and Hex bounties: the game derives them from a seed; this serves them decoded.
 pub const BOUNTY_CYCLE_URL: &str = "https://oracle.browse.wf/bounty-cycle";
 pub const DROPS_URL: &str = "https://drops.warframestat.us/data/all.json";
+/// Underframe build planner: share links, and the site data its builds refer to by name.
+pub const UNDERFRAME_SITE: &str = "https://www.underframe.site";
 
 pub const WFM_V1: &str = "https://api.warframe.market/v1";
 pub const WFM_V2: &str = "https://api.warframe.market/v2";
@@ -38,6 +40,7 @@ pub const ARBI_SCHEDULE_TTL: Duration = Duration::from_secs(24 * 3600);
 pub const WFCD_ITEMS_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 pub const PEP_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 pub const DROPS_TTL: Duration = Duration::from_secs(3 * 24 * 3600);
+pub const UNDERFRAME_DATA_TTL: Duration = Duration::from_secs(24 * 3600);
 
 /// Automatic inventory refreshes wait this long between helper runs.
 pub const DEFAULT_HELPER_POLL: Duration = Duration::from_secs(10 * 60);

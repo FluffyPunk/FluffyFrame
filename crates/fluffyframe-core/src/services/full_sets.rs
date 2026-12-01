@@ -251,6 +251,7 @@ mod tests {
                 item_id: None,
                 favorite: false,
                 shard_slots: vec![],
+                modular_parts: vec![],
             });
         }
         let sets = compute(&inv, &db, &catalog, false);

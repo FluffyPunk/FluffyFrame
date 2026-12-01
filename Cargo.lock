@@ -1633,6 +1633,7 @@ version = "0.6.1"
 dependencies = [
  "aes",
  "anyhow",
+ "base64 0.22.1",
  "cbc",
  "chrono",
  "crossbeam-channel",

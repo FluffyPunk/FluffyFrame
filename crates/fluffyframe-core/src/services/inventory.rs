@@ -85,6 +85,9 @@ pub struct OwnedEquipment {
     /// Archon shard sockets in payload order; `None` is an empty socket that DE
     /// still sends in position (Warframes only).
     pub shard_slots: Vec<Option<ArchonShard>>,
+    /// Parts of a modular item (kitgun, zaw, amp…); empty otherwise.
+    #[serde(default)]
+    pub modular_parts: Vec<String>,
 }
 
 /// Archon shard hue (original: `lib/inventory/archonShards.ts`).
@@ -173,7 +176,7 @@ impl ArchonShard {
     }
 }
 
-fn parse_shards(entry: &Value) -> Vec<Option<ArchonShard>> {
+pub(crate) fn parse_shards(entry: &Value) -> Vec<Option<ArchonShard>> {
     arr(entry, "ArchonCrystalUpgrades")
         .iter()
         .map(|s| {
@@ -237,6 +240,9 @@ pub struct Inventory {
     /// Simaris, Conclave), by syndicate tag.
     #[serde(default)]
     pub daily_standing_by_syndicate: HashMap<String, i64>,
+    /// Arsenal loadout presets with the gear and configs they equip.
+    #[serde(default)]
+    pub loadouts: Vec<super::loadouts::LoadoutPreset>,
 }
 
 /// True when `value` looks like an inventory object.
@@ -286,7 +292,11 @@ fn arr<'a>(root: &'a Value, key: &str) -> &'a [Value] {
     root.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
 }
 
-fn upgrade_rank(entry: &Value) -> Option<u32> {
+pub(crate) fn modular_parts(entry: &Value) -> Vec<String> {
+    arr(entry, "ModularParts").iter().filter_map(Value::as_str).map(str::to_string).collect()
+}
+
+pub(crate) fn upgrade_rank(entry: &Value) -> Option<u32> {
     let fp = entry.get("UpgradeFingerprint")?;
     let parsed: Value = match fp {
         Value::String(s) => serde_json::from_str(s).ok()?,
@@ -302,6 +312,7 @@ impl Inventory {
         })?;
         let mut inv = Inventory {
             mastery_rank: field_u64(&root, "PlayerLevel").unwrap_or(0) as u32,
+            loadouts: super::loadouts::parse(&root),
             ..Default::default()
         };
         inv.currencies = Currencies {
@@ -377,6 +388,7 @@ impl Inventory {
                     item_id: entry.get("ItemId").and_then(oid),
                     favorite: entry.get("Favorite").and_then(Value::as_bool).unwrap_or(false),
                     shard_slots: parse_shards(entry),
+                    modular_parts: modular_parts(entry),
                 });
             }
         }
@@ -462,6 +474,8 @@ pub enum InventoryGroup {
     Everything,
     Parts,
     Sets,
+    /// Arsenal loadout presets (no rows; the view shows the presets).
+    Loadouts,
     Relics,
     Mods,
     Arcanes,
@@ -471,10 +485,11 @@ pub enum InventoryGroup {
 }
 
 impl InventoryGroup {
-    pub const TABS: [InventoryGroup; 9] = [
+    pub const TABS: [InventoryGroup; 10] = [
         InventoryGroup::Everything,
         InventoryGroup::Parts,
         InventoryGroup::Sets,
+        InventoryGroup::Loadouts,
         InventoryGroup::Relics,
         InventoryGroup::Mods,
         InventoryGroup::Arcanes,
@@ -488,6 +503,7 @@ impl InventoryGroup {
             InventoryGroup::Everything => "Everything",
             InventoryGroup::Parts => "All Parts",
             InventoryGroup::Sets => "Full Sets",
+            InventoryGroup::Loadouts => "Loadouts",
             InventoryGroup::Relics => "Relics",
             InventoryGroup::Mods => "Mods",
             InventoryGroup::Arcanes => "Arcanes",
@@ -617,9 +633,11 @@ pub fn classify(inv: &Inventory, db: &ItemDb, catalog: &Catalog) -> Vec<Inventor
         let info = db.get(&e.unique_name);
         let kind = info.map(|i| i.kind).unwrap_or(ItemKind::Other);
         let max_level = info.map(|i| i.max_level).unwrap_or(30);
+        // Modular items take their name and art from their identifying part.
+        let identity = super::item_database::modular_identity(&e.modular_parts).unwrap_or(&e.unique_name);
         rows.push(InventoryRow {
             unique_name: e.unique_name.clone(),
-            name: db.name(&e.unique_name),
+            name: db.modular_name(&e.modular_parts).unwrap_or_else(|| db.name(&e.unique_name)),
             group: InventoryGroup::Equipment,
             kind,
             count: 1,
@@ -628,7 +646,7 @@ pub fn classify(inv: &Inventory, db: &ItemDb, catalog: &Catalog) -> Vec<Inventor
             ducats: None,
             // Built equipment is account-bound, never priced.
             wfm_slug: None,
-            image_url: db.image_url(&e.unique_name),
+            image_url: db.image_url(identity),
             is_prime_part: false,
             vaulted: false,
             level: Some(level_from_xp(e.xp, kind.is_frame_like(), max_level)),

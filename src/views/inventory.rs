@@ -92,6 +92,7 @@ pub struct InventoryView {
     bulk_selected: HashSet<String>,
     bulk_dialog: Option<Vec<BulkLine>>,
     sell: Option<SellDraft>,
+    loadouts: super::inventory_loadouts::LoadoutsTab,
 }
 
 impl Default for InventoryView {
@@ -129,6 +130,7 @@ impl Default for InventoryView {
             bulk_selected: HashSet::new(),
             bulk_dialog: None,
             sell: None,
+            loadouts: Default::default(),
         }
     }
 }
@@ -347,6 +349,10 @@ impl InventoryView {
             self.selected_set = None;
         }
 
+        if self.tab == InventoryGroup::Loadouts {
+            self.loadouts.ui(ui, state, backend);
+            return;
+        }
         if self.tab == InventoryGroup::Sets {
             self.market_side_panel(ui, state, backend, settings.keep_spare_copies);
             self.sets_ui(ui, state, backend);
@@ -404,7 +410,7 @@ impl InventoryView {
         if self.tab == InventoryGroup::Everything {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(tr("Include")).size(11.5).color(TEXT_MUTED()));
-                for g in InventoryGroup::TABS.iter().filter(|g| !matches!(g, InventoryGroup::Everything | InventoryGroup::Sets)) {
+                for g in InventoryGroup::TABS.iter().filter(|g| !matches!(g, InventoryGroup::Everything | InventoryGroup::Sets | InventoryGroup::Loadouts)) {
                     let on = self.include.contains(g);
                     if kit::chip(ui, on, tr(g.label())).clicked() {
                         if on {

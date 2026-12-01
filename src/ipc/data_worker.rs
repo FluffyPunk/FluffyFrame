@@ -12,6 +12,7 @@ use fluffyframe_core::services::arbi_schedule::ArbiSchedule;
 use fluffyframe_core::services::item_database::ItemDb;
 use fluffyframe_core::services::world_state::{self, WorldState};
 use fluffyframe_core::services::bounty_cycle::{self, BountyBook};
+use fluffyframe_core::services::underframe::UnderframeData;
 use fluffyframe_core::services::{drop_data, market_blueprints, notifications, region_mastery, public_export, riven_good_rolls, update_check, wfm_catalog};
 
 use super::{Emitter, Event, Shared, ToastKind};
@@ -22,6 +23,8 @@ pub enum DataCmd {
     LoadDrops,
     /// Seeded bounties and bounty text (see `bounty_cycle`).
     LoadBounties,
+    /// Underframe's site data, for loadout share links (see `underframe`).
+    LoadUnderframe,
     ReloadGameData,
 }
 
@@ -159,6 +162,14 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<DataCmd>) {
                 Err(e) => {
                     log::warn!("bounty cycle: {e:#}");
                     emitter.emit(Event::Bounties(Arc::new(BountyBook::default())));
+                }
+            },
+            Ok(DataCmd::LoadUnderframe) => match UnderframeData::load() {
+                Ok(d) => emitter.emit(Event::Underframe(Some(Arc::new(d)))),
+                Err(e) => {
+                    log::warn!("underframe data: {e:#}");
+                    emitter.toast(ToastKind::Error, trf("Underframe data unavailable: {}", &[&e]));
+                    emitter.emit(Event::Underframe(None));
                 }
             },
             Err(RecvTimeoutError::Timeout) => {}

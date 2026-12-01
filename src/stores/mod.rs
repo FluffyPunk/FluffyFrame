@@ -73,6 +73,10 @@ pub struct AppState {
     pub bounties: Option<Arc<fluffyframe_core::services::bounty_cycle::BountyBook>>,
     /// A bounty load is in flight.
     pub bounties_requested: bool,
+    /// Underframe's site data, loaded when a loadout is first opened.
+    pub underframe: Option<Arc<fluffyframe_core::services::underframe::UnderframeData>>,
+    /// An Underframe data load is in flight.
+    pub underframe_requested: bool,
     /// Relic families absent from the live drop tables; `None` until drops load.
     pub vaulted_relics: Option<HashSet<String>>,
     pub helper: HelperStatus,
@@ -198,6 +202,10 @@ impl AppState {
             Event::Session(s) => self.session = s,
             Event::RivenWeapons(w) => self.riven_weapons = Some(w),
             Event::GoodRolls(g) => self.good_rolls = Some(g),
+            Event::Underframe(d) => {
+                self.underframe = d.or(self.underframe.take());
+                self.underframe_requested = false;
+            }
             Event::RivenAuctions { slug, auctions } => {
                 self.riven_auctions.insert(slug, auctions);
             }
