@@ -124,12 +124,10 @@ Unique solutions: invirogations forecast(same as browse.wf)
 
 WIP:
 
-- Trade notification overlay
-- Run analyzers - Profit-Taker, Tridolon, Arbitrations
 - Market Analytics and Missions/Enemies views
 - the custom theme builder and custom CSS
 - dashboard layout editing and pop-out widgets
-- auto-update, Mastery "Planned"/"Codex"/"Incarnon" tabs
+- Mastery "Planned"/"Codex"/"Incarnon" tabs
 
 ## Tests
 
