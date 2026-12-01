@@ -53,11 +53,16 @@ fn panel(state: &AppState, riven: &OwnedRiven) -> Option<Panel> {
     // The community sheet's row for the weapon: what it wants and tolerates.
     let sheet = state.good_rolls.as_deref().and_then(|g| g.get(&current.weapon_name, &db.rivens));
     let label = |tag: &str| db.rivens.entry(&riven.item_type, tag).map_or_else(|| tag.to_string(), |e| e.name.clone());
+    Some(build(&current, &new, sheet, &label))
+}
 
+/// The panel for a decoded cycle: `sheet` is the weapon's good-roll row,
+/// `label` names its stat tags.
+fn build(current: &DecodedRiven, new: &DecodedRiven, sheet: Option<&GoodRollData>, label: &dyn Fn(&str) -> String) -> Panel {
     let title = format!("{} {}", current.weapon_name, current.suffix).trim().to_string();
-    let mut lines = roll_lines(tr("Current"), false, &current, sheet);
+    let mut lines = roll_lines(tr("Current"), false, current, sheet);
     lines.push(Line::Gap);
-    lines.extend(roll_lines(tr("New roll"), true, &new, sheet));
+    lines.extend(roll_lines(tr("New roll"), true, new, sheet));
     lines.push(Line::Gap);
     match sheet {
         Some(data) => {
@@ -75,7 +80,74 @@ fn panel(state: &AppState, riven: &OwnedRiven) -> Option<Panel> {
         }
         None => lines.push(tr("No good-roll data for this weapon.").into()),
     }
-    Some(Panel { title, lines })
+    Panel { title, lines }
+}
+
+/// A made-up Soma Prime cycle, for placing and previewing the panel.
+pub fn sample() -> Panel {
+    let stat = |tag: &str, name: &str, value: f64, positive: bool, roll: f64, grade: &'static str| DecodedStat {
+        tag: tag.into(),
+        name: name.into(),
+        value,
+        multiplier: false,
+        unit: "%",
+        positive,
+        roll,
+        grade,
+    };
+    let riven = |suffix: &str, stats: Vec<DecodedStat>, grade: &'static str, perfect: f64, attr_grade: AttrGrade| DecodedRiven {
+        weapon_name: "Soma Prime".into(),
+        suffix: suffix.into(),
+        disposition: 0.5,
+        stats,
+        grade,
+        perfect,
+        attr_grade: Some(attr_grade),
+        endo: 0,
+    };
+    let current = riven(
+        "Crita-satidra",
+        vec![
+            stat("WeaponCritChanceMod", "Critical Chance", 92.4, true, 0.62, "B+"),
+            stat("WeaponFireRateMod", "Fire Rate", 41.7, true, 0.35, "C"),
+            stat("WeaponZoomFovMod", "Zoom", -24.1, false, 0.70, "B-"),
+        ],
+        "B",
+        0.55,
+        AttrGrade::Ok,
+    );
+    let new = riven(
+        "Critacron",
+        vec![
+            stat("WeaponCritChanceMod", "Critical Chance", 108.9, true, 0.91, "A+"),
+            stat("WeaponCritDamageMod", "Critical Damage", 86.3, true, 0.78, "A"),
+            stat("WeaponDamageAmountMod", "Damage", 121.5, true, 0.84, "A"),
+            stat("WeaponZoomFovMod", "Zoom", -19.8, false, 0.88, "A"),
+        ],
+        "A",
+        0.85,
+        AttrGrade::Great,
+    );
+    let sheet = GoodRollData {
+        good: vec![fluffyframe_core::services::riven_good_rolls::GoodRoll {
+            mandatory: vec!["WeaponCritChanceMod".into(), "WeaponCritDamageMod".into()],
+            optional: vec!["WeaponDamageAmountMod".into(), "WeaponElectricityDamageMod".into()],
+        }],
+        accepted_bad: vec!["WeaponZoomFovMod".into(), "WeaponPunctureDamageMod".into()],
+    };
+    let label = |tag: &str| {
+        match tag {
+            "WeaponCritChanceMod" => "Critical Chance",
+            "WeaponCritDamageMod" => "Critical Damage",
+            "WeaponDamageAmountMod" => "Damage",
+            "WeaponElectricityDamageMod" => "Electricity",
+            "WeaponZoomFovMod" => "Zoom",
+            "WeaponPunctureDamageMod" => "Puncture",
+            other => other,
+        }
+        .to_string()
+    };
+    build(&current, &new, Some(&sheet), &label)
 }
 
 /// A roll's heading ("CURRENT · 71%" with its grade and the sheet's verdict)

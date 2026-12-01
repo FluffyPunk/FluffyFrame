@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use fluffyframe_core::config::settings::OverlayKind;
-use fluffyframe_core::services::eidolon_run::{EidolonKind, EidolonRecord};
+use fluffyframe_core::services::eidolon_run::{Eidolon, EidolonKind, EidolonRecord};
 use fluffyframe_overlay::overlay::{Badge, Line, Panel};
 
 use crate::components::format::precise;
@@ -56,6 +56,44 @@ pub fn update(state: &mut AppState, backend: &Backend) {
     }
     backend.overlay.show_for(OverlayKind::Eidolon.id(), monitor.as_deref(), panel.clone(), SHOW_FOR);
     state.eidolon_overlay = Some(panel);
+}
+
+/// A made-up Tridolon: two captured, the Hydrolyst being fought. Built from
+/// the times a player would see (water limb, breaks past the lockout,
+/// capshot, shrine), so the panel shows them back.
+pub fn sample() -> Panel {
+    use fluffyframe_core::services::eidolon_run::{CAPSHOT_LOCKOUT, LIMB_LOCKOUT};
+    // `water`: spawn to the first limb; `breaks`: each later limb past the lockout.
+    let eidolon = |kind, spawned: f64, water: f64, breaks: &[f64], capshot: Option<f64>, shrine: Option<f64>| {
+        let mut limbs = vec![spawned + water];
+        for b in breaks {
+            limbs.push(limbs.last().unwrap() + LIMB_LOCKOUT + b);
+        }
+        let arcane = capshot.map(|c| limbs.last().unwrap() + CAPSHOT_LOCKOUT + c);
+        Eidolon {
+            kind,
+            appeared: shrine.unwrap_or(spawned - 6.0),
+            spawned,
+            limbs,
+            captured: arcane.map(|a| a - 4.0),
+            arcane,
+            shrine,
+            shard: shrine.map(|s| s + 9.5),
+        }
+    };
+    let teralyst = eidolon(EidolonKind::Teralyst, 62.0, 9.3, &[1.8, 2.4, 1.2], Some(2.6), None);
+    let shrine = teralyst.arcane.unwrap() + 31.5;
+    let gantulyst = eidolon(EidolonKind::Gantulyst, shrine + 14.0, 7.1, &[1.5, 3.1, 1.9, 2.2, 1.4], Some(3.4), Some(shrine));
+    let shrine = gantulyst.arcane.unwrap() + 28.0;
+    let hydrolyst = eidolon(EidolonKind::Hydrolyst, shrine + 14.0, 8.4, &[2.0], None, Some(shrine));
+    let hunt = EidolonRecord {
+        ended_at: chrono::Utc::now(),
+        load: Some(0.0),
+        night: Some(12.0),
+        extraction: hydrolyst.limbs.last().unwrap() + 5.0,
+        eidolons: vec![teralyst, gantulyst, hydrolyst],
+    };
+    panel(&hunt)
 }
 
 fn panel(hunt: &EidolonRecord) -> Panel {

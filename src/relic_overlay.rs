@@ -95,24 +95,52 @@ fn panel(state: &AppState, screen: &RelicScreen) -> Option<Panel> {
             ducats: db.get(unique).and_then(|i| i.ducats),
         })
         .collect();
-    let cards = cards(&rewards);
+    let unread = (screen.cards.len() < screen.rewards.players).then(|| {
+        if relic_rewards::script(state.game_language.as_deref().unwrap_or("en")).is_some() {
+            trf("{} of {} cards read", &[&screen.cards.len(), &screen.rewards.players])
+        } else {
+            tr("The other cards can't be read in the game's language.").to_string()
+        }
+    });
+    Some(build(&rewards, unread))
+}
+
+/// The rewards as a row of cards, the best one under it, then `note` (the
+/// cards still to read).
+fn build(rewards: &[Reward], note: Option<String>) -> Panel {
+    let cards = cards(rewards);
     let mut lines = Vec::new();
     if let Some(best) = cards.iter().find(|c| c.best) {
         let value = best.values.first().map_or(String::new(), |v| format!(" · {}", v.0));
         lines.push(Line::Text(trf("Best: {}", &[&format!("{}{value}", best.name)])));
     }
-    if screen.cards.len() < screen.rewards.players {
-        if relic_rewards::script(state.game_language.as_deref().unwrap_or("en")).is_some() {
-            lines.push(Line::Text(trf("{} of {} cards read", &[&screen.cards.len(), &screen.rewards.players])));
-        } else {
-            lines.push(tr("The other cards can't be read in the game's language.").into());
-        }
-    }
+    lines.extend(note.map(Line::Text));
     if !lines.is_empty() {
         lines.insert(0, Line::Gap);
     }
     lines.insert(0, Line::Cards(cards));
-    Some(Panel { title: tr("Relic rewards").to_string(), lines })
+    Panel { title: tr("Relic rewards").to_string(), lines }
+}
+
+/// A made-up four-player screen, every card read, for placing and
+/// previewing the panel at its widest.
+pub fn sample() -> Panel {
+    let reward = |label: String, name: &str, plat: Option<f64>, ducats: Option<u32>| Reward {
+        label,
+        name: name.into(),
+        plat: plat.map(Some),
+        ducats,
+    };
+    let slot = |i: usize| trf("Slot {}", &[&i]);
+    build(
+        &[
+            reward(slot(1), "Xaku Prime Chassis Blueprint", Some(12.0), Some(45)),
+            reward(tr("Yours").to_string(), "Bronco Prime Receiver", Some(3.0), Some(15)),
+            reward(slot(3), "Paris Prime Lower Limb", Some(21.0), Some(45)),
+            reward(slot(4), "Forma Blueprint", None, None),
+        ],
+        None,
+    )
 }
 
 struct Reward {

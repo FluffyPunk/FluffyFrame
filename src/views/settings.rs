@@ -36,6 +36,23 @@ pub struct SettingsView {
     overlay_kind: OverlayKind,
 }
 
+/// `kind`'s panel filled with made-up data that looks like the real thing,
+/// built by the same code: for placing it (edit mode) and previewing it.
+fn overlay_sample(kind: OverlayKind) -> fluffyframe_overlay::overlay::Panel {
+    match kind {
+        OverlayKind::Riven => crate::riven_overlay::sample(),
+        OverlayKind::Relic => crate::relic_overlay::sample(),
+        OverlayKind::Arbitration => crate::arbi_overlay::sample(),
+        OverlayKind::ProfitTaker => crate::pt_overlay::sample(),
+        OverlayKind::Eidolon => crate::eidolon_overlay::sample(),
+        // The trade-review hotkey's notice (market worker).
+        OverlayKind::Notice => fluffyframe_overlay::overlay::Panel {
+            title: tr("warframe.market review").into(),
+            lines: vec![trf("Positive review sent to {}.", &[&"Tenno-Trader"]).into()],
+        },
+    }
+}
+
 /// Page width cap (original: `max-w-[1320px]`, centered).
 const MAX_WIDTH: f32 = 1320.0;
 /// Panel layout (original `.settings-masonry`: `columns: 3 320px; column-gap: .85rem`).
@@ -368,20 +385,8 @@ impl SettingsView {
             ui.label(RichText::new(tr("Automatic: the focused monitor on Wayland, the first one elsewhere.")).size(11.5).color(TEXT_MUTED()));
             ui.add_space(4.0);
             // The panel placed in edit mode when none of its kind is up.
-            let sample = |kind: OverlayKind| {
-                use fluffyframe_overlay::overlay::{Card, Line, Panel};
-                let mut lines: Vec<Line> = vec![
-                    tr("Drag to move it.").into(),
-                    tr("Drag the bottom-right corner to resize it.").into(),
-                    tr("Lock it in Settings when done.").into(),
-                ];
-                // The relic row at its widest: four cards.
-                if kind == OverlayKind::Relic {
-                    let card = |i: usize| Card { label: trf("Slot {}", &[&i]), name: String::new(), values: Vec::new(), best: false };
-                    lines.insert(0, Line::Cards((1..=4).map(card).collect()));
-                }
-                (kind.id(), Panel { title: tr(kind.label()).into(), lines })
-            };
+            // Edit mode places the panel with made-up data: as big as it really gets.
+            let sample = |kind: OverlayKind| (kind.id(), overlay_sample(kind));
             let mut kind = self.overlay_kind;
             row(ui, tr("Panel"), |ui| {
                 egui::ComboBox::from_id_salt("overlay-kind").width(180.0).selected_text(tr(kind.label())).show_ui(ui, |ui| {
@@ -412,11 +417,7 @@ impl SettingsView {
                 ui.label(RichText::new(tr("The overlay is unlocked: drag it, or its corner to resize. Its position and size are saved when locked.")).size(11.5).color(WARNING()));
             }
             if kit::ghost_button(ui, tr("Show test panel")).clicked() {
-                let panel = fluffyframe_overlay::overlay::Panel {
-                    title: "FluffyFrame".into(),
-                    lines: vec![tr("The overlay shows here, over the game.").into(), tr("It hides by itself in a few seconds.").into()],
-                };
-                backend.overlay.show_for(kind.id(), s.overlay_monitor.as_deref(), panel, std::time::Duration::from_secs(5));
+                backend.overlay.show_for(kind.id(), s.overlay_monitor.as_deref(), overlay_sample(kind), std::time::Duration::from_secs(5));
             }
         });
     }

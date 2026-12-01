@@ -48,6 +48,14 @@ pub fn update(state: &mut AppState, backend: &Backend) {
     state.arbi_overlay = Some(panel);
 }
 
+/// A made-up run eight drones in, for placing and previewing the panel.
+pub fn sample() -> Panel {
+    let mut run = ArbiRun::new("SolNode17".into(), Some("Kelashin (Neptune)".into()), 0.0);
+    run.drones = vec![41.2, 83.9, 121.4, 166.0, 204.7, 247.3, 288.1, 330.6];
+    run.despawned = 1;
+    panel(&run, None)
+}
+
 fn panel(run: &ArbiRun, db: Option<&ItemDb>) -> Panel {
     let count = Badge { text: run.drones.len().to_string(), color: [74, 222, 128, 255] };
     let mut lines = vec![Line::Heading { text: tr("Drones spawned").into(), accent: true, badges: vec![count] }];

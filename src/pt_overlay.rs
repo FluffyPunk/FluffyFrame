@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use fluffyframe_core::config::settings::OverlayKind;
-use fluffyframe_core::services::pt_run::{PhaseKind, PtRecord};
+use fluffyframe_core::services::pt_run::{Mark, PhaseKind, PtPhase, PtRecord};
 use fluffyframe_overlay::overlay::{Badge, Line, Panel};
 
 use crate::components::format::precise;
@@ -77,6 +77,41 @@ pub fn update(state: &mut AppState, backend: &Backend) {
     let show_for = if run.killed.is_some() { RESULT_FOR } else { SHOW_FOR };
     backend.overlay.show_for(OverlayKind::ProfitTaker.id(), monitor.as_deref(), panel.clone(), show_for);
     state.pt_overlay = Some(panel);
+}
+
+/// A made-up kill in four phases, for placing and previewing the panel.
+pub fn sample() -> Panel {
+    let mark = |what: &str, at: f64| Mark { what: what.into(), at };
+    // `gaps`: the shields gone to the first limb, then limb to limb.
+    let attack = |start: f64, shields: Vec<Mark>, gaps: [f64; 4]| {
+        let mut at = shields.last().map_or(start, |s| s.at + 2.3);
+        let limbs: Vec<Mark> = ["LEG_LEFT", "LEG_RIGHT", "ARM_LEFT", "ARM_RIGHT"]
+            .iter()
+            .zip(gaps)
+            .map(|(l, g)| {
+                at += g;
+                mark(l, at)
+            })
+            .collect();
+        PtPhase { kind: PhaseKind::Attack, start, end: Some(at), limbs, shields }
+    };
+    let pylons = |start: f64, end: f64| PtPhase { kind: PhaseKind::Pylons, start, end: Some(end), shields: Vec::new(), limbs: Vec::new() };
+    let run = PtRecord {
+        ended_at: chrono::Utc::now(),
+        completed: true,
+        fight_start: Some(38.4),
+        killed: Some(181.9),
+        duration: 181.9,
+        phases: vec![
+            attack(38.4, vec![mark("DT_FIRE", 38.4), mark("DT_MAGNETIC", 40.6)], [1.9, 1.4, 2.6, 1.8]),
+            pylons(51.0, 88.2),
+            attack(88.2, vec![mark("DT_POISON", 88.2)], [2.2, 1.6, 1.3, 2.9]),
+            attack(110.5, vec![mark("DT_FREEZE", 110.5), mark("DT_CORROSIVE", 112.9)], [1.5, 2.4, 1.7, 1.2]),
+            pylons(126.0, 160.3),
+            attack(160.3, vec![mark("DT_ELECTRICITY", 160.3)], [2.0, 1.8, 2.5, 1.6]),
+        ],
+    };
+    panel(&run)
 }
 
 fn panel(run: &PtRecord) -> Panel {
