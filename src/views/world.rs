@@ -300,22 +300,29 @@ impl WorldView {
                         ui.add_space(6.0);
                     }
                 });
-                if let Some(d) = &ws.darvo {
-                    section(ui, tr("Darvo's Deal"), |ui| {
-                        ui.horizontal(|ui| {
-                            egui::Frame::new().fill(BG_WELL()).corner_radius(RADIUS_MD()).inner_margin(Margin::same(4)).show(ui, |ui| {
-                                kit::remote_image(ui, state.db.as_ref().and_then(|db| db.image_url(&d.unique_name)).as_deref(), vec2(52.0, 52.0));
+                let vendors = [(tr("Coda weapon rotation (Eleanor)"), &ws.eleanor), (tr("Tenet melee rotation (Ergo Glast)"), &ws.ergo_glast)];
+                if vendors.iter().any(|(_, v)| v.is_some()) {
+                    section(ui, tr("Vendor rotations"), |ui| {
+                        for (title, stock) in vendors {
+                            let Some(stock) = stock else { continue };
+                            ui.horizontal(|ui| {
+                                kit::caption(ui, title);
+                                if let Some(batch) = stock.batch {
+                                    kit::pill(ui, &trf("Batch {}", &[&batch]), ACCENT());
+                                }
                             });
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(&d.name).family(theme::body_strong()).size(15.0));
-                                ui.horizontal(|ui| {
-                                    ui.label(RichText::new(format!("{}p", d.sale_price)).family(theme::body_strong()).color(ACCENT_BRIGHT()));
-                                    ui.label(RichText::new(format!("{}p", d.original_price)).strikethrough().color(TEXT_MUTED()));
-                                    kit::pill(ui, &format!("-{}%", d.discount), POSITIVE());
-                                });
-                                ui.label(RichText::new(trf("{}/{} sold · ends in {}", &[&d.sold, &d.total, &format::until(d.expiry)])).size(12.0).color(TEXT_MUTED()));
+                            ui.horizontal_wrapped(|ui| {
+                                for it in &stock.items {
+                                    let unique = it.unique_name.as_deref().unwrap_or("");
+                                    let have = !unique.is_empty() && (state.owned(unique) > 0 || state.mastered.contains(unique));
+                                    if image_tile(ui, state, unique, it.name, have).clicked() && !unique.is_empty() {
+                                        open = Some(unique.to_string());
+                                    }
+                                }
                             });
-                        });
+                            ui.label(RichText::new(trf("Rotates in {}", &[&format::until(Some(stock.rotates_at))])).size(12.0).color(TEXT_MUTED()));
+                            ui.add_space(6.0);
+                        }
                     });
                 }
                 if !ws.alerts.is_empty() {

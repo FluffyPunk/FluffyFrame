@@ -412,7 +412,6 @@
     "Daily reset": "Щоденне оновлення",
     "Daily reset: {}   Weekly resets: {}": "Щоденне оновлення: {}   Щотижневе: {}",
     "Daily sortie": "Щоденна вилазка",
-    "Darvo's Deal": "Угода Дарво",
     "His stock is only listed while he is at a relay.": "Його товари видно, лише поки він на реле.",
     "Invasions": "Вторгнення",
     "Inventory appears when Baro arrives": "Асортимент з'явиться, коли прибуде Баро",
@@ -420,6 +419,10 @@
     "Netracells": "Нетрацели",
     "No Baro data": "Немає даних про Баро",
     "Normal rotation": "Звичайна ротація",
+    "Vendor rotations": "Ротації торговців",
+    "Coda weapon rotation (Eleanor)": "Ротація зброї Кода (Елеонора)",
+    "Tenet melee rotation (Ergo Glast)": "Ротація ближньої зброї Тенет (Ерго Ґласт)",
+    "Batch {}": "Партія {}",
     "Notify before cycle change": "Сповіщати до зміни циклу",
     "Notify when {} changes": "Сповіщати, коли змінюється {}",
     "Prime Resurgence": "Прайм-відродження",
@@ -440,8 +443,7 @@
     "Weekly resets": "Щотижневі оновлення",
     "{} - {} Steel Essence": "{} - {} есенції Сталі",
     "{} Aya": "{} аї",
-    "{} · Lv {}–{}": "{} · Рів. {}–{}",
-    "{}/{} sold · ends in {}": "{}/{} продано · закінчиться через {}"
+    "{} · Lv {}–{}": "{} · Рів. {}–{}"
   },
   "World: Arbitrations": {
     "Entries: {}": "Записів: {}",

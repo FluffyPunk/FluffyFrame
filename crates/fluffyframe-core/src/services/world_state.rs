@@ -185,6 +185,68 @@ pub fn steel_path_honors(now: DateTime<Utc>) -> SteelPathHonors {
     SteelPathHonors { reward, cost, expiry: next_weekly_reset(now) }
 }
 
+/// A weapon an adversary vendor stocks. `unique_name` is `None` when the item
+/// database has no weapon by that name (exports not loaded yet, or a rename).
+#[derive(Debug, Clone)]
+pub struct VendorItem {
+    pub name: &'static str,
+    pub unique_name: Option<String>,
+}
+
+/// Ergo Glast's or Eleanor's current stock (original: `config/shared/vendorRotation.ts`,
+/// `src/lib/world/dailiesLive.ts`). The world state carries nothing for either, so
+/// both run on the wiki's fixed 4-day UTC grids.
+#[derive(Debug, Clone)]
+pub struct VendorStock {
+    /// Eleanor's batch letter; Ergo Glast has only one stock.
+    pub batch: Option<char>,
+    pub items: Vec<VendorItem>,
+    pub rotates_at: DateTime<Utc>,
+}
+
+const VENDOR_ROTATION_DAYS: i64 = 4;
+
+/// Ergo Glast always sells all five; the 4-day tick only rerolls their elements.
+const TENET_MELEE_STOCK: [&str; 5] = ["Tenet Agendus", "Tenet Exec", "Tenet Ferrox", "Tenet Grigori", "Tenet Livia"];
+const CODA_BATCH_A: [&str; 7] =
+    ["Coda Hema", "Coda Sporothrix", "Coda Catabolyst", "Coda Pox", "Dual Coda Torxica", "Coda Mire", "Coda Motovore"];
+const CODA_BATCH_B: [&str; 7] =
+    ["Coda Bassocyst", "Coda Bubonico", "Coda Synapse", "Coda Tysis", "Coda Caustacyst", "Coda Hirudo", "Coda Pathocyst"];
+
+/// The 4-day period `now` falls in, counted from `anchor` (negative before it),
+/// and the start of the next one. An instant on a boundary opens its period.
+fn vendor_period(now: DateTime<Utc>, anchor: DateTime<Utc>) -> (i64, DateTime<Utc>) {
+    let period = Duration::days(VENDOR_ROTATION_DAYS);
+    let index = (now - anchor).num_seconds().div_euclid(period.num_seconds());
+    (index, anchor + period * (index + 1) as i32)
+}
+
+/// Exact-name lookup restricted to equipment, so blueprints and parts sharing the
+/// weapon's name don't win.
+fn vendor_items(names: &[&'static str], db: &ItemDb) -> Vec<VendorItem> {
+    names
+        .iter()
+        .map(|&name| VendorItem {
+            name,
+            unique_name: db.items.values().find(|i| i.kind.is_equipment() && i.name == name).map(|i| i.unique_name.clone()),
+        })
+        .collect()
+}
+
+/// Ergo Glast's Tenet melees, on the wiki grid anchored 2015-12-03 00:00 UTC.
+pub fn ergo_glast_stock(now: DateTime<Utc>, db: &ItemDb) -> VendorStock {
+    let (_, rotates_at) = vendor_period(now, Utc.with_ymd_and_hms(2015, 12, 3, 0, 0, 0).unwrap());
+    VendorStock { batch: None, items: vendor_items(&TENET_MELEE_STOCK, db), rotates_at }
+}
+
+/// Eleanor alternates two fixed Coda batches on the grid anchored 2025-03-18 00:00 UTC:
+/// even periods are Batch A, odd ones Batch B.
+pub fn eleanor_stock(now: DateTime<Utc>, db: &ItemDb) -> VendorStock {
+    let (index, rotates_at) = vendor_period(now, Utc.with_ymd_and_hms(2025, 3, 18, 0, 0, 0).unwrap());
+    let (batch, names) = if index.rem_euclid(2) == 0 { ('A', &CODA_BATCH_A) } else { ('B', &CODA_BATCH_B) };
+    VendorStock { batch: Some(batch), items: vendor_items(names, db), rotates_at }
+}
+
 /// Monday 00:00 UTC after `now`.
 pub fn next_weekly_reset(now: DateTime<Utc>) -> DateTime<Utc> {
     use chrono::Datelike;
@@ -235,6 +297,8 @@ pub struct WorldState {
     pub darvo: Option<DarvoDeal>,
     pub prime_resurgence: Option<PrimeResurgence>,
     pub steel_path: Option<SteelPathHonors>,
+    pub ergo_glast: Option<VendorStock>,
+    pub eleanor: Option<VendorStock>,
 }
 
 pub fn fetch_raw() -> crate::Result<Value> {
@@ -539,6 +603,8 @@ pub fn parse(raw: &Value, db: &ItemDb) -> WorldState {
     ws.daily_reset = Some(next_daily_reset(now));
     ws.weekly_reset = Some(next_weekly_reset(now));
     ws.steel_path = Some(steel_path_honors(now));
+    ws.ergo_glast = Some(ergo_glast_stock(now, db));
+    ws.eleanor = Some(eleanor_stock(now, db));
 
     if let Some(c) = active(arr(raw, "EndlessXpSchedule"), now) {
         let pick = |cat: &str| -> Vec<String> {
@@ -644,6 +710,21 @@ mod tests {
         assert_eq!(ws.fissures.len(), 1);
         assert_eq!(ws.fissures[0].tier, "Meso");
         assert!(ws.void_trader.unwrap().is_active(Utc::now()));
+    }
+
+    #[test]
+    fn vendor_rotations_follow_the_wiki_grids() {
+        let db = ItemDb::default();
+        // 2025-03-18 opened Batch A; four days later Batch B; eight days later A again.
+        let start = Utc.with_ymd_and_hms(2025, 3, 18, 0, 0, 0).unwrap();
+        let e = eleanor_stock(start, &db);
+        assert_eq!((e.batch, e.items[0].name, e.rotates_at), (Some('A'), "Coda Hema", start + Duration::days(4)));
+        assert_eq!(eleanor_stock(start + Duration::days(4), &db).batch, Some('B'));
+        assert_eq!(eleanor_stock(start - Duration::seconds(1), &db).batch, Some('B'));
+        assert_eq!(eleanor_stock(start + Duration::days(8), &db).batch, Some('A'));
+        // Ergo Glast's grid runs a day ahead of Eleanor's: 2015-12-03 + 4n lands on 2025-03-17.
+        let g = ergo_glast_stock(start, &db);
+        assert_eq!((g.items.len(), g.rotates_at), (5, Utc.with_ymd_and_hms(2025, 3, 21, 0, 0, 0).unwrap()));
     }
 
     #[test]
