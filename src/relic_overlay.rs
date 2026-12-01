@@ -1,12 +1,15 @@
-//! The in-game panel for the relic reward screen: each card's reward with its
-//! price and ducats, the most valuable marked. The player's own reward (from
-//! the log) shows at once, the other cards as they are read off the screen.
+//! The in-game panel for the relic reward screen: a row of cards like the
+//! game's own, left to right, each reward with its price and ducats and the
+//! most valuable highlighted. The player's own reward (from the log) shows at
+//! once, the other cards as they are read off the screen; the row is as wide
+//! as the cards found and grows from the screen's centre.
 
 use std::time::{Duration, Instant};
 
+use fluffyframe_core::config::settings::OverlayKind;
 use fluffyframe_core::services::ee_log_monitor::RelicRewards;
 use fluffyframe_core::services::relic_rewards::{self, FORMA_BLUEPRINT};
-use fluffyframe_overlay::overlay::Panel;
+use fluffyframe_overlay::overlay::{Card, Line, Panel, Rgba};
 
 use crate::i18n::{tr, trf};
 use crate::ipc::Backend;
@@ -66,7 +69,7 @@ pub fn update(state: &mut AppState, backend: &Backend) {
     if !enabled || screen.panel.as_ref() == Some(&panel) {
         return;
     }
-    backend.overlay.show_for(monitor.as_deref(), panel.clone(), left);
+    backend.overlay.show_for(OverlayKind::Relic.id(), monitor.as_deref(), panel.clone(), left);
     if let Some(screen) = &mut state.relic_screen {
         screen.panel = Some(panel);
     }
@@ -80,58 +83,75 @@ fn panel(state: &AppState, screen: &RelicScreen) -> Option<Panel> {
     if let Some(own) = screen.rewards.known.first().filter(|o| !screen.cards.contains(o)) {
         uniques.push(own);
     }
-    let cards: Vec<Card> = uniques
+    let own = screen.rewards.known.first();
+    let rewards: Vec<Reward> = uniques
         .into_iter()
-        .map(|unique| Card {
+        .enumerate()
+        .map(|(i, unique)| Reward {
+            label: if Some(unique) == own { tr("Yours").to_string() } else { trf("Slot {}", &[&(i + 1)]) },
             name: db.name(unique),
             // Forma isn't sold: no price to show.
             plat: (unique != FORMA_BLUEPRINT).then(|| state.price_of_unique(unique)),
             ducats: db.get(unique).and_then(|i| i.ducats),
         })
         .collect();
-    let mut lines = card_lines(&cards);
+    let cards = cards(&rewards);
+    let mut lines = Vec::new();
+    if let Some(best) = cards.iter().find(|c| c.best) {
+        let value = best.values.first().map_or(String::new(), |v| format!(" · {}", v.0));
+        lines.push(Line::Text(trf("Best: {}", &[&format!("{}{value}", best.name)])));
+    }
     if screen.cards.len() < screen.rewards.players {
         if relic_rewards::script(state.game_language.as_deref().unwrap_or("en")).is_some() {
-            lines.push(trf("{} of {} cards read", &[&screen.cards.len(), &screen.rewards.players]));
+            lines.push(Line::Text(trf("{} of {} cards read", &[&screen.cards.len(), &screen.rewards.players])));
         } else {
-            lines.push(tr("The other cards can't be read in the game's language.").to_string());
+            lines.push(tr("The other cards can't be read in the game's language.").into());
         }
     }
-    Some(Panel { title: tr("Relic rewards").to_string(), lines: lines.into_iter().map(Into::into).collect() })
+    if !lines.is_empty() {
+        lines.insert(0, Line::Gap);
+    }
+    lines.insert(0, Line::Cards(cards));
+    Some(Panel { title: tr("Relic rewards").to_string(), lines })
 }
 
-struct Card {
+struct Reward {
+    label: String,
     name: String,
     /// `None`: not sold, so no price shown; `Some(None)`: no price yet.
     plat: Option<Option<f64>>,
     ducats: Option<u32>,
 }
 
-/// "Caliban Prime Blueprint · 12p · 45d ★" a card: the most
-/// platinum is starred (the most ducats when nothing has a price).
-fn card_lines(cards: &[Card]) -> Vec<String> {
-    let best_plat = cards.iter().filter_map(|c| c.plat.flatten()).fold(None, |b: Option<f64>, p| Some(b.map_or(p, |b| b.max(p))));
-    let best_ducats = cards.iter().filter_map(|c| c.ducats).max();
-    cards
+/// Platinum (WFHelper's bright gold), ducats (a paler gold), and a price
+/// still on its way.
+const PLAT: Rgba = [240, 201, 92, 255];
+const DUCATS: Rgba = [226, 196, 128, 255];
+const PENDING: Rgba = [140, 152, 172, 255];
+
+/// The rewards as cards ("12p", "45d"). With more than one, the most
+/// platinum is the best (the most ducats when nothing has a price).
+fn cards(rewards: &[Reward]) -> Vec<Card> {
+    let best_plat = rewards.iter().filter_map(|r| r.plat.flatten()).fold(None, |b: Option<f64>, p| Some(b.map_or(p, |b| b.max(p))));
+    let best_ducats = rewards.iter().filter_map(|r| r.ducats).max();
+    rewards
         .iter()
-        .map(|c| {
-            let mut line = c.name.clone();
-            match c.plat {
-                Some(Some(p)) => line.push_str(&format!(" · {p:.0}p")),
-                Some(None) => line.push_str(" · ?p"),
+        .map(|r| {
+            let mut values = Vec::new();
+            match r.plat {
+                Some(Some(p)) => values.push((format!("{p:.0}p"), PLAT)),
+                Some(None) => values.push(("?p".to_string(), PENDING)),
                 None => {}
             }
-            if let Some(d) = c.ducats {
-                line.push_str(&format!(" · {d}d"));
+            if let Some(d) = r.ducats {
+                values.push((format!("{d}d"), DUCATS));
             }
-            let best = match best_plat {
-                Some(best) => c.plat == Some(Some(best)),
-                None => best_ducats.is_some() && c.ducats == best_ducats,
-            };
-            if best {
-                line.push_str(" ★");
-            }
-            line
+            let best = rewards.len() > 1
+                && match best_plat {
+                    Some(best) => r.plat == Some(Some(best)),
+                    None => best_ducats.is_some() && r.ducats == best_ducats,
+                };
+            Card { label: r.label.clone(), name: r.name.clone(), values, best }
         })
         .collect()
 }
@@ -140,20 +160,29 @@ fn card_lines(cards: &[Card]) -> Vec<String> {
 mod tests {
     use super::*;
 
-    fn card(name: &str, plat: Option<f64>, ducats: Option<u32>) -> Card {
-        Card { name: name.into(), plat: Some(plat), ducats }
+    fn reward(name: &str, plat: Option<f64>, ducats: Option<u32>) -> Reward {
+        Reward { label: String::new(), name: name.into(), plat: Some(plat), ducats }
+    }
+
+    fn texts(card: &Card) -> Vec<&str> {
+        card.values.iter().map(|v| v.0.as_str()).collect()
     }
 
     #[test]
-    fn the_most_valuable_card_is_starred() {
-        let lines = card_lines(&[
-            Card { name: "Forma Blueprint".into(), plat: None, ducats: None },
-            card("Rubico Prime Blueprint", Some(14.4), Some(45)),
-            card("Braton Prime Barrel", Some(2.0), Some(15)),
+    fn the_most_valuable_card_is_the_best() {
+        let cards = cards(&[
+            Reward { label: String::new(), name: "Forma Blueprint".into(), plat: None, ducats: None },
+            reward("Rubico Prime Blueprint", Some(14.4), Some(45)),
+            reward("Braton Prime Barrel", Some(2.0), Some(15)),
         ]);
-        assert_eq!(lines, ["Forma Blueprint", "Rubico Prime Blueprint · 14p · 45d ★", "Braton Prime Barrel · 2p · 15d"]);
+        assert_eq!(cards.iter().map(|c| c.best).collect::<Vec<_>>(), [false, true, false]);
+        assert!(texts(&cards[0]).is_empty());
+        assert_eq!(texts(&cards[1]), ["14p", "45d"]);
         // Nothing priced yet: ducats decide.
-        let lines = card_lines(&[card("A", None, Some(15)), card("B", None, Some(100)), card("C", None, None)]);
-        assert!(lines[1].ends_with('★') && !lines[0].ends_with('★'));
+        let cards = super::cards(&[reward("A", None, Some(15)), reward("B", None, Some(100)), reward("C", None, None)]);
+        assert!(cards[1].best && !cards[0].best);
+        assert_eq!(texts(&cards[2]), ["?p"]);
+        // A card alone isn't "the best" of anything.
+        assert!(!super::cards(&[reward("A", Some(5.0), None)])[0].best);
     }
 }

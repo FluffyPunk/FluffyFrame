@@ -16,6 +16,8 @@ const CORE_TEXT: &[&str] = &[
     tkey("Blueprint from Market"), tkey("Blueprint from clan lab"),
     // rivens::Setup
     tkey("2 buffs"), tkey("2 buffs + curse"), tkey("3 buffs"), tkey("3 buffs + curse"),
+    // OverlayKind
+    tkey("Rivens"), tkey("Relic rewards"), tkey("Arbitration"), tkey("Profit-Taker"), tkey("Eidolon hunt"), tkey("Notices"),
     // InventorySource
     tkey("Read from the running game"), tkey("Imported inventory JSON"), tkey("Imported AlecaFrame cache"), tkey("No inventory"),
     // AttrGrade

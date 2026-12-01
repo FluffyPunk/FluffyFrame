@@ -14,7 +14,7 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
-use super::{Backend, Pointer, corner, render::to_bgra};
+use super::{Backend, Layout, Pointer, corner, render::to_bgra};
 
 pub struct X11Overlay {
     conn: RustConnection,
@@ -87,10 +87,10 @@ impl X11Overlay {
 }
 
 impl Backend for X11Overlay {
-    fn show(&mut self, monitor: Option<&str>, pixels: &Pixmap, right: i32, top: i32) -> Result<()> {
+    fn show(&mut self, monitor: Option<&str>, pixels: &Pixmap, layout: Layout) -> Result<()> {
         let monitors = crate::monitors::x11::monitors()?;
         let target = crate::pick(&monitors, monitor).context("no monitor")?;
-        let (x, y) = corner(target, pixels.width(), right, top);
+        let (x, y) = corner(target, (pixels.width(), pixels.height()), layout);
         self.position = (x, y);
         let (w, h) = (pixels.width() as u16, pixels.height() as u16);
         let aux = ConfigureWindowAux::new().x(x).y(y).width(u32::from(w)).height(u32::from(h)).stack_mode(StackMode::ABOVE);

@@ -20,7 +20,7 @@ use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, Poin
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{
-    Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
+    Anchor as LayerAnchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
 };
 use smithay_client_toolkit::shm::slot::SlotPool;
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
@@ -34,7 +34,7 @@ use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_output::WlOutput, wl_pointer::WlPointer, wl_seat::WlSeat, wl_shm, wl_surface::WlSurface};
 use wayland_client::{Connection, EventQueue, QueueHandle};
 
-use super::{Backend, Pointer, render::to_bgra};
+use super::{Anchor, Backend, Layout, Pointer, render::to_bgra};
 use crate::monitors::wayland::monitor_of;
 
 /// The panel to draw: its pixels (B, G, R, A premultiplied) and size.
@@ -50,10 +50,11 @@ struct Shown {
     output: Option<String>,
     /// Edit mode: the surface covers the output and the panel is drawn in it.
     full: bool,
-    /// The surface's size: the panel's, or the output's once configured.
+    /// The surface's size: the panel's, or as the compositor stretched it
+    /// once configured ([`Shown::stretched`]).
     size: (u32, u32),
-    /// The panel's top-right corner's distance from the output's.
-    offset: (i32, i32),
+    /// Where the panel goes on the output.
+    layout: Layout,
     configured: bool,
     panel: PanelPixels,
     /// New pixels or position waiting to be drawn.
@@ -63,7 +64,20 @@ struct Shown {
 impl Shown {
     /// The panel's top-left corner in the surface.
     fn panel_origin(&self) -> (i32, i32) {
-        if self.full { (self.size.0 as i32 - self.offset.0 - self.panel.width as i32, self.offset.1) } else { (0, 0) }
+        let panel = (self.panel.width, self.panel.height);
+        match (self.full, self.layout.anchor) {
+            (true, _) => self.layout.origin(self.size, panel),
+            // A strip as wide as the output: across it from the centre.
+            (false, Anchor::BottomCenter) => (self.layout.origin((self.size.0, self.panel.height), panel).0, 0),
+            (false, Anchor::TopRight) => (0, 0),
+        }
+    }
+
+    /// The compositor sizes the surface (edit mode's covers the output, a
+    /// centred panel's spans its width): layer-shell can only centre a
+    /// surface, not offset it from the centre, so the panel is drawn into it.
+    fn stretched(&self) -> bool {
+        self.full || self.layout.anchor == Anchor::BottomCenter
     }
 }
 
@@ -141,6 +155,10 @@ impl State {
             let region = Region::new(&self.compositor)?;
             region.add(ox, oy, panel.width as i32, panel.height as i32);
             shown.surface.wl_surface().set_input_region(Some(region.wl_region()));
+        } else if shown.stretched() {
+            // Clear around the panel; clicks already go through all of it.
+            canvas[..len].fill(0);
+            blit(canvas, (w, h), panel, (ox, oy));
         } else {
             canvas[..panel.data.len().min(len)].copy_from_slice(&panel.data[..panel.data.len().min(len)]);
         }
@@ -184,8 +202,8 @@ impl LayerOverlay {
 }
 
 impl Backend for LayerOverlay {
-    fn show(&mut self, monitor: Option<&str>, pixels: &Pixmap, right: i32, top: i32) -> Result<()> {
-        let result = self.show_inner(monitor, pixels, right, top);
+    fn show(&mut self, monitor: Option<&str>, pixels: &Pixmap, layout: Layout) -> Result<()> {
+        let result = self.show_inner(monitor, pixels, layout);
         self.explain(result)
     }
 
@@ -207,7 +225,7 @@ impl Backend for LayerOverlay {
 }
 
 impl LayerOverlay {
-    fn show_inner(&mut self, monitor: Option<&str>, pixels: &Pixmap, right: i32, top: i32) -> Result<()> {
+    fn show_inner(&mut self, monitor: Option<&str>, pixels: &Pixmap, layout: Layout) -> Result<()> {
         let qh = self.queue.handle();
         let state = &mut self.state;
         let outputs: Vec<(WlOutput, String)> =
@@ -219,24 +237,35 @@ impl LayerOverlay {
         let panel = PanelPixels { data: to_bgra(pixels), width: pixels.width(), height: pixels.height() };
         let full = state.interactive;
 
-        if state.shown.as_ref().is_some_and(|s| s.output != name || s.full != full) {
+        // A new anchor needs other surface anchors; edit mode's surface covers
+        // the output whatever the anchor.
+        if state.shown.as_ref().is_some_and(|s| s.output != name || s.full != full || (!full && s.layout.anchor != layout.anchor)) {
             state.shown = None;
         }
+        let centred = layout.anchor == Anchor::BottomCenter;
         match &mut state.shown {
             Some(shown) => {
-                let resized = !full && (shown.panel.width, shown.panel.height) != (panel.width, panel.height);
-                let moved = !full && shown.offset != (right, top);
+                // A centred panel's strip is the output's width: only its height follows the panel.
+                let resized = !full
+                    && if centred { shown.panel.height != panel.height } else { (shown.panel.width, shown.panel.height) != (panel.width, panel.height) };
+                let moved = !full && (shown.layout.x, shown.layout.y) != (layout.x, layout.y);
                 shown.panel = panel;
-                shown.offset = (right, top);
+                shown.layout = layout;
                 shown.dirty = true;
                 if moved {
-                    shown.surface.set_margin(top, right, 0, 0);
+                    let (top, right, bottom) = if centred { (0, 0, layout.y) } else { (layout.y, layout.x, 0) };
+                    shown.surface.set_margin(top, right, bottom, 0);
                 }
                 if resized {
                     // Drawn once the compositor configures the new size.
-                    shown.size = (shown.panel.width, shown.panel.height);
                     shown.configured = false;
-                    shown.surface.set_size(shown.size.0, shown.size.1);
+                    if centred {
+                        shown.size.1 = shown.panel.height;
+                        shown.surface.set_size(0, shown.size.1);
+                    } else {
+                        shown.size = (shown.panel.width, shown.panel.height);
+                        shown.surface.set_size(shown.size.0, shown.size.1);
+                    }
                 }
                 // One commit, so a new size and margin land together.
                 if moved || resized {
@@ -257,21 +286,29 @@ impl LayerOverlay {
                 layer.set_exclusive_zone(-1);
                 layer.set_keyboard_interactivity(KeyboardInteractivity::None);
                 let size = if full {
-                    layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+                    layer.set_anchor(LayerAnchor::TOP | LayerAnchor::BOTTOM | LayerAnchor::LEFT | LayerAnchor::RIGHT);
                     layer.set_size(0, 0);
                     (0, 0)
                 } else {
-                    layer.set_anchor(Anchor::TOP | Anchor::RIGHT);
-                    layer.set_margin(top, right, 0, 0);
-                    layer.set_size(panel.width, panel.height);
+                    let size = if centred {
+                        // As wide as the output (the compositor says how wide).
+                        layer.set_anchor(LayerAnchor::BOTTOM | LayerAnchor::LEFT | LayerAnchor::RIGHT);
+                        layer.set_margin(0, 0, layout.y, 0);
+                        layer.set_size(0, panel.height);
+                        (0, panel.height)
+                    } else {
+                        layer.set_anchor(LayerAnchor::TOP | LayerAnchor::RIGHT);
+                        layer.set_margin(layout.y, layout.x, 0, 0);
+                        layer.set_size(panel.width, panel.height);
+                        (panel.width, panel.height)
+                    };
                     // Clicks go through.
                     let empty = Region::new(&state.compositor)?;
                     layer.wl_surface().set_input_region(Some(empty.wl_region()));
-                    (panel.width, panel.height)
+                    size
                 };
                 layer.commit();
-                state.shown =
-                    Some(Shown { surface: layer, output: name, full, size, offset: (right, top), configured: false, panel, dirty: true });
+                state.shown = Some(Shown { surface: layer, output: name, full, size, layout, configured: false, panel, dirty: true });
             }
         }
         state.draw()?;
@@ -374,8 +411,8 @@ impl LayerShellHandler for State {
 
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, configure: LayerSurfaceConfigure, _: u32) {
         if let Some(shown) = self.shown.as_mut().filter(|s| &s.surface == layer) {
-            // Edit mode's surface is as big as the compositor makes it: the output.
-            if shown.full && configure.new_size.0 > 0 && configure.new_size.1 > 0 {
+            // A stretched surface is as big as the compositor makes it.
+            if shown.stretched() && configure.new_size.0 > 0 && configure.new_size.1 > 0 {
                 shown.size = configure.new_size;
             }
             shown.configured = true;

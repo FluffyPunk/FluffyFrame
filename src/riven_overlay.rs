@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use fluffyframe_core::config::settings::OverlayKind;
 use fluffyframe_core::services::riven_good_rolls::{AttrGrade, GoodRollData, sheet_tag};
 use fluffyframe_core::services::rivens::{self, DecodedRiven, DecodedStat, OwnedRiven};
 use fluffyframe_overlay::overlay::{Badge, Line, Panel, Rgba, StatLine};
@@ -37,7 +38,7 @@ pub fn update(state: &mut AppState, backend: &Backend) {
     };
     // Game data not loaded yet: shown by the next read instead.
     let Some(panel) = panel(state, &riven).filter(|_| enabled) else { return };
-    backend.overlay.show_for(monitor.as_deref(), panel, SHOW_FOR);
+    backend.overlay.show_for(OverlayKind::Riven.id(), monitor.as_deref(), panel, SHOW_FOR);
     state.riven_overlay = Some(roll);
 }
 

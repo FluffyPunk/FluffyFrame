@@ -1,5 +1,7 @@
 //! Persisted user settings (original: `stores/preferences.ts`, `config/runtime/*`).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::paths;
@@ -78,8 +80,13 @@ pub struct Settings {
     /// Monitor the overlay goes on (None: Wayland compositors pick the focused
     /// one; elsewhere the first).
     pub overlay_monitor: Option<String>,
-    /// Where the overlay sits and its size, as moved and resized in its edit mode.
-    pub overlay_layout: OverlayLayout,
+    /// Where each kind of overlay panel sits and its size, as moved and
+    /// resized in edit mode. A kind without one is at the default place.
+    pub overlay_layouts: BTreeMap<OverlayKind, OverlayLayout>,
+    /// The one layout all panels shared before each kind had its own: read
+    /// from old settings files and given to every kind on load.
+    #[serde(rename = "overlay_layout", skip_serializing)]
+    legacy_overlay_layout: Option<OverlayLayout>,
     /// Dailies/weeklies checklist: task id → reset timestamp it was ticked in.
     pub checklist: std::collections::BTreeMap<String, i64>,
     pub ui_scale: f32,
@@ -114,19 +121,81 @@ pub struct Settings {
     pub player_name: Option<String>,
 }
 
-/// The overlay's top-right corner's distance from its monitor's top-right
-/// corner (logical pixels), and its scale.
+/// The kinds of panel the overlay shows, each placed and sized on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum OverlayKind {
+    #[default]
+    Riven,
+    Relic,
+    Arbitration,
+    ProfitTaker,
+    Eidolon,
+    /// Notices (trades, alerts) and the settings' test panel.
+    Notice,
+}
+
+impl OverlayKind {
+    pub const ALL: [OverlayKind; 6] = [Self::Riven, Self::Relic, Self::Arbitration, Self::ProfitTaker, Self::Eidolon, Self::Notice];
+
+    /// A stable name, the overlay's slot for it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Riven => "riven",
+            Self::Relic => "relic",
+            Self::Arbitration => "arbitration",
+            Self::ProfitTaker => "profit-taker",
+            Self::Eidolon => "eidolon",
+            Self::Notice => "notice",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.id() == id)
+    }
+
+    /// Placed from the monitor's bottom centre (growing both ways as cards are
+    /// found, like the game's reward row), rather than its top-right corner.
+    pub fn bottom_centre(self) -> bool {
+        self == Self::Relic
+    }
+
+    /// Where the panel goes until it's moved: bottom centre, clear of the
+    /// HUD, or the top-right corner.
+    pub fn default_layout(self) -> OverlayLayout {
+        if self.bottom_centre() { OverlayLayout { x: 0, y: 96, scale: 1.0 } } else { OverlayLayout::default() }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Riven => "Rivens",
+            Self::Relic => "Relic rewards",
+            Self::Arbitration => "Arbitration",
+            Self::ProfitTaker => "Profit-Taker",
+            Self::Eidolon => "Eidolon hunt",
+            Self::Notice => "Notices",
+        }
+    }
+}
+
+/// An overlay panel's offset (logical pixels) and scale. For a top-right
+/// panel, `x` in from the monitor's right edge and `y` down from its top; for
+/// a [bottom-centre](OverlayKind::bottom_centre) one, `x` right of the centre
+/// and `y` up from the bottom.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OverlayLayout {
-    pub right: i32,
-    pub top: i32,
+    /// Saved as `right` before panels could be centred.
+    #[serde(alias = "right")]
+    pub x: i32,
+    #[serde(alias = "top")]
+    pub y: i32,
     pub scale: f32,
 }
 
 impl Default for OverlayLayout {
     fn default() -> Self {
-        Self { right: 32, top: 32, scale: 1.0 }
+        Self { x: 32, y: 32, scale: 1.0 }
     }
 }
 
@@ -147,7 +216,8 @@ impl Default for Settings {
             review_hotkey: "Ctrl+Alt+P".into(),
             overlay_enabled: true,
             overlay_monitor: None,
-            overlay_layout: OverlayLayout::default(),
+            overlay_layouts: BTreeMap::new(),
+            legacy_overlay_layout: None,
             checklist: Default::default(),
             ui_scale: 1.0,
             landing_view: "inventory".into(),
@@ -173,14 +243,51 @@ impl Default for Settings {
 
 impl Settings {
     pub fn load() -> Self {
-        std::fs::read_to_string(paths::settings_file())
+        let mut s: Self = std::fs::read_to_string(paths::settings_file())
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        s.migrate();
+        s
+    }
+
+    /// Carries the single overlay layout of older versions over to every
+    /// top-right kind (a top-right offset means nothing to a centred one).
+    fn migrate(&mut self) {
+        if let Some(layout) = self.legacy_overlay_layout.take() {
+            for kind in OverlayKind::ALL.into_iter().filter(|k| !k.bottom_centre()) {
+                self.overlay_layouts.entry(kind).or_insert(layout);
+            }
+        }
+    }
+
+    pub fn overlay_layout(&self, kind: OverlayKind) -> OverlayLayout {
+        self.overlay_layouts.get(&kind).copied().unwrap_or_else(|| kind.default_layout())
     }
 
     pub fn save(&self) -> crate::Result<()> {
         let text = serde_json::to_string_pretty(self)?;
         atomic_file::write(&paths::settings_file(), text.as_bytes())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_old_single_overlay_layout_goes_to_every_kind() {
+        let mut s: Settings = serde_json::from_str(r#"{"overlay_layout": {"right": 100, "top": 50, "scale": 1.5}}"#).unwrap();
+        s.migrate();
+        let old = OverlayLayout { x: 100, y: 50, scale: 1.5 };
+        assert!(OverlayKind::ALL.iter().filter(|k| !k.bottom_centre()).all(|&k| s.overlay_layout(k) == old));
+        // The relic row keeps its bottom-centre place.
+        assert_eq!(s.overlay_layout(OverlayKind::Relic), OverlayKind::Relic.default_layout());
+        let saved = serde_json::to_value(&s).unwrap();
+        assert!(saved.get("overlay_layout").is_none());
+        assert_eq!(saved["overlay_layouts"]["profit-taker"]["x"], 100);
+        // Layouts saved per kind before they were x/y still read.
+        let s: Settings = serde_json::from_str(r#"{"overlay_layouts": {"riven": {"right": 7, "top": 9, "scale": 1.0}}}"#).unwrap();
+        assert_eq!((s.overlay_layout(OverlayKind::Riven).x, s.overlay_layout(OverlayKind::Riven).y), (7, 9));
     }
 }

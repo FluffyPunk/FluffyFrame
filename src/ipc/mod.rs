@@ -16,7 +16,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, RwLock};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use fluffyframe_core::config::settings::{OverlayLayout, Settings};
+use fluffyframe_core::config::settings::{OverlayKind, OverlayLayout, Settings};
 use fluffyframe_core::services::api_helper_runner::HelperStatus;
 use fluffyframe_core::services::arbi_schedule::ArbiSchedule;
 use fluffyframe_core::services::drop_data::DropIndex;
@@ -199,12 +199,16 @@ impl Backend {
             })
         };
 
-        let layout = shared.settings.read().unwrap().overlay_layout;
-        let overlay = fluffyframe_overlay::overlay::Overlay::start(crate::theme::overlay_fonts(), overlay_layout(layout), {
+        let layouts = {
+            let s = shared.settings.read().unwrap();
+            OverlayKind::ALL.into_iter().map(|k| (k.id(), overlay_layout(k, s.overlay_layout(k)))).collect()
+        };
+        let overlay = fluffyframe_overlay::overlay::Overlay::start(crate::theme::overlay_fonts(), layouts, {
             let shared = shared.clone();
-            move |l| {
+            move |slot, l| {
+                let Some(kind) = OverlayKind::from_id(slot) else { return };
                 let mut s = shared.settings.write().unwrap();
-                s.overlay_layout = OverlayLayout { right: l.right, top: l.top, scale: l.scale };
+                s.overlay_layouts.insert(kind, OverlayLayout { x: l.x, y: l.y, scale: l.scale });
                 if let Err(e) = s.save() {
                     log::warn!("saving the overlay layout: {e}");
                 }
@@ -249,8 +253,10 @@ impl Backend {
 }
 
 /// The saved overlay layout, as the overlay takes it.
-pub fn overlay_layout(l: OverlayLayout) -> fluffyframe_overlay::overlay::Layout {
-    fluffyframe_overlay::overlay::Layout { right: l.right, top: l.top, scale: l.scale }
+pub fn overlay_layout(kind: OverlayKind, l: OverlayLayout) -> fluffyframe_overlay::overlay::Layout {
+    use fluffyframe_overlay::overlay::{Anchor, Layout};
+    let anchor = if kind.bottom_centre() { Anchor::BottomCenter } else { Anchor::TopRight };
+    Layout { anchor, x: l.x, y: l.y, scale: l.scale }
 }
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {

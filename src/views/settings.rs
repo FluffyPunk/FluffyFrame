@@ -4,7 +4,7 @@
 use egui::{Align, FontId, Layout, RichText, Ui};
 use fluffyframe_core::config::{app_meta, constants, paths};
 use fluffyframe_core::services::riven_good_rolls;
-use fluffyframe_core::config::settings::{InventorySource, Settings, ValueScope};
+use fluffyframe_core::config::settings::{InventorySource, OverlayKind, Settings, ValueScope};
 
 use super::ViewName;
 use crate::components::ui as kit;
@@ -32,6 +32,8 @@ pub struct SettingsView {
     recording_hotkey: Option<crate::hotkey::Action>,
     /// Monitors for the overlay picker, listed when the panel is first shown.
     monitors: Option<Vec<fluffyframe_overlay::Monitor>>,
+    /// The overlay panel whose layout the edit, reset and test buttons act on.
+    overlay_kind: OverlayKind,
 }
 
 /// Page width cap (original: `max-w-[1320px]`, centered).
@@ -365,22 +367,45 @@ impl SettingsView {
             });
             ui.label(RichText::new(tr("Automatic: the focused monitor on Wayland, the first one elsewhere.")).size(11.5).color(TEXT_MUTED()));
             ui.add_space(4.0);
+            // The panel placed in edit mode when none of its kind is up.
+            let sample = |kind: OverlayKind| {
+                use fluffyframe_overlay::overlay::{Card, Line, Panel};
+                let mut lines: Vec<Line> = vec![
+                    tr("Drag to move it.").into(),
+                    tr("Drag the bottom-right corner to resize it.").into(),
+                    tr("Lock it in Settings when done.").into(),
+                ];
+                // The relic row at its widest: four cards.
+                if kind == OverlayKind::Relic {
+                    let card = |i: usize| Card { label: trf("Slot {}", &[&i]), name: String::new(), values: Vec::new(), best: false };
+                    lines.insert(0, Line::Cards((1..=4).map(card).collect()));
+                }
+                (kind.id(), Panel { title: tr(kind.label()).into(), lines })
+            };
+            let mut kind = self.overlay_kind;
+            row(ui, tr("Panel"), |ui| {
+                egui::ComboBox::from_id_salt("overlay-kind").width(180.0).selected_text(tr(kind.label())).show_ui(ui, |ui| {
+                    for k in OverlayKind::ALL {
+                        ui.selectable_value(&mut kind, k, tr(k.label()));
+                    }
+                });
+            });
+            if kind != self.overlay_kind {
+                self.overlay_kind = kind;
+                if backend.overlay.editing() {
+                    backend.overlay.set_editing(Some(sample(kind)));
+                }
+            }
+            ui.label(RichText::new(tr("Each panel has its own place and size.")).size(11.5).color(TEXT_MUTED()));
             ui.horizontal(|ui| {
                 let editing = backend.overlay.editing();
                 let label = if editing { tr("Lock layout") } else { tr("Edit layout") };
                 if kit::ghost_button(ui, label).clicked() {
-                    backend.overlay.set_editing((!editing).then(|| fluffyframe_overlay::overlay::Panel {
-                        title: tr("Riven overlay").into(),
-                        lines: vec![
-                            tr("Drag to move it.").into(),
-                            tr("Drag the bottom-right corner to resize it.").into(),
-                            tr("Lock it in Settings when done.").into(),
-                        ],
-                    }));
+                    backend.overlay.set_editing((!editing).then(|| sample(kind)));
                 }
                 if kit::ghost_button(ui, tr("Reset layout")).clicked() {
-                    s.overlay_layout = Default::default();
-                    backend.overlay.set_layout(crate::ipc::overlay_layout(s.overlay_layout));
+                    s.overlay_layouts.remove(&kind);
+                    backend.overlay.set_layout(kind.id(), crate::ipc::overlay_layout(kind, s.overlay_layout(kind)));
                 }
             });
             if backend.overlay.editing() {
@@ -391,7 +416,7 @@ impl SettingsView {
                     title: "FluffyFrame".into(),
                     lines: vec![tr("The overlay shows here, over the game.").into(), tr("It hides by itself in a few seconds.").into()],
                 };
-                backend.overlay.show_for(s.overlay_monitor.as_deref(), panel, std::time::Duration::from_secs(5));
+                backend.overlay.show_for(kind.id(), s.overlay_monitor.as_deref(), panel, std::time::Duration::from_secs(5));
             }
         });
     }

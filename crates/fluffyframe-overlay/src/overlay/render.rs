@@ -12,6 +12,7 @@ const LINE_PX: f32 = 16.0;
 const GAP: f32 = 4.0;
 /// The panel's width (times its scale), the same whatever it shows: text
 /// wraps and chips flow onto more rows, so it never grows across the game.
+/// A panel of cards is as wide as its cards instead ([`panel_width`]).
 const WIDTH: f32 = 420.0;
 const RADIUS: f32 = 8.0;
 const GRIP: f32 = 18.0;
@@ -115,6 +116,18 @@ const CHIP_PX: f32 = 12.0;
 const CHIP_H: f32 = 22.0;
 const SPACER: f32 = 8.0;
 
+/// Card metrics (WFHelper's reward overlay: a row of slot cards).
+const CARD_W: f32 = 210.0;
+const CARD_GAP: f32 = 8.0;
+const CARD_PAD: f32 = 8.0;
+const CARD_LABEL_PX: f32 = 10.5;
+const CARD_LABEL_H: f32 = 15.0;
+const CARD_NAME_PX: f32 = 14.0;
+const CARD_NAME_H: f32 = 17.0;
+const CARD_VALUE_PX: f32 = 14.0;
+const CARD_VALUE_H: f32 = 20.0;
+const CARD_H: f32 = CARD_PAD * 2.0 + CARD_LABEL_H + CARD_NAME_H * 2.0 + CARD_VALUE_H;
+
 const DIM: [u8; 4] = [140, 152, 172, 255];
 const OK: [u8; 4] = [72, 199, 116, 255];
 const BAD: [u8; 4] = [255, 90, 90, 255];
@@ -126,6 +139,10 @@ const CHIP_BG: [u8; 4] = [30, 36, 50, 235];
 const CHIP_BORDER: [u8; 4] = [72, 84, 108, 255];
 const CHIP_TEXT: [u8; 4] = [170, 182, 200, 255];
 const CHIP_MATCH_BG: [u8; 4] = [39, 174, 96, 40];
+const CARD_BG: [u8; 4] = [255, 255, 255, 10];
+const CARD_BORDER: [u8; 4] = [255, 255, 255, 24];
+const CARD_BEST_BG: [u8; 4] = [212, 168, 67, 30];
+const CARD_BEST_BORDER: [u8; 4] = [228, 190, 100, 255];
 
 fn fill_rect(pixmap: &mut Pixmap, (x, y, w, h): (f32, f32, f32, f32), r: f32, color: [u8; 4]) {
     if w <= 0.0 || h <= 0.0 {
@@ -215,7 +232,48 @@ fn line_height(line: &super::Line, fonts: &Fonts, k: f32, line_px: f32, gap: f32
             let rows = chip_rows(fonts, label_w, chips, width, k).last().map_or(0, |c| c.0) + 1;
             rows as f32 * (CHIP_H + 5.0) * k + 2.0 * k
         }
+        Line::Cards(_) => CARD_H * k,
         Line::Gap => SPACER * k,
+    }
+}
+
+/// The panel's width at scale `k`: [`WIDTH`], or as wide as its widest row
+/// of cards (one card's width when the row is empty).
+fn panel_width(panel: &Panel, k: f32) -> f32 {
+    let cards = panel.lines.iter().filter_map(|l| if let super::Line::Cards(c) = l { Some(c.len().max(1)) } else { None }).max();
+    let width = cards.map_or(WIDTH, |n| PAD * 2.0 + n as f32 * CARD_W + (n - 1) as f32 * CARD_GAP);
+    (width * k).ceil()
+}
+
+/// Draws a card in `rect`: its label, its name on up to two lines, its values.
+fn draw_card(pixmap: &mut Pixmap, fonts: &Fonts, card: &super::Card, (x, y, w, h): (f32, f32, f32, f32), k: f32) {
+    let rect = (x, y, w, h);
+    fill_rect(pixmap, rect, 6.0 * k, if card.best { CARD_BEST_BG } else { CARD_BG });
+    stroke_rect(pixmap, rect, 6.0 * k, if card.best { CARD_BEST_BORDER } else { CARD_BORDER });
+    let (left, right) = (x + CARD_PAD * k, x + w - CARD_PAD * k);
+    let mut top = y + CARD_PAD * k;
+    let label_px = CARD_LABEL_PX * k;
+    let cy = top + CARD_LABEL_H * k / 2.0;
+    fonts.draw(pixmap, &card.label.to_uppercase(), (left, cy + label_px * 0.36), label_px, right, if card.best { TITLE } else { DIM });
+    top += CARD_LABEL_H * k;
+    // Two lines, like the game's own cards; the rest is clipped.
+    let name_px = CARD_NAME_PX * k;
+    let mut lines = wrap_text(fonts, &card.name, name_px, right - left);
+    if lines.len() > 2 {
+        let rest = lines.split_off(1).join(" ");
+        lines.push(rest);
+    }
+    for (i, line) in lines.iter().enumerate() {
+        let cy = top + (i as f32 + 0.5) * CARD_NAME_H * k;
+        fonts.draw(pixmap, line, (left, cy + name_px * 0.36), name_px, right, TEXT);
+    }
+    top += CARD_NAME_H * 2.0 * k;
+    let value_px = CARD_VALUE_PX * k;
+    let cy = top + CARD_VALUE_H * k / 2.0;
+    let mut vx = left;
+    for (text, color) in &card.values {
+        fonts.draw(pixmap, text, (vx, cy + value_px * 0.36), value_px, right, *color);
+        vx += fonts.width(text, value_px) + 10.0 * k;
     }
 }
 
@@ -225,7 +283,7 @@ pub fn render(panel: &Panel, fonts: &Fonts, scale: f32, editing: bool) -> Option
     use super::Line;
     let k = scale.clamp(super::MIN_SCALE, super::MAX_SCALE);
     let (pad, title_px, line_px, gap) = (PAD * k, TITLE_PX * k, LINE_PX * k, GAP * k);
-    let width = (WIDTH * k).ceil();
+    let width = panel_width(panel, k);
     let inner = width - pad * 2.0;
     let lines: f32 = panel.lines.iter().map(|l| line_height(l, fonts, k, line_px, gap, inner)).sum::<f32>()
         + if panel.lines.is_empty() { 0.0 } else { gap * 2.0 };
@@ -317,6 +375,12 @@ pub fn render(panel: &Panel, fonts: &Fonts, scale: f32, editing: bool) -> Option
                     fonts.draw(&mut pixmap, text, (cx + 8.0 * k, cy + chip_px * 0.36), chip_px, cx + w, if *matched { OK } else { CHIP_TEXT });
                 }
             }
+            Line::Cards(cards) => {
+                let (w, gap) = (CARD_W * k, CARD_GAP * k);
+                for (i, card) in cards.iter().enumerate() {
+                    draw_card(&mut pixmap, fonts, card, (pad + i as f32 * (w + gap), y, w, h - 1.0 * k), k);
+                }
+            }
             Line::Gap => {}
         }
         y += h;
@@ -404,5 +468,19 @@ mod tests {
         let big = render(&panel, &Fonts::new(&[]), 2.0, true).unwrap();
         assert_eq!(big.width(), small.width() * 2);
         assert!(big.height().abs_diff(small.height() * 2) <= 1);
+    }
+
+    #[test]
+    fn a_panel_of_cards_is_as_wide_as_its_cards() {
+        use crate::overlay::{Card, Line};
+        let card = |name: &str| Card { label: "Slot".into(), name: name.into(), values: vec![("14p".into(), TEXT)], best: false };
+        let panel = |n: usize| Panel { title: "Relic rewards".into(), lines: vec![Line::Cards((0..n).map(|i| card(&format!("Part {i}"))).collect())] };
+        let fonts = barlow();
+        let widths: Vec<u32> = (1..=4).map(|n| render(&panel(n), &fonts, 1.0, false).unwrap().width()).collect();
+        assert_eq!(widths[0], (PAD * 2.0 + CARD_W) as u32);
+        // Each card adds its width and a gap.
+        assert!(widths.windows(2).all(|w| w[1] - w[0] == (CARD_W + CARD_GAP) as u32), "{widths:?}");
+        // No cards yet: room for one.
+        assert_eq!(render(&panel(0), &fonts, 1.0, false).unwrap().width(), widths[0]);
     }
 }

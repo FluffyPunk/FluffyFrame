@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use fluffyframe_core::config::settings::OverlayKind;
 use fluffyframe_core::services::eidolon_run::{EidolonKind, EidolonRecord};
 use fluffyframe_overlay::overlay::{Badge, Line, Panel};
 
@@ -53,7 +54,7 @@ pub fn update(state: &mut AppState, backend: &Backend) {
     if !enabled {
         return;
     }
-    backend.overlay.show_for(monitor.as_deref(), panel.clone(), SHOW_FOR);
+    backend.overlay.show_for(OverlayKind::Eidolon.id(), monitor.as_deref(), panel.clone(), SHOW_FOR);
     state.eidolon_overlay = Some(panel);
 }
 

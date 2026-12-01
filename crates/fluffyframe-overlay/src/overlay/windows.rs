@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-use super::{Backend, Pointer, corner, render::to_bgra};
+use super::{Backend, Layout, Pointer, corner, render::to_bgra};
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -68,10 +68,10 @@ impl WinOverlay {
 }
 
 impl Backend for WinOverlay {
-    fn show(&mut self, monitor: Option<&str>, pixels: &Pixmap, right: i32, top: i32) -> Result<()> {
+    fn show(&mut self, monitor: Option<&str>, pixels: &Pixmap, layout: Layout) -> Result<()> {
         let monitors = crate::monitors::monitors()?;
         let target = crate::pick(&monitors, monitor).context("no monitor")?;
-        let (x, y) = corner(target, pixels.width(), right, top);
+        let (x, y) = corner(target, (pixels.width(), pixels.height()), layout);
         self.position = (x, y);
         let (w, h) = (pixels.width() as i32, pixels.height() as i32);
         let data = to_bgra(pixels);

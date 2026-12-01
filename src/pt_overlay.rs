@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use fluffyframe_core::config::settings::OverlayKind;
 use fluffyframe_core::services::pt_run::{PhaseKind, PtRecord};
 use fluffyframe_overlay::overlay::{Badge, Line, Panel};
 
@@ -74,7 +75,7 @@ pub fn update(state: &mut AppState, backend: &Backend) {
         return;
     }
     let show_for = if run.killed.is_some() { RESULT_FOR } else { SHOW_FOR };
-    backend.overlay.show_for(monitor.as_deref(), panel.clone(), show_for);
+    backend.overlay.show_for(OverlayKind::ProfitTaker.id(), monitor.as_deref(), panel.clone(), show_for);
     state.pt_overlay = Some(panel);
 }
 

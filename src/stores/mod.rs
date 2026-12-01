@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use fluffyframe_core::config::settings::Settings;
+use fluffyframe_core::config::settings::{OverlayKind, Settings};
 use fluffyframe_core::services::api_helper_runner::HelperStatus;
 use fluffyframe_core::services::arbi_run::ArbiRun;
 use fluffyframe_core::services::run_log::RunLog;
@@ -412,7 +412,7 @@ fn notice(backend: &Backend, panel: fluffyframe_overlay::overlay::Panel) {
         (s.overlay_enabled, s.overlay_monitor.clone())
     };
     if enabled {
-        backend.overlay.show_for(monitor.as_deref(), panel, NOTICE_FOR);
+        backend.overlay.show_for(OverlayKind::Notice.id(), monitor.as_deref(), panel, NOTICE_FOR);
     } else {
         fluffyframe_core::services::notifications::send(&panel.title, &panel.lines.iter().map(|l| l.plain()).collect::<Vec<_>>().join("\n"));
     }

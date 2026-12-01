@@ -1,5 +1,5 @@
-//! A click-through panel drawn over the game, near the top-right corner of a
-//! monitor. It takes no focus and no input, and window managers don't place
+//! A click-through panel drawn over the game, placed from a corner or edge of
+//! a monitor ([`Anchor`]). It takes no focus and no input, and window managers don't place
 //! it, so tiling ones leave the layout alone:
 //!
 //! - Wayland: a wlr-layer-shell surface on the overlay layer (Hyprland, Sway,
@@ -8,10 +8,13 @@
 //!   an override-redirect window with an empty input shape.
 //! - Windows: a layered, topmost, transparent tool window.
 //!
-//! In edit mode ([`Overlay::set_editing`]) it takes the mouse instead: drag it
-//! to move it, drag its bottom-right grip to resize it. The [`Layout`] is
-//! reported back when a drag ends, for saving.
+//! Each kind of panel has its own [`Slot`], and each slot its own [`Layout`],
+//! so a riven panel and a relic one can sit in different places at different
+//! sizes. In edit mode ([`Overlay::set_editing`]) it takes the mouse instead:
+//! drag it to move it, drag its bottom-right grip to resize it. The slot's
+//! layout is reported back when a drag ends, for saving.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
@@ -57,8 +60,21 @@ pub enum Line {
     /// A coloured label ("GOOD BUFFS") and chips, wrapped; highlighted chips
     /// stand out.
     Chips { label: String, good: bool, chips: Vec<(String, bool)> },
+    /// Cards side by side, left to right (relic rewards). A panel holding
+    /// them is as wide as they are, so it grows with each card found.
+    Cards(Vec<Card>),
     /// A little space.
     Gap,
+}
+
+/// One card of [`Line::Cards`]: a small label over its name (two lines at
+/// most) and coloured values under it ("14p", "45d"); the best one stands out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Card {
+    pub label: String,
+    pub name: String,
+    pub values: Vec<(String, Rgba)>,
+    pub best: bool,
 }
 
 impl Line {
@@ -73,6 +89,11 @@ impl Line {
             Line::Chips { label, chips, .. } => {
                 format!("{label}: {}", chips.iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join(", "))
             }
+            Line::Cards(cards) => cards
+                .iter()
+                .map(|c| std::iter::once(c.name.as_str()).chain(c.values.iter().map(|v| v.0.as_str())).collect::<Vec<_>>().join(" · "))
+                .collect::<Vec<_>>()
+                .join("\n"),
             Line::Gap => String::new(),
         }
     }
@@ -112,28 +133,66 @@ pub struct StatLine {
     pub quality: Option<String>,
 }
 
-/// Where the panel sits and how big it is: its top-right corner's distance
-/// from the monitor's top-right corner (logical pixels), so a wider panel
-/// grows leftwards and stays on screen, and its scale.
+/// The point of the monitor a panel is placed from, which is also the way
+/// it grows when its content makes it bigger: it stays on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Anchor {
+    /// `x` in from the right edge, `y` down from the top: a wider panel grows
+    /// leftwards, a taller one downwards.
+    #[default]
+    TopRight,
+    /// `x` right of the centre, `y` up from the bottom: a wider panel grows
+    /// both ways from its centre, a taller one upwards.
+    BottomCenter,
+}
+
+/// Where the panel sits and how big it is: its offset (logical pixels) from
+/// the [`Anchor`], and its scale.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Layout {
-    pub right: i32,
-    pub top: i32,
+    pub anchor: Anchor,
+    pub x: i32,
+    pub y: i32,
     pub scale: f32,
 }
 
 impl Default for Layout {
     fn default() -> Self {
-        Self { right: 32, top: 32, scale: 1.0 }
+        Self { anchor: Anchor::TopRight, x: 32, y: 32, scale: 1.0 }
     }
 }
 
+impl Layout {
+    /// The top-left corner of a `panel`-sized panel in a `monitor`-sized area.
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+    fn origin(&self, (mw, mh): (u32, u32), (w, h): (u32, u32)) -> (i32, i32) {
+        let (mw, mh, w, h) = (mw as i32, mh as i32, w as i32, h as i32);
+        match self.anchor {
+            Anchor::TopRight => (mw - w - self.x, self.y),
+            Anchor::BottomCenter => ((mw - w) / 2 + self.x, mh - h - self.y),
+        }
+    }
+
+    /// The offset with the panel moved `(dx, dy)` on screen from `from`.
+    fn moved(&self, (x, y): (i32, i32), (dx, dy): (i32, i32)) -> (i32, i32) {
+        match self.anchor {
+            Anchor::TopRight => (x - dx, y + dy),
+            Anchor::BottomCenter => (x + dx, y - dy),
+        }
+    }
+}
+
+/// Names the kind of panel shown ("riven", "relic"…): its layout is the
+/// slot's. A slot without one gets [`Layout::default`].
+pub type Slot = &'static str;
+
 enum Cmd {
-    Show { monitor: Option<String>, panel: Panel, hide_after: Option<Duration> },
+    Show { slot: Slot, monitor: Option<String>, panel: Panel, hide_after: Option<Duration> },
     Hide,
-    SetLayout(Layout),
-    /// Edit mode with a panel to place when nothing else is shown; `None` ends it.
-    Edit(Option<Panel>),
+    SetLayout(Slot, Layout),
+    /// Edit mode for a slot, with a panel to place when nothing of that slot
+    /// is shown; `None` ends it.
+    Edit(Option<(Slot, Panel)>),
 }
 
 /// Handle to the overlay thread; dropping it closes the overlay.
@@ -144,42 +203,43 @@ pub struct Overlay {
 
 impl Overlay {
     /// Starts the overlay thread. `fonts` are tried in order per character;
-    /// `on_layout` gets the layout after the user moves or resizes the panel.
-    pub fn start(fonts: Vec<&'static [u8]>, layout: Layout, on_layout: impl Fn(Layout) + Send + 'static) -> Self {
+    /// `on_layout` gets a slot's layout after the user moves or resizes its panel.
+    pub fn start(fonts: Vec<&'static [u8]>, layouts: HashMap<Slot, Layout>, on_layout: impl Fn(Slot, Layout) + Send + 'static) -> Self {
         let (tx, rx) = mpsc::channel();
         let editing = Arc::new(AtomicBool::new(false));
         let thread_editing = editing.clone();
         let spawned = std::thread::Builder::new()
             .name("overlay".into())
-            .spawn(move || run(&Fonts::new(&fonts), &rx, layout, &on_layout, &thread_editing));
+            .spawn(move || run(&Fonts::new(&fonts), &rx, layouts, &on_layout, &thread_editing));
         if let Err(e) = spawned {
             log::warn!("overlay thread: {e}");
         }
         Self { tx, editing }
     }
 
-    /// Shows `panel` on the monitor named `monitor` (or the first one).
-    pub fn show(&self, monitor: Option<&str>, panel: Panel) {
-        let _ = self.tx.send(Cmd::Show { monitor: monitor.map(str::to_string), panel, hide_after: None });
+    /// Shows `panel` at `slot`'s layout on the monitor named `monitor` (or the
+    /// first one).
+    pub fn show(&self, slot: Slot, monitor: Option<&str>, panel: Panel) {
+        let _ = self.tx.send(Cmd::Show { slot, monitor: monitor.map(str::to_string), panel, hide_after: None });
     }
 
     /// Shows `panel` like [`show`](Self::show), hidden again after `duration`
     /// unless something else is shown first.
-    pub fn show_for(&self, monitor: Option<&str>, panel: Panel, duration: Duration) {
-        let _ = self.tx.send(Cmd::Show { monitor: monitor.map(str::to_string), panel, hide_after: Some(duration) });
+    pub fn show_for(&self, slot: Slot, monitor: Option<&str>, panel: Panel, duration: Duration) {
+        let _ = self.tx.send(Cmd::Show { slot, monitor: monitor.map(str::to_string), panel, hide_after: Some(duration) });
     }
 
     pub fn hide(&self) {
         let _ = self.tx.send(Cmd::Hide);
     }
 
-    pub fn set_layout(&self, layout: Layout) {
-        let _ = self.tx.send(Cmd::SetLayout(layout));
+    pub fn set_layout(&self, slot: Slot, layout: Layout) {
+        let _ = self.tx.send(Cmd::SetLayout(slot, layout));
     }
 
-    /// Unlocks moving and resizing (`Some`: the panel to place when nothing is
-    /// shown), or locks the panel again (`None`).
-    pub fn set_editing(&self, sample: Option<Panel>) {
+    /// Unlocks moving and resizing `slot`'s panel (`Some`: with the panel to
+    /// place when nothing of that slot is shown), or locks it again (`None`).
+    pub fn set_editing(&self, sample: Option<(Slot, Panel)>) {
         self.editing.store(sample.is_some(), Ordering::Relaxed);
         let _ = self.tx.send(Cmd::Edit(sample));
     }
@@ -203,9 +263,8 @@ enum Pointer {
 
 /// A platform's way of putting pixels on screen.
 trait Backend {
-    /// Shows `pixels` (premultiplied RGBA) on `monitor`, its top-right corner
-    /// `right` and `top` pixels in from the monitor's.
-    fn show(&mut self, monitor: Option<&str>, pixels: &Pixmap, right: i32, top: i32) -> anyhow::Result<()>;
+    /// Shows `pixels` (premultiplied RGBA) on `monitor`, placed by `layout`.
+    fn show(&mut self, monitor: Option<&str>, pixels: &Pixmap, layout: Layout) -> anyhow::Result<()>;
     fn hide(&mut self);
     /// Takes the mouse (edit mode), or lets clicks through.
     fn set_interactive(&mut self, on: bool) -> anyhow::Result<()>;
@@ -242,20 +301,21 @@ fn backend() -> anyhow::Result<Box<dyn Backend>> {
 /// A drag in progress, from where the pointer went down.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Drag {
-    /// From the press: where the pointer was and the panel's place.
-    Move { at: (f64, f64), right: i32, top: i32 },
-    Resize { x: f64, width: f64, scale: f32, right: i32 },
+    /// From the press: where the pointer was and the panel's offset.
+    Move { at: (f64, f64), offset: (i32, i32) },
+    Resize { from: f64, width: f64, scale: f32, x: i32 },
 }
 
 /// The overlay thread's state: what to show, where, and edit mode.
 struct Shown<'a> {
     fonts: &'a Fonts,
-    layout: Layout,
+    layouts: HashMap<Slot, Layout>,
     monitor: Option<String>,
-    panel: Option<Panel>,
+    panel: Option<(Slot, Panel)>,
     hide_at: Option<Instant>,
-    /// The panel placed in edit mode when nothing else is shown.
-    sample: Option<Panel>,
+    /// In edit mode, the slot being placed and its panel for when nothing of
+    /// that slot is shown.
+    sample: Option<(Slot, Panel)>,
     drag: Option<Drag>,
     /// The size last shown.
     size: (u32, u32),
@@ -266,10 +326,31 @@ impl Shown<'_> {
         self.sample.is_some()
     }
 
-    /// What should be on screen now, drawn at the current scale.
+    /// What should be on screen now: in edit mode, the edited slot's panel
+    /// (the real one if it's shown, else the sample).
+    fn current(&self) -> Option<&(Slot, Panel)> {
+        match (&self.sample, &self.panel) {
+            (Some((slot, _)), Some(shown)) if shown.0 == *slot => Some(shown),
+            (Some(sample), _) => Some(sample),
+            (None, shown) => shown.as_ref(),
+        }
+    }
+
+    /// The layout of what's on screen.
+    fn layout(&self) -> Layout {
+        self.current().and_then(|(slot, _)| self.layouts.get(slot)).copied().unwrap_or_default()
+    }
+
+    fn set_layout(&mut self, layout: Layout) {
+        if let Some(&(slot, _)) = self.current() {
+            self.layouts.insert(slot, layout);
+        }
+    }
+
+    /// What should be on screen now, drawn at its slot's scale.
     fn pixels(&self) -> Option<Pixmap> {
-        let panel = self.panel.as_ref().or(self.sample.as_ref())?;
-        render::render(panel, self.fonts, self.layout.scale, self.editing())
+        let (_, panel) = self.current()?;
+        render::render(panel, self.fonts, self.layout().scale, self.editing())
     }
 
     /// Draws what should be on screen now, or hides the overlay.
@@ -282,40 +363,51 @@ impl Shown<'_> {
 
     fn present(&mut self, backend: &mut dyn Backend, pixels: &Pixmap) {
         self.size = (pixels.width(), pixels.height());
-        if let Err(e) = backend.show(self.monitor.as_deref(), pixels, self.layout.right, self.layout.top) {
+        if let Err(e) = backend.show(self.monitor.as_deref(), pixels, self.layout()) {
             log::warn!("overlay: {e:#}");
         }
     }
 
     /// Applies pointer input; true when a drag ended (the layout is final).
     fn pointer(&mut self, input: Pointer, backend: &mut dyn Backend) -> bool {
+        let mut layout = self.layout();
         match (input, self.drag) {
             (Pointer::Press { local: (x, y), at }, _) => {
                 let width = f64::from(self.size.0);
-                let grip = f64::from(render::grip(self.layout.scale));
+                let grip = f64::from(render::grip(layout.scale));
                 self.drag = Some(if x >= width - grip && y >= f64::from(self.size.1) - grip {
-                    Drag::Resize { x: at.0, width, scale: self.layout.scale, right: self.layout.right }
+                    Drag::Resize { from: at.0, width, scale: layout.scale, x: layout.x }
                 } else {
-                    Drag::Move { at, right: self.layout.right, top: self.layout.top }
+                    Drag::Move { at, offset: (layout.x, layout.y) }
                 });
             }
-            (Pointer::Motion { at: (x, y) }, Some(Drag::Move { at: (x0, y0), right, top })) => {
+            (Pointer::Motion { at: (x, y) }, Some(Drag::Move { at: (x0, y0), offset })) => {
                 // Where the panel was at the press, plus the pointer's travel.
-                let place = (right - (x - x0).round() as i32, top + (y - y0).round() as i32);
-                if place != (self.layout.right, self.layout.top) {
-                    (self.layout.right, self.layout.top) = place;
+                let place = layout.moved(offset, ((x - x0).round() as i32, (y - y0).round() as i32));
+                if place != (layout.x, layout.y) {
+                    (layout.x, layout.y) = place;
+                    self.set_layout(layout);
                     self.redraw(backend);
                 }
             }
-            (Pointer::Motion { at: (x, _) }, Some(Drag::Resize { x: x0, width, scale, right })) => {
-                // The grip follows the pointer: the width grows by as much as
-                // it moved, the top-left corner stays put.
-                let wanted = (width + x - x0).max(1.0);
+            (Pointer::Motion { at: (x, _) }, Some(Drag::Resize { from, width, scale, x: x0 })) => {
+                // The grip follows the pointer: a panel placed from its right
+                // edge grows by as much as it moved with its left edge put; a
+                // centred one grows on both sides, so by twice that.
+                let grows = match layout.anchor {
+                    Anchor::TopRight => 1.0,
+                    Anchor::BottomCenter => 2.0,
+                };
+                let wanted = (width + (x - from) * grows).max(1.0);
                 let next = (scale * (wanted / width) as f32).clamp(MIN_SCALE, MAX_SCALE);
-                if (next - self.layout.scale).abs() > 0.005 {
-                    self.layout.scale = next;
+                if (next - layout.scale).abs() > 0.005 {
+                    layout.scale = next;
+                    self.set_layout(layout);
                     if let Some(pixels) = self.pixels() {
-                        self.layout.right = right - (f64::from(pixels.width()) - width).round() as i32;
+                        if layout.anchor == Anchor::TopRight {
+                            layout.x = x0 - (f64::from(pixels.width()) - width).round() as i32;
+                            self.set_layout(layout);
+                        }
                         self.present(backend, &pixels);
                     }
                 }
@@ -330,7 +422,7 @@ impl Shown<'_> {
     }
 }
 
-fn run(fonts: &Fonts, rx: &Receiver<Cmd>, layout: Layout, on_layout: &dyn Fn(Layout), editing: &AtomicBool) {
+fn run(fonts: &Fonts, rx: &Receiver<Cmd>, layouts: HashMap<Slot, Layout>, on_layout: &dyn Fn(Slot, Layout), editing: &AtomicBool) {
     let mut backend = match backend() {
         Ok(b) => b,
         Err(e) => {
@@ -341,13 +433,13 @@ fn run(fonts: &Fonts, rx: &Receiver<Cmd>, layout: Layout, on_layout: &dyn Fn(Lay
             return;
         }
     };
-    let mut shown = Shown { fonts, layout, monitor: None, panel: None, hide_at: None, sample: None, drag: None, size: (0, 0) };
+    let mut shown = Shown { fonts, layouts, monitor: None, panel: None, hide_at: None, sample: None, drag: None, size: (0, 0) };
     loop {
         match rx.recv_timeout(TICK) {
-            Ok(Cmd::Show { monitor, panel, hide_after }) => {
+            Ok(Cmd::Show { slot, monitor, panel, hide_after }) => {
                 shown.hide_at = hide_after.map(|d| Instant::now() + d);
                 shown.monitor = monitor;
-                shown.panel = Some(panel);
+                shown.panel = Some((slot, panel));
                 shown.redraw(backend.as_mut());
             }
             Ok(Cmd::Hide) => {
@@ -355,20 +447,21 @@ fn run(fonts: &Fonts, rx: &Receiver<Cmd>, layout: Layout, on_layout: &dyn Fn(Lay
                 shown.panel = None;
                 shown.redraw(backend.as_mut());
             }
-            Ok(Cmd::SetLayout(layout)) => {
-                shown.layout = layout;
+            Ok(Cmd::SetLayout(slot, layout)) => {
+                shown.layouts.insert(slot, layout);
                 shown.redraw(backend.as_mut());
             }
             Ok(Cmd::Edit(sample)) => {
-                let ended = shown.sample.is_some() && sample.is_none();
+                // The slot that was being edited, when edit mode ends.
+                let ended = sample.is_none().then(|| shown.sample.as_ref().map(|(slot, _)| *slot)).flatten();
                 shown.sample = sample;
                 shown.drag = None;
                 if let Err(e) = backend.set_interactive(shown.editing()) {
                     log::warn!("overlay edit mode: {e:#}");
                 }
                 shown.redraw(backend.as_mut());
-                if ended {
-                    on_layout(shown.layout);
+                if let Some(slot) = ended {
+                    on_layout(slot, shown.layouts.get(slot).copied().unwrap_or_default());
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -386,8 +479,10 @@ fn run(fonts: &Fonts, rx: &Receiver<Cmd>, layout: Layout, on_layout: &dyn Fn(Lay
                 let inputs: Vec<Pointer> =
                     inputs.iter().enumerate().filter(|(i, p)| !(matches!(p, Pointer::Motion { .. }) && last_motion(*i))).map(|(_, p)| *p).collect();
                 for input in inputs {
-                    if shown.editing() && shown.pointer(input, backend.as_mut()) {
-                        on_layout(shown.layout);
+                    if shown.editing() && shown.pointer(input, backend.as_mut())
+                        && let Some(&(slot, _)) = shown.current()
+                    {
+                        on_layout(slot, shown.layout());
                     }
                 }
             }
@@ -402,11 +497,12 @@ fn run(fonts: &Fonts, rx: &Receiver<Cmd>, layout: Layout, on_layout: &dyn Fn(Lay
     backend.hide();
 }
 
-/// Top-left corner, in desktop coordinates, of a `width`-wide panel whose
-/// top-right corner is `right` and `top` in from `monitor`'s.
+/// Top-left corner, in desktop coordinates, of a `size` panel placed on
+/// `monitor` by `layout`.
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
-fn corner(monitor: &crate::Monitor, width: u32, right: i32, top: i32) -> (i32, i32) {
-    (monitor.x + monitor.width as i32 - width as i32 - right, monitor.y + top)
+fn corner(monitor: &crate::Monitor, size: (u32, u32), layout: Layout) -> (i32, i32) {
+    let (x, y) = layout.origin((monitor.width, monitor.height), size);
+    (monitor.x + x, monitor.y + y)
 }
 
 #[cfg(test)]
@@ -420,8 +516,8 @@ mod tests {
     }
 
     impl Backend for Screen {
-        fn show(&mut self, _: Option<&str>, pixels: &Pixmap, right: i32, top: i32) -> anyhow::Result<()> {
-            self.shown = Some((pixels.width(), right, top));
+        fn show(&mut self, _: Option<&str>, pixels: &Pixmap, layout: Layout) -> anyhow::Result<()> {
+            self.shown = Some((pixels.width(), layout.x, layout.y));
             Ok(())
         }
         fn hide(&mut self) {
@@ -437,7 +533,7 @@ mod tests {
 
     fn editing(fonts: &Fonts) -> Shown<'_> {
         let sample = Panel { title: "Riven".into(), lines: vec!["a line of text".into()] };
-        Shown { fonts, layout: Layout::default(), monitor: None, panel: None, hide_at: None, sample: Some(sample), drag: None, size: (0, 0) }
+        Shown { fonts, layouts: HashMap::new(), monitor: None, panel: None, hide_at: None, sample: Some(("riven", sample)), drag: None, size: (0, 0) }
     }
 
     #[test]
@@ -448,12 +544,12 @@ mod tests {
         assert!(!shown.pointer(Pointer::Press { local: (20.0, 10.0), at: (500.0, 300.0) }, &mut screen));
         // 30 px right and 5 down: 30 px closer to the right edge.
         shown.pointer(Pointer::Motion { at: (530.0, 305.0) }, &mut screen);
-        assert_eq!((shown.layout.right, shown.layout.top), (2, 37));
+        assert_eq!((shown.layout().x, shown.layout().y), (2, 37));
         assert_eq!(screen.shown.map(|s| (s.1, s.2)), Some((2, 37)));
         // Events that arrive together don't add up: each is the travel since the press.
         shown.pointer(Pointer::Motion { at: (540.0, 305.0) }, &mut screen);
         shown.pointer(Pointer::Motion { at: (550.0, 305.0) }, &mut screen);
-        assert_eq!((shown.layout.right, shown.layout.top), (-18, 37));
+        assert_eq!((shown.layout().x, shown.layout().y), (-18, 37));
         assert!(shown.pointer(Pointer::Release, &mut screen));
     }
 
@@ -463,16 +559,16 @@ mod tests {
         let (mut screen, mut shown) = (Screen::default(), editing(&fonts));
         shown.redraw(&mut screen);
         let (w, h) = (f64::from(shown.size.0), f64::from(shown.size.1));
-        let left = -(w as i32) - shown.layout.right;
+        let left = -(w as i32) - shown.layout().x;
         shown.pointer(Pointer::Press { local: (w - 2.0, h - 2.0), at: (w - 2.0, h - 2.0) }, &mut screen);
         assert!(matches!(shown.drag, Some(Drag::Resize { .. })));
         shown.pointer(Pointer::Motion { at: (w * 1.5 - 2.0, h) }, &mut screen);
-        assert!((shown.layout.scale - 1.5).abs() < 0.05, "{}", shown.layout.scale);
+        assert!((shown.layout().scale - 1.5).abs() < 0.05, "{}", shown.layout().scale);
         // The left edge (monitor width − panel width − right) didn't move.
-        assert_eq!(-(shown.size.0 as i32) - shown.layout.right, left);
+        assert_eq!(-(shown.size.0 as i32) - shown.layout().x, left);
         // Never past the limits.
         shown.pointer(Pointer::Motion { at: (w * 10.0, h) }, &mut screen);
-        assert_eq!(shown.layout.scale, MAX_SCALE);
+        assert_eq!(shown.layout().scale, MAX_SCALE);
     }
 
     #[test]
@@ -484,5 +580,37 @@ mod tests {
         shown.sample = None;
         shown.redraw(&mut screen);
         assert!(screen.shown.is_none(), "nothing to show once edit mode ends");
+    }
+
+    #[test]
+    fn each_slot_keeps_its_own_layout() {
+        let fonts = Fonts::new(&[]);
+        let (mut screen, mut shown) = (Screen::default(), editing(&fonts));
+        // A relic panel is up while the riven slot is edited: the riven sample is the one placed.
+        shown.panel = Some(("relic", Panel { title: "Relic".into(), lines: vec![] }));
+        shown.redraw(&mut screen);
+        shown.pointer(Pointer::Press { local: (20.0, 10.0), at: (500.0, 300.0) }, &mut screen);
+        shown.pointer(Pointer::Motion { at: (530.0, 305.0) }, &mut screen);
+        assert!(shown.pointer(Pointer::Release, &mut screen));
+        assert_eq!(shown.layouts.get("riven").map(|l| (l.x, l.y)), Some((2, 37)));
+        assert_eq!(shown.layouts.get("relic"), None);
+        // Locked again, the relic panel shows at its own (default) place.
+        shown.sample = None;
+        shown.redraw(&mut screen);
+        assert_eq!(screen.shown.map(|s| (s.1, s.2)), Some((32, 32)));
+    }
+
+    #[test]
+    fn bottom_centred_panels_grow_from_their_centre() {
+        let layout = Layout { anchor: Anchor::BottomCenter, x: 0, y: 100, scale: 1.0 };
+        // On a 1920×1080 monitor: centred, 100 px above the bottom.
+        assert_eq!(layout.origin((1920, 1080), (400, 80)), (760, 900));
+        // Twice as wide: still centred, so half the growth on each side.
+        assert_eq!(layout.origin((1920, 1080), (800, 80)), (560, 900));
+        // Moving it right and up moves the offset the same way.
+        assert_eq!(layout.moved((0, 100), (30, -20)), (30, 120));
+        let top_right = Layout::default();
+        assert_eq!(top_right.origin((1920, 1080), (400, 80)), (1920 - 400 - 32, 32));
+        assert_eq!(top_right.moved((32, 32), (30, -20)), (2, 12));
     }
 }

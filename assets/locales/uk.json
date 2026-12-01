@@ -688,7 +688,10 @@
   "Relics: Reward screen": {
     "{} of {} cards read": "Прочитано карток: {} з {}",
     "The other cards can't be read in the game's language.": "Інші картки не прочитати мовою гри.",
-    "Relic rewards": "Нагороди з реліквій"
+    "Relic rewards": "Нагороди з реліквій",
+    "Best: {}": "Найкраща: {}",
+    "Slot {}": "Слот {}",
+    "Yours": "Ваша"
   },
   "Wiki": {
     "‹ Back to results": "‹ Назад до результатів",
@@ -754,7 +757,9 @@
     "Lock it in Settings when done.": "Закріпіть у налаштуваннях, коли закінчите.",
     "Lock layout": "Закріпити розташування",
     "Reset layout": "Скинути розташування",
-    "Riven overlay": "Оверлей рівенів",
+    "Each panel has its own place and size.": "Кожна панель має власне місце й розмір.",
+    "Notices": "Повідомлення",
+    "Panel": "Панель",
     "The overlay is unlocked: drag it, or its corner to resize. Its position and size are saved when locked.": "Оверлей розблоковано: перетягніть його або його кут, щоб змінити розмір. Положення й розмір збережуться після закріплення.",
     "Good buffs": "Добрі бафи",
     "Good curses": "Прийнятні дебафи",
