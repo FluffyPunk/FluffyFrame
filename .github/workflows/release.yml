@@ -110,6 +110,25 @@ jobs:
           mkdir -p arch-dist
           cp build/*.pkg.tar.zst arch-dist/
 
+      # `pacman -U <url>` fetches <url>.sig and refuses the package without one
+      # (pacman.conf's RemoteFileSigLevel defaults to Required). Signs with the
+      # PACMAN_SIGNING_KEY secret (an armored private key without a passphrase)
+      # and ships the public key so users can trust it once with pacman-key.
+      - name: Sign pacman package
+        env:
+          PACMAN_SIGNING_KEY: ${{ secrets.PACMAN_SIGNING_KEY }}
+        run: |
+          if [ -z "$PACMAN_SIGNING_KEY" ]; then
+            echo "::warning::PACMAN_SIGNING_KEY is not set; the pacman package is unsigned and pacman -U <url> will refuse it"
+            exit 0
+          fi
+          export GNUPGHOME=$(mktemp -d)
+          printf '%s\n' "$PACMAN_SIGNING_KEY" | gpg --batch --import
+          for pkg in arch-dist/*.pkg.tar.zst; do
+            gpg --batch --yes --detach-sign --no-armor --output "$pkg.sig" "$pkg"
+          done
+          gpg --armor --export > arch-dist/fluffyframe.asc
+
       - uses: actions/upload-artifact@v4
         with:
           name: arch

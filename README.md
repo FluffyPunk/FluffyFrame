@@ -22,6 +22,15 @@ On Linux there are also packages with a menu entry and icon: a `.deb` (Debian, U
 tar -xzf fluffyframe-*-linux-x86_64.tar.gz --strip-components=1 -C ~/.local
 ```
 
+The Arch package is signed, so it can also be installed straight from its release link once you trust the signing key:
+
+```sh
+curl -LO https://github.com/FluffyPunk/FluffyFrame/releases/latest/download/fluffyframe.asc
+sudo pacman-key --add fluffyframe.asc
+sudo pacman-key --lsign-key "$(gpg --show-keys --with-colons fluffyframe.asc | awk -F: '/^fpr/ {print $10; exit}')"
+sudo pacman -U https://github.com/FluffyPunk/FluffyFrame/releases/download/vX.Y.Z/fluffyframe-X.Y.Z-1-x86_64.pkg.tar.zst
+```
+
 ```sh
 cargo run --release
 ```
