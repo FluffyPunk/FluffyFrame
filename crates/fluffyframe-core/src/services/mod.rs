@@ -29,6 +29,7 @@ pub mod underframe;
 // Derived inventory views
 pub mod foundry;
 pub mod full_sets;
+pub mod incarnon;
 pub mod mastery_helper;
 pub mod relic_service;
 pub mod rivens;

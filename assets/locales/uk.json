@@ -348,6 +348,7 @@
   },
   "Mastery": {
     "+{} XP": "+{} досвіду",
+    "Acquired": "Отримано",
     "Amps": "Підсилювачі",
     "Blueprint from clan lab": "Креслення з лабораторії клану",
     "Blueprint from Market": "Креслення з Ринку",
@@ -360,6 +361,7 @@
     "Drifter": "Мандрівник",
     "Easy mastery": "Легка майстерність",
     "From the Foundry": "З Кузні",
+    "Installed": "Встановлено",
     "Intrinsics": "Внутрішні навички",
     "Junctions": "Вузли переходу",
     "Level what you own": "Прокачайте наявне",
@@ -377,6 +379,8 @@
     "Ready to claim, or craftable right now": "Можна забрати або скрафтити зараз",
     "Star chart": "Зоряна карта",
     "Steel P. Junctions": "Вузли переходу СШ",
+    "Unused": "Не використано",
+    "Unused ×{}": "Не використано ×{}",
     "Warframes": "Ворфрейми",
     "{} items owned or buildable now": ["{} предмет є або можна зібрати", "{} предмети є або можна зібрати", "{} предметів є або можна зібрати"],
     "{}/{} XP": "{}/{} досвіду"

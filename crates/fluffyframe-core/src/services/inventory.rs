@@ -88,7 +88,13 @@ pub struct OwnedEquipment {
     /// Parts of a modular item (kitgun, zaw, amp…); empty otherwise.
     #[serde(default)]
     pub modular_parts: Vec<String>,
+    /// An Incarnon Genesis adapter is installed (DE's `Features` flag).
+    #[serde(default)]
+    pub incarnon: bool,
 }
+
+/// `Features` bit DE sets on a weapon once an Incarnon Genesis is installed.
+const FEATURE_INCARNON_GENESIS: u64 = 512;
 
 /// Archon shard hue (original: `lib/inventory/archonShards.ts`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -389,6 +395,7 @@ impl Inventory {
                     favorite: entry.get("Favorite").and_then(Value::as_bool).unwrap_or(false),
                     shard_slots: parse_shards(entry),
                     modular_parts: modular_parts(entry),
+                    incarnon: field_u64(entry, "Features").unwrap_or(0) & FEATURE_INCARNON_GENESIS != 0,
                 });
             }
         }
@@ -677,6 +684,7 @@ mod tests {
         "Suits": [{"ItemType": "/Lotus/Powersuits/Ninja/Ninja", "XP": 900000, "ItemId": {"$oid": "c"},
                    "ArchonCrystalUpgrades": [{"UpgradeType": "/Lotus/Upgrades/Invigorations/ArchonCrystalUpgrades/ArchonCrystalUpgradeWarframeHealthMythic", "Color": "ACC_RED_MYTHIC"},
                                              {}, {"UpgradeType": "/Lotus/Upgrades/Invigorations/ArchonCrystalUpgrades/ArchonCrystalUpgradeWarframeArmor", "Color": "ACC_YELLOW"}]}],
+        "LongGuns": [{"ItemType": "/Lotus/Weapons/Tenno/LongGuns/PrimeBoltor/PrimeBoltor", "Features": 547}],
         "XPInfo": [{"ItemType": "/Lotus/Powersuits/Ninja/Ninja", "XP": 900000}],
         "PendingRecipes": [{"ItemType": "/Lotus/Types/Recipes/X", "CompletionDate": {"$date": {"$numberLong": "1700000000000"}}}],
         "Affiliations": [{"Tag": "ArbitersSyndicate", "Standing": 1234, "Title": 2}]
@@ -713,7 +721,8 @@ mod tests {
         assert_eq!(serration.len(), 2, "rank 0 and rank 10 stay separate");
         assert_eq!(inv.rivens.len(), 1);
         assert_eq!(inv.rivens[0].rerolls, 3);
-        assert_eq!(inv.equipment.len(), 1);
+        assert_eq!(inv.equipment.len(), 2);
+        assert_eq!(inv.equipment.iter().map(|e| e.incarnon).collect::<Vec<_>>(), [false, true]);
         let slots = &inv.equipment[0].shard_slots;
         assert!(slots[1].is_none(), "empty sockets keep their position");
         let shards: Vec<_> = slots.iter().flatten().collect();

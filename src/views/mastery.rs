@@ -2,7 +2,8 @@
 //! `src/lib/mastery*.ts`).
 
 use egui::{Align, FontId, Layout, Margin, RichText, Ui, vec2};
-use fluffyframe_core::services::item_database::ItemKind;
+use fluffyframe_core::services::incarnon::{self, IncarnonRow};
+use fluffyframe_core::services::item_database::{ItemDb, ItemKind};
 use fluffyframe_core::services::mastery_helper::{
     self, ChartProgress, MasteryRow, Progress, Source, points_per_rank, potential, total_xp,
 };
@@ -19,6 +20,7 @@ enum Tab {
     #[default]
     Roadmap,
     Collection,
+    Incarnon,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -38,6 +40,8 @@ pub struct MasteryView {
     group: Option<&'static str>,
     status: Status,
     route: Source,
+    /// Incarnon tab filter.
+    incarnon_kind: Option<ItemKind>,
 }
 
 fn remaining_xp(r: &MasteryRow) -> u64 {
@@ -50,10 +54,25 @@ impl MasteryView {
             return;
         }
         let (Some(inv), Some(db)) = (state.inventory.clone(), state.db.clone()) else { return };
-        let (rows, summary) = mastery_helper::rows(&inv, &db);
-
         kit::page_title(ui, tr("Mastery Helper"), None);
-        kit::tabs(ui, &mut self.tab, &[(Tab::Collection, tr(tr("Collection")).into()), (Tab::Roadmap, tr(tr("MR Roadmap")).into())]);
+        kit::tabs(
+            ui,
+            &mut self.tab,
+            &[
+                (Tab::Collection, tr("Collection").into()),
+                (Tab::Roadmap, tr("MR Roadmap").into()),
+                (Tab::Incarnon, tr("Incarnon").into()),
+            ],
+        );
+        if self.tab == Tab::Incarnon {
+            let mut open = None;
+            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.incarnon(ui, &incarnon::rows(&inv, &db), &db, &mut open));
+            if let Some(u) = open {
+                state.open_item(u);
+            }
+            return;
+        }
+        let (rows, summary) = mastery_helper::rows(&inv, &db);
 
         let in_progress = rows.iter().filter(|r| !r.mastered && r.level > 0).count();
         let missing = rows.iter().filter(|r| !r.mastered && r.level == 0).count();
@@ -197,6 +216,7 @@ impl MasteryView {
                     }
                 }
                 Tab::Collection => self.collection(ui, &rows, &mastery_helper::chart_progress(&inv, &db), &db, &mut open),
+                Tab::Incarnon => {}
             }
         });
         if let Some(u) = open {
@@ -209,7 +229,7 @@ impl MasteryView {
         ui: &mut Ui,
         rows: &[MasteryRow],
         chart: &ChartProgress,
-        db: &fluffyframe_core::services::item_database::ItemDb,
+        db: &ItemDb,
         open: &mut Option<String>,
     ) {
         egui::CollapsingHeader::new(RichText::new(tr("Detailed breakdown")).font(FontId::new(15.0, theme::display_bold())))
@@ -314,6 +334,78 @@ impl MasteryView {
                                 let color = if r.mastered { POSITIVE() } else if r.level > 0 { WARNING() } else { TEXT_MUTED() };
                                 kit::progress(ui, r.level as f32 / r.max_level.max(1) as f32, color, 3.0);
                                 ui.label(RichText::new(format!("{}/{}", r.level, r.max_level)).size(11.0).color(TEXT_MUTED()));
+                            });
+                        });
+                        if resp.clicked() {
+                            *open = Some(r.unique_name.clone());
+                        }
+                    });
+                }
+            });
+            ui.add_space(gap - ui.spacing().item_spacing.y);
+        }
+    }
+}
+
+impl MasteryView {
+    /// Genesis adapters: the weapons each is installed on, unused copies, or missing
+    /// when the inventory holds neither (see `services::incarnon`).
+    fn incarnon(&mut self, ui: &mut Ui, rows: &[IncarnonRow], db: &ItemDb, open: &mut Option<String>) {
+        let acquired = rows.iter().filter(|r| r.acquired()).count();
+        let installed = rows.iter().filter(|r| !r.installed_on.is_empty()).count();
+        let unused: u64 = rows.iter().map(|r| r.unused).sum();
+        kit::card(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.columns(4, |cols| {
+                kit::big_stat(&mut cols[0], &format!("{acquired}/{}", rows.len()), tr("Acquired"), POSITIVE());
+                kit::big_stat(&mut cols[1], &installed.to_string(), tr("Installed"), ACCENT());
+                kit::big_stat(&mut cols[2], &unused.to_string(), tr("Unused"), INFO());
+                kit::big_stat(&mut cols[3], &(rows.len() - acquired).to_string(), tr("Missing"), NEGATIVE());
+            });
+        });
+        ui.add_space(8.0);
+        let kinds = [ItemKind::Primary, ItemKind::Secondary, ItemKind::Melee];
+        let tabs: Vec<(Option<ItemKind>, String)> =
+            std::iter::once((None, tr("All").to_string())).chain(kinds.iter().map(|&k| (Some(k), tr(k.label()).to_string()))).collect();
+        kit::tabs(ui, &mut self.incarnon_kind, &tabs);
+        let shown: Vec<&IncarnonRow> = rows.iter().filter(|r| self.incarnon_kind.is_none_or(|k| r.kind == k)).collect();
+        // A plain grid (this tab sits inside the page scroll area); each row is as
+        // tall as its longest weapon list.
+        let gap = 10.0;
+        let avail = ui.available_width();
+        let cols = ((avail + gap) / (190.0 + gap)).floor().max(1.0) as usize;
+        let w = (avail - gap * (cols - 1) as f32) / cols as f32;
+        for chunk in shown.chunks(cols) {
+            let lines = chunk.iter().map(|r| r.installed_on.len() + usize::from(r.unused > 0) + usize::from(!r.acquired())).max().unwrap_or(1);
+            const CARD_H_BASE: f32 = 96.0 + 12.0 + 20.0 + 4.0;
+            let card_h = CARD_H_BASE + lines.max(1) as f32 * 16.0;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for r in chunk {
+                    ui.allocate_ui(vec2(w, card_h), |ui| {
+                        ui.set_width(w);
+                        ui.set_height(card_h);
+                        let border = r.acquired().then(|| alpha(POSITIVE(), 0.5));
+                        let resp = kit::grid_card(ui, border, |ui| {
+                            let width = ui.available_width();
+                            let (well, _) = ui.allocate_exact_size(vec2(width, 96.0), egui::Sense::hover());
+                            ui.painter().rect_filled(well, egui::CornerRadius { nw: RADIUS_LG(), ne: RADIUS_LG(), sw: 0, se: 0 }, BG_WELL());
+                            if let Some(url) = db.image_url(&r.unique_name) {
+                                kit::paint_image_fit(ui, &url, egui::Rect::from_center_size(well.center(), vec2(72.0, 72.0)));
+                            }
+                            egui::Frame::new().inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
+                                ui.add(egui::Label::new(RichText::new(&r.name).family(theme::body_strong())).truncate());
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                for weapon in &r.installed_on {
+                                    let text = format!("• {}", db.name(weapon));
+                                    ui.add(egui::Label::new(RichText::new(text).size(11.5).color(ACCENT())).truncate());
+                                }
+                                if r.unused > 0 {
+                                    ui.label(RichText::new(trf("Unused ×{}", &[&r.unused])).size(11.5).color(INFO()));
+                                }
+                                if !r.acquired() {
+                                    ui.label(RichText::new(tr("Missing")).size(11.5).color(TEXT_MUTED()));
+                                }
                             });
                         });
                         if resp.clicked() {
