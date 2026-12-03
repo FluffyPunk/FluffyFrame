@@ -265,6 +265,9 @@ impl MasteryView {
             sets.sort_by(|a, b| (a.parts.len() - have(a)).cmp(&(b.parts.len() - have(b))).then(a.name.cmp(&b.name)));
             sets
         });
+        // Every card is as tall as the longest set's, so rows line up; taken
+        // before the search so cards don't resize while typing.
+        let max_parts = all.iter().map(|s| s.parts.len()).max().unwrap_or(0);
         let sets: Vec<&full_sets::FullSet> = all.iter().filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q)).collect();
         if sets.is_empty() {
             kit::empty(ui, tr("No prime sets in progress"), tr("Own any part of a prime set you haven't built to track it here."));
@@ -280,7 +283,7 @@ impl MasteryView {
                             ui.horizontal(|ui| {
                                 kit::remote_image(ui, db.image_url(&set.result).as_deref(), vec2(40.0, 40.0));
                                 ui.vertical(|ui| {
-                                    ui.label(RichText::new(db.name(&set.result)).family(theme::body_strong()));
+                                    ui.add(egui::Label::new(RichText::new(db.name(&set.result)).family(theme::body_strong())).truncate());
                                     let done = have(set);
                                     let color = if done == set.parts.len() { POSITIVE() } else { TEXT_MUTED() };
                                     ui.label(RichText::new(trf("{}/{} parts", &[&done, &set.parts.len()])).size(12.0).color(color));
@@ -290,7 +293,11 @@ impl MasteryView {
                                 let ok = p.owned >= p.needed;
                                 let mark = if ok { "✓" } else { "✗" };
                                 let count = if p.needed > 1 { format!(" ({}/{})", p.owned.min(p.needed), p.needed) } else { String::new() };
-                                ui.label(RichText::new(format!("{mark} {}{count}", p.name)).size(12.5).color(if ok { TEXT_SECONDARY() } else { NEGATIVE() }));
+                                let text = RichText::new(format!("{mark} {}{count}", p.name)).size(12.5).color(if ok { TEXT_SECONDARY() } else { NEGATIVE() });
+                                ui.add(egui::Label::new(text).truncate());
+                            }
+                            for _ in set.parts.len()..max_parts {
+                                ui.label(RichText::new(" ").size(12.5));
                             }
                         }));
                         let resp = ui.interact(card.response.rect, ui.next_auto_id(), egui::Sense::click());
