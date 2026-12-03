@@ -375,6 +375,12 @@ pub fn is_beast_claws(unique: &str) -> bool {
     unique.contains("PetWeapon")
 }
 
+/// Item art that is a white symbol rather than a picture: beast claws and the
+/// exalted weapons DE draws with their ability's icon. A light theme has to tint it.
+pub fn is_glyph_icon(url: &str) -> bool {
+    url == crate::config::constants::BEAST_CLAWS_ICON || url.contains("/Interface/Icons/Abilities/")
+}
+
 pub fn fallback_name(unique: &str) -> String {
     if is_beast_claws(unique) {
         return "Claws".to_string();

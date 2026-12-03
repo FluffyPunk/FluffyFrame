@@ -159,15 +159,24 @@ pub fn round_icon(ui: &mut Ui, src: ImageSource<'static>, size: f32) -> Response
 /// Remote image (item art) with a fixed box.
 pub fn remote_image(ui: &mut Ui, url: Option<&str>, size: Vec2) -> Response {
     match url {
-        Some(u) => ui.add(egui::Image::new(u.to_string()).fit_to_exact_size(size).maintain_aspect_ratio(true)),
+        Some(u) => ui.add(web_image(u.to_string()).fit_to_exact_size(size).maintain_aspect_ratio(true)),
         None => ui.allocate_response(size, Sense::hover()),
     }
+}
+
+/// A remote image; white symbol art (claws, ability icons) takes the text
+/// colour so it stays visible on light themes.
+fn web_image<'a>(source: impl Into<egui::ImageSource<'a>>) -> egui::Image<'a> {
+    let source = source.into();
+    let glyph = matches!(&source, egui::ImageSource::Uri(u) if fluffyframe_core::services::item_database::is_glyph_icon(u));
+    let image = egui::Image::new(source);
+    if glyph { image.tint(TEXT()) } else { image }
 }
 
 /// Paints a remote image centred in `rect`, scaled to fit without stretching
 /// (mod cards are portrait, arcane bases landscape).
 pub fn paint_image_fit<'a>(ui: &Ui, source: impl Into<egui::ImageSource<'a>>, rect: egui::Rect) {
-    let image = egui::Image::new(source).fit_to_exact_size(rect.size()).maintain_aspect_ratio(true);
+    let image = web_image(source).fit_to_exact_size(rect.size()).maintain_aspect_ratio(true);
     let size = image.load_and_calc_size(ui, rect.size()).unwrap_or(rect.size());
     image.paint_at(ui, egui::Rect::from_center_size(rect.center(), size));
 }
