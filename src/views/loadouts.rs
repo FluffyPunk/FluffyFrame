@@ -64,7 +64,7 @@ impl LoadoutsView {
             .map(|p| (preset_name(p), p))
             .filter(|(name, p)| q.is_empty() || name.to_lowercase().contains(&q) || p.items.iter().any(|i| i.name(&db).to_lowercase().contains(&q)))
             .collect();
-        presets.sort_by_cached_key(|(name, p)| (name.to_lowercase(), p.index));
+        presets.sort_by_cached_key(|(name, p)| (!p.favorite, name.to_lowercase(), p.index));
         let presets: Vec<&LoadoutPreset> = presets.into_iter().map(|(_, p)| p).collect();
         if presets.is_empty() {
             kit::empty(ui, tr("No loadouts"), tr("No loadout matches the search."));

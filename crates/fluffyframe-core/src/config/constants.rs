@@ -24,6 +24,8 @@ pub const PEP_BASE: &str = "https://raw.githubusercontent.com/calamity-inc/warfr
 /// Zariman, Cavia and Hex bounties: the game derives them from a seed; this serves them decoded.
 /// browse.wf serves the game's interface icons by path (`/Lotus/Interface/...png`),
 /// which DE's export CDN doesn't for store items.
+/// The one icon the game shows for every beast's claws (DE's export has none).
+pub const BEAST_CLAWS_ICON: &str = "https://wiki.warframe.com/images/BeastClaws%28xWhite%29.png";
 pub const BROWSE_WF_IMAGE_BASE: &str = "https://browse.wf";
 pub const BOUNTY_CYCLE_URL: &str = "https://oracle.browse.wf/bounty-cycle";
 pub const DROPS_URL: &str = "https://drops.warframestat.us/data/all.json";

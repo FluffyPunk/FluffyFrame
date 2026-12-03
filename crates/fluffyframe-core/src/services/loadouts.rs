@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::inventory::{ArchonShard, EQUIPMENT_COLLECTIONS, modular_parts, parse_shards, upgrade_rank};
-use super::item_database::{ItemDb, modular_identity};
+use super::item_database::{ItemDb, is_beast_claws, modular_identity};
 use super::rivens::{self, OwnedRiven};
 
 /// Gear slot of a loadout.
@@ -31,6 +31,8 @@ pub enum LoadoutSlot {
     Companion,
     /// A beast companion's claws: mods, then the posture (stance) at 8.
     CompanionWeapon,
+    /// A sentinel's, MOA's or hound's weapon: eight mods.
+    RoboticWeapon,
 }
 
 impl LoadoutSlot {
@@ -43,7 +45,7 @@ impl LoadoutSlot {
             Self::Archgun => "Archgun",
             Self::Exalted | Self::ExaltedMelee => "Exalted weapon",
             Self::Companion => "Companion",
-            Self::CompanionWeapon => "Companion weapon",
+            Self::CompanionWeapon | Self::RoboticWeapon => "Companion weapon",
         }
     }
 
@@ -79,6 +81,7 @@ impl LoadoutSlot {
             Self::Archgun => (&[], 8, &[8, 9]),
             Self::Companion => (&[], 10, &[]),
             Self::CompanionWeapon => (&[8], 8, &[]),
+            Self::RoboticWeapon => (&[], 8, &[]),
         };
         SlotLayout { special, mods, arcanes }
     }
@@ -87,7 +90,7 @@ impl LoadoutSlot {
 /// How a mod's polarity sits with its slot's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolarityFit {
-    /// The slot has no polarity (or a universal one).
+    /// The slot has no polarity (`AP_UNIVERSAL`: none, or removed with forma).
     Neutral,
     Match,
     Mismatch,
@@ -96,10 +99,12 @@ pub enum PolarityFit {
 /// What a mod costs in its slot: its capacity drain at `rank` (base + rank),
 /// halved on a matching polarity and 25% more on a different one. Auras
 /// (negative base) add capacity instead: doubled on a match, 25% less on a
-/// different polarity. Positive is capacity spent, negative capacity added.
+/// different polarity. An Omni slot (`AP_ANY`) matches every mod. Positive is
+/// capacity spent, negative capacity added.
 pub fn mod_drain(base: i32, rank: u32, mod_polarity: Option<&str>, slot_polarity: Option<&str>) -> (i32, PolarityFit) {
     let fit = match (mod_polarity, slot_polarity) {
-        (_, None | Some("AP_UNIVERSAL" | "AP_ANY")) | (None, _) => PolarityFit::Neutral,
+        (_, Some("AP_ANY")) => PolarityFit::Match,
+        (_, None | Some("AP_UNIVERSAL")) | (None, _) => PolarityFit::Neutral,
         (Some(m), Some(s)) if m == s => PolarityFit::Match,
         _ => PolarityFit::Mismatch,
     };
@@ -288,7 +293,7 @@ fn item(
     // shows itself by a stance at 8 or by reaching its arcane at 10.
     let slot = match slot {
         LoadoutSlot::Exalted if unique.ends_with("PowerSuit") => LoadoutSlot::Companion,
-        LoadoutSlot::Exalted if unique.contains("PetWeapon") => LoadoutSlot::CompanionWeapon,
+        LoadoutSlot::Exalted if is_beast_claws(unique) => LoadoutSlot::CompanionWeapon,
         LoadoutSlot::Exalted
             if upgrades.len() > 10 || upgrades.get(8).and_then(Option::as_ref).is_some_and(|m| is_stance(&m.unique_name)) =>
         {
@@ -356,12 +361,16 @@ pub fn parse(root: &Value) -> Vec<LoadoutPreset> {
                 .iter()
                 .filter_map(|(key, slot)| item(*slot, p.get(*key)?, &gear, &ranked))
                 .collect();
-            let companion = companions.get(index);
-            if let Some(pick) = companion.and_then(|c| c.get("s")) {
-                items.extend(item(LoadoutSlot::Companion, pick, &gear, &ranked));
-            }
-            if let Some(pick) = companion.and_then(|c| c.get("b")) {
-                items.extend(item(LoadoutSlot::CompanionWeapon, pick, &gear, &ranked));
+            if let Some(companion) = companions.get(index).and_then(|c| item(LoadoutSlot::Companion, c.get("s")?, &gear, &ranked)) {
+                // The preset keeps both weapon picks (`b` claws, `l` robotic)
+                // after the companion is swapped; only the one its kind uses is equipped.
+                let (key, slot) = match companion.collection.as_str() {
+                    "KubrowPets" => ("b", LoadoutSlot::CompanionWeapon),
+                    _ => ("l", LoadoutSlot::RoboticWeapon),
+                };
+                let weapon = companions[index].get(key).and_then(|pick| item(slot, pick, &gear, &ranked));
+                items.push(companion);
+                items.extend(weapon);
             }
             (!items.is_empty()).then(|| LoadoutPreset {
                 index,
@@ -406,6 +415,10 @@ mod tests {
         assert_eq!(mod_drain(6, 5, Some("AP_DEFENSE"), Some("AP_ATTACK")), (14, PolarityFit::Mismatch));
         // Summoner's Wrath (aura, -2) at rank 5 in a matching aura slot gives 14.
         assert_eq!(mod_drain(-2, 5, Some("AP_ATTACK"), Some("AP_ATTACK")), (-14, PolarityFit::Match));
+        // Omni matches any mod; a removed polarity (universal) is neutral.
+        assert_eq!(mod_drain(4, 10, Some("AP_ATTACK"), Some("AP_ANY")), (7, PolarityFit::Match));
+        assert_eq!(mod_drain(-2, 5, Some("AP_TACTIC"), Some("AP_ANY")), (-14, PolarityFit::Match));
+        assert_eq!(mod_drain(4, 10, Some("AP_ATTACK"), Some("AP_UNIVERSAL")), (14, PolarityFit::Neutral));
     }
 
     #[test]
@@ -422,6 +435,18 @@ mod tests {
         });
         let slots: Vec<_> = parse(&root)[0].items.iter().map(|i| i.slot).collect();
         assert_eq!(slots, [LoadoutSlot::Warframe, LoadoutSlot::Companion, LoadoutSlot::CompanionWeapon, LoadoutSlot::Exalted]);
+    }
+
+    #[test]
+    fn a_sentinel_uses_its_robotic_weapon_not_stale_claws() {
+        let root = serde_json::json!({
+            "Sentinels": [{"ItemType": "/Lotus/Types/Sentinels/SentinelPowersuits/PrismaShadePowerSuit", "ItemId": {"$oid": "s"}}],
+            "SentinelWeapons": [{"ItemType": "/Lotus/Types/Sentinels/SentinelWeapons/Gremlin", "ItemId": {"$oid": "l"}}],
+            "SpecialItems": [{"ItemType": "/Lotus/Types/Friendly/Pets/BeastWeapons/PanzerVulpaphylaPetWeapon", "ItemId": {"$oid": "b"}}],
+            "LoadOutPresets": { "NORMAL": [{}], "SENTINEL": [{ "s": {"ItemId": {"$oid": "s"}}, "l": {"ItemId": {"$oid": "l"}}, "b": {"ItemId": {"$oid": "b"}} }] }
+        });
+        let items: Vec<_> = parse(&root)[0].items.iter().map(|i| (i.slot, i.unique_name.rsplit('/').next().unwrap().to_string())).collect();
+        assert_eq!(items, [(LoadoutSlot::Companion, "PrismaShadePowerSuit".into()), (LoadoutSlot::RoboticWeapon, "Gremlin".into())]);
     }
 
     #[test]

@@ -187,7 +187,7 @@ fn layout(slot: LoadoutSlot, kind: &str) -> (Vec<Option<usize>>, Vec<usize>) {
         (LoadoutSlot::Melee | LoadoutSlot::ExaltedMelee, _) => (first([Some(8), Some(9)]), vec![10]),
         // A stance-less exalted melee: Underframe keeps a stance slot, left empty.
         (LoadoutSlot::Exalted, "Melee") => (first([None, Some(8)]), vec![9]),
-        (LoadoutSlot::Primary | LoadoutSlot::Secondary | LoadoutSlot::Exalted, _) => (reversed().chain([Some(8)]).collect(), vec![9]),
+        (LoadoutSlot::Primary | LoadoutSlot::Secondary | LoadoutSlot::Exalted | LoadoutSlot::RoboticWeapon, _) => (reversed().chain([Some(8)]).collect(), vec![9]),
         (LoadoutSlot::Archgun, _) => (reversed().collect(), vec![8, 9]),
         (LoadoutSlot::Companion, _) => ((0..10).rev().map(Some).collect(), vec![]),
         // Claws: the posture (DE 8) goes in a field of its own.
@@ -289,6 +289,8 @@ fn build(
             _ => "Sentinel",
         }),
         LoadoutSlot::Exalted | LoadoutSlot::ExaltedMelee => data.weapon_types.get(&item_name).map_or("Melee", String::as_str),
+        // Underframe files robotic weapons as primaries or secondaries.
+        LoadoutSlot::RoboticWeapon => data.weapon_types.get(&item_name).map_or("Primary", String::as_str),
         slot => slot.label(),
     };
 
@@ -616,6 +618,7 @@ mod tests {
             (Archgun, "Archgun", 10),
             (Companion, "Beast", 10),
             (CompanionWeapon, "Beast", 8),
+            (RoboticWeapon, "Primary", 10),
         ];
         for (slot, kind, n) in cases {
             let (mods, arcanes) = layout(slot, kind);

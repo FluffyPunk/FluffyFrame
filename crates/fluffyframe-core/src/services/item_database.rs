@@ -369,7 +369,16 @@ pub fn is_modular_component(unique: &str, name: &str) -> bool {
 }
 
 /// Readable fallback from a Lotus path tail.
+/// A beast companion's claws (Venari's included). DE's export lists none of
+/// them; the game calls them all "Claws" and gives them one icon.
+pub fn is_beast_claws(unique: &str) -> bool {
+    unique.contains("PetWeapon")
+}
+
 pub fn fallback_name(unique: &str) -> String {
+    if is_beast_claws(unique) {
+        return "Claws".to_string();
+    }
     let tail = unique.rsplit('/').next().unwrap_or(unique);
     split_camel(tail)
 }
@@ -745,6 +754,9 @@ impl ItemDb {
     /// Framed wiki card for mods/arcanes (and a few overrides), else DE's texture.
     pub fn image_url(&self, unique: &str) -> Option<String> {
         let info = self.items.get(unique);
+        if info.is_none() && is_beast_claws(unique) {
+            return Some(crate::config::constants::BEAST_CLAWS_ICON.to_string());
+        }
         let card = matches!(info.map(|i| i.kind), Some(ItemKind::Mod | ItemKind::Arcane));
         super::wiki_art::card_art_url(unique, info.map(|i| i.name.as_str()).unwrap_or(""), card).or_else(|| {
             info.and_then(|i| i.texture.as_deref()).map(|t| format!("{PUBLIC_EXPORT_IMAGE_BASE}{t}"))
@@ -825,6 +837,16 @@ impl ItemDb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn beast_claws_share_a_name_and_icon() {
+        let db = ItemDb::default();
+        for claws in ["/Lotus/Types/Friendly/Pets/BeastWeapons/SmeetaPetWeapon", "/Lotus/Types/Friendly/Pets/CatbrowPetWeapons/VenariPrimePetWeapon"] {
+            assert_eq!(db.name(claws), "Claws");
+            assert_eq!(db.image_url(claws).as_deref(), Some(crate::config::constants::BEAST_CLAWS_ICON));
+        }
+        assert_eq!(db.name("/Lotus/Types/Sentinels/SentinelWeapons/Gremlin"), "Gremlin");
+    }
 
     #[test]
     fn ability_names() {
