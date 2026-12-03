@@ -1,5 +1,7 @@
 //! UI-side state (original: `src/stores/*`). Updated from worker [`Event`]s.
 
+pub mod derived;
+
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -77,6 +79,10 @@ pub struct AppState {
     pub underframe: Option<Arc<fluffyframe_core::services::underframe::UnderframeData>>,
     /// An Underframe data load is in flight.
     pub underframe_requested: bool,
+    /// What syndicates sell, loaded when a syndicate's offers are first opened.
+    pub syndicate_offers: Option<Arc<fluffyframe_core::services::syndicate_offers::SyndicateOffers>>,
+    /// A syndicate offers load is in flight.
+    pub syndicate_offers_requested: bool,
     /// Relic families absent from the live drop tables; `None` until drops load.
     pub vaulted_relics: Option<HashSet<String>>,
     pub helper: HelperStatus,
@@ -205,6 +211,10 @@ impl AppState {
             Event::Underframe(d) => {
                 self.underframe = d.or(self.underframe.take());
                 self.underframe_requested = false;
+            }
+            Event::SyndicateOffers(d) => {
+                self.syndicate_offers = d.or(self.syndicate_offers.take());
+                self.syndicate_offers_requested = false;
             }
             Event::RivenAuctions { slug, auctions } => {
                 self.riven_auctions.insert(slug, auctions);

@@ -570,6 +570,7 @@ mod tests {
             potato: true,
             modular_parts: Vec::new(),
             incarnon: Vec::new(),
+            subsume: None,
         }
     }
 
@@ -586,6 +587,7 @@ mod tests {
             max_rank: None,
             rarity: None,
             polarity: None,
+            base_drain: None,
             mod_type: None,
             compat_name: None,
             masterable: false,

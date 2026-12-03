@@ -2,16 +2,18 @@
 //! `src/lib/mastery*.ts`).
 
 use egui::{Align, FontId, Layout, Margin, RichText, Ui, vec2};
+use fluffyframe_core::services::full_sets;
 use fluffyframe_core::services::incarnon::{self, IncarnonRow};
 use fluffyframe_core::services::item_database::{ItemDb, ItemKind};
 use fluffyframe_core::services::mastery_helper::{
-    self, ChartProgress, MasteryRow, Progress, Source, points_per_rank, potential, total_xp,
+    self, ChartProgress, MasteryRow, MasterySummary, Progress, Source, points_per_rank, potential, total_xp,
 };
 
 use super::need_inventory;
 use crate::assets;
 use crate::components::{format, ui as kit};
 use crate::stores::AppState;
+use crate::stores::derived::{DataKey, Derived};
 use crate::theme::{self, *};
 use crate::i18n::{tr, trf, trn, tkey};
 
@@ -21,6 +23,7 @@ enum Tab {
     Roadmap,
     Collection,
     Incarnon,
+    PrimeSets,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -42,6 +45,11 @@ pub struct MasteryView {
     route: Source,
     /// Incarnon tab filter.
     incarnon_kind: Option<ItemKind>,
+    // Built from the inventory and game data: once per refresh, not per frame.
+    rows: Derived<(Vec<MasteryRow>, MasterySummary)>,
+    chart: Derived<ChartProgress>,
+    incarnon_rows: Derived<Vec<IncarnonRow>>,
+    prime_sets: Derived<Vec<full_sets::FullSet>>,
 }
 
 fn remaining_xp(r: &MasteryRow) -> u64 {
@@ -62,17 +70,29 @@ impl MasteryView {
                 (Tab::Collection, tr("Collection").into()),
                 (Tab::Roadmap, tr("MR Roadmap").into()),
                 (Tab::Incarnon, tr("Incarnon").into()),
+                (Tab::PrimeSets, tr("Prime sets").into()),
             ],
         );
-        if self.tab == Tab::Incarnon {
+        if self.tab == Tab::PrimeSets {
             let mut open = None;
-            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.incarnon(ui, &incarnon::rows(&inv, &db), &db, &mut open));
+            self.prime_sets(ui, state, &mut open);
             if let Some(u) = open {
                 state.open_item(u);
             }
             return;
         }
-        let (rows, summary) = mastery_helper::rows(&inv, &db);
+        if self.tab == Tab::Incarnon {
+            let mut open = None;
+            let rows = self.incarnon_rows.get(DataKey::of(state), || incarnon::rows(&inv, &db));
+            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.incarnon(ui, &rows, &db, &mut open));
+            if let Some(u) = open {
+                state.open_item(u);
+            }
+            return;
+        }
+        let computed = self.rows.get(DataKey::of(state), || mastery_helper::rows(&inv, &db));
+        let (rows, summary) = (&computed.0, &computed.1);
+        let chart = self.chart.get(DataKey::of(state), || mastery_helper::chart_progress(&inv, &db));
 
         let in_progress = rows.iter().filter(|r| !r.mastered && r.level > 0).count();
         let missing = rows.iter().filter(|r| !r.mastered && r.level == 0).count();
@@ -215,13 +235,74 @@ impl MasteryView {
                         kit::empty(ui, tr("Nothing here"), tr("No unmastered items on this route."));
                     }
                 }
-                Tab::Collection => self.collection(ui, &rows, &mastery_helper::chart_progress(&inv, &db), &db, &mut open),
-                Tab::Incarnon => {}
+                Tab::Collection => self.collection(ui, rows, &chart, &db, &mut open),
+                Tab::Incarnon | Tab::PrimeSets => {}
             }
         });
         if let Some(u) = open {
             state.open_item(u);
         }
+    }
+
+    /// Prime sets started but not built: one owned part (blueprint or built)
+    /// puts the whole set on the list, with what's still missing. Sets whose
+    /// item is already owned or mastered are left out.
+    fn prime_sets(&mut self, ui: &mut Ui, state: &AppState, open: &mut Option<String>) {
+        let (Some(inv), Some(db)) = (&state.inventory, &state.db) else { return };
+        let empty = fluffyframe_core::services::wfm_catalog::Catalog::default();
+        let catalog = state.catalog.as_deref().unwrap_or(&empty);
+        kit::search(ui, &mut self.search, tr("Search sets..."), 240.0);
+        ui.add_space(6.0);
+        let q = self.search.trim().to_lowercase();
+        let have = |s: &full_sets::FullSet| s.parts.iter().filter(|p| p.owned >= p.needed).count();
+        let all = self.prime_sets.get(DataKey::of(state), || {
+            let mut sets: Vec<_> = full_sets::compute(inv, db, catalog, true)
+                .into_iter()
+                .filter(|s| db.get(&s.result).is_some_and(|i| i.name.contains(" Prime")))
+                .filter(|s| state.owned(&s.result) == 0 && !state.mastered.contains(&s.result))
+                .collect();
+            // Closest to done first.
+            sets.sort_by(|a, b| (a.parts.len() - have(a)).cmp(&(b.parts.len() - have(b))).then(a.name.cmp(&b.name)));
+            sets
+        });
+        let sets: Vec<&full_sets::FullSet> = all.iter().filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q)).collect();
+        if sets.is_empty() {
+            kit::empty(ui, tr("No prime sets in progress"), tr("Own any part of a prime set you haven't built to track it here."));
+            return;
+        }
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            let per_row = kit::balanced(kit::fit_columns(ui, 300.0, 4), sets.len());
+            for row in sets.chunks(per_row) {
+                ui.columns(per_row, |cols| {
+                    for (ui, set) in cols.iter_mut().zip(row) {
+                        let card = ui.scope(|ui| kit::card(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                kit::remote_image(ui, db.image_url(&set.result).as_deref(), vec2(40.0, 40.0));
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new(db.name(&set.result)).family(theme::body_strong()));
+                                    let done = have(set);
+                                    let color = if done == set.parts.len() { POSITIVE() } else { TEXT_MUTED() };
+                                    ui.label(RichText::new(trf("{}/{} parts", &[&done, &set.parts.len()])).size(12.0).color(color));
+                                });
+                            });
+                            for p in &set.parts {
+                                let ok = p.owned >= p.needed;
+                                let mark = if ok { "✓" } else { "✗" };
+                                let count = if p.needed > 1 { format!(" ({}/{})", p.owned.min(p.needed), p.needed) } else { String::new() };
+                                ui.label(RichText::new(format!("{mark} {}{count}", p.name)).size(12.5).color(if ok { TEXT_SECONDARY() } else { NEGATIVE() }));
+                            }
+                        }));
+                        let resp = ui.interact(card.response.rect, ui.next_auto_id(), egui::Sense::click());
+                        ui.add_space(8.0);
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            *open = Some(set.result.clone());
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+            }
+        });
     }
 
     fn collection(

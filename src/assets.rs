@@ -17,7 +17,6 @@ pub const AYA: ImageSource<'static> = include_image!("../assets/icons/aya.webp")
 pub const VITUS: ImageSource<'static> = include_image!("../assets/icons/vitus.png");
 pub const RIVEN: ImageSource<'static> = include_image!("../assets/icons/riven.png");
 pub const TRADE: ImageSource<'static> = include_image!("../assets/icons/nav/feedback.png");
-pub const RELIC: ImageSource<'static> = include_image!("../assets/icons/IconRelic256.png");
 pub const MASTERY: ImageSource<'static> = include_image!("../assets/icons/Mastery.png");
 pub const ENDO: ImageSource<'static> = include_image!("../assets/icons/endo.png");
 /// Blank riven card the Rivens view draws stats onto (316×400).
@@ -71,6 +70,7 @@ pub fn view_icon(view: ViewName) -> ImageSource<'static> {
     match view {
         ViewName::Dashboard | ViewName::Setup => include_image!("../assets/icons/Dashboard.svg"),
         ViewName::Inventory => include_image!("../assets/icons/nav/inventory.png"),
+        ViewName::Loadouts => include_image!("../assets/icons/IconWarframe_256.png"),
         ViewName::Foundry => include_image!("../assets/icons/nav/foundry.png"),
         ViewName::Mastery => include_image!("../assets/icons/nav/mastery.png"),
         ViewName::Stats => include_image!("../assets/icons/nav/stats.png"),

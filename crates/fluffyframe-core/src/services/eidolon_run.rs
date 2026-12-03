@@ -300,9 +300,15 @@ impl EidolonHunt {
         self.leaving
     }
 
-    /// Whether there's anything to keep: an Eidolon came.
+    /// Whether an Eidolon came (the hunt is shown live from then on).
     pub fn hunted(&self) -> bool {
         !self.eidolons.is_empty()
+    }
+
+    /// Whether the trip is worth saving: an Eidolon was captured. One that
+    /// came and got away (or a trip cut short at the first) is no run.
+    pub fn progressed(&self) -> bool {
+        self.eidolons.iter().any(|e| e.captured.is_some())
     }
 
     pub fn record(&self, ended_at: DateTime<Utc>) -> EidolonRecord {

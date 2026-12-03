@@ -62,6 +62,66 @@ impl LoadoutSlot {
     }
 }
 
+/// Where a slot type's upgrades sit on the in-game mod screen: special slots
+/// (aura, stance, exilus) above, then the mod grid, then arcanes; by DE index.
+pub struct SlotLayout {
+    pub special: &'static [usize],
+    pub mods: usize,
+    pub arcanes: &'static [usize],
+}
+
+impl LoadoutSlot {
+    pub fn layout(self) -> SlotLayout {
+        let (special, mods, arcanes): (&'static [usize], usize, &'static [usize]) = match self {
+            Self::Warframe => (&[8, 9], 8, &[10, 11]),
+            Self::Melee | Self::ExaltedMelee => (&[8, 9], 8, &[10]),
+            Self::Primary | Self::Secondary | Self::Exalted => (&[8], 8, &[9]),
+            Self::Archgun => (&[], 8, &[8, 9]),
+            Self::Companion => (&[], 10, &[]),
+            Self::CompanionWeapon => (&[8], 8, &[]),
+        };
+        SlotLayout { special, mods, arcanes }
+    }
+}
+
+/// How a mod's polarity sits with its slot's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PolarityFit {
+    /// The slot has no polarity (or a universal one).
+    Neutral,
+    Match,
+    Mismatch,
+}
+
+/// What a mod costs in its slot: its capacity drain at `rank` (base + rank),
+/// halved on a matching polarity and 25% more on a different one. Auras
+/// (negative base) add capacity instead: doubled on a match, 25% less on a
+/// different polarity. Positive is capacity spent, negative capacity added.
+pub fn mod_drain(base: i32, rank: u32, mod_polarity: Option<&str>, slot_polarity: Option<&str>) -> (i32, PolarityFit) {
+    let fit = match (mod_polarity, slot_polarity) {
+        (_, None | Some("AP_UNIVERSAL" | "AP_ANY")) | (None, _) => PolarityFit::Neutral,
+        (Some(m), Some(s)) if m == s => PolarityFit::Match,
+        _ => PolarityFit::Mismatch,
+    };
+    let rank = rank as i32;
+    let drain = if base < 0 {
+        let capacity = -base + rank;
+        -match fit {
+            PolarityFit::Neutral => capacity,
+            PolarityFit::Match => capacity * 2,
+            PolarityFit::Mismatch => (capacity as f32 * 0.75).round() as i32,
+        }
+    } else {
+        let cost = base + rank;
+        match fit {
+            PolarityFit::Neutral => cost,
+            PolarityFit::Match => (cost + 1) / 2,
+            PolarityFit::Mismatch => (cost as f32 * 1.25).round() as i32,
+        }
+    };
+    (drain, fit)
+}
+
 /// Kind of upgrade slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotRole {
@@ -122,6 +182,18 @@ pub struct LoadoutItem {
     /// when the weapon has no Incarnon form.
     #[serde(default)]
     pub incarnon: Vec<u32>,
+    /// A Warframe config's Helminth subsume.
+    #[serde(default)]
+    pub subsume: Option<Subsume>,
+}
+
+/// An ability infused with the Helminth, over one of the Warframe's own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Subsume {
+    /// The infused ability's uniqueName (see `ItemDb::ability_name`).
+    pub ability: String,
+    /// Which of the Warframe's abilities (0-based) it replaces.
+    pub replaces: usize,
 }
 
 impl LoadoutItem {
@@ -171,7 +243,11 @@ const NORMAL_SLOTS: &[(&str, LoadoutSlot)] = &[
     ("p", LoadoutSlot::Secondary),
     ("m", LoadoutSlot::Melee),
     ("h", LoadoutSlot::Archgun),
+    // Up to three exalted slots: Titania's Dex Pixia and Diwata, Khora's
+    // Venari, Venari's claws and Whipclaw.
     ("a", LoadoutSlot::Exalted),
+    ("b", LoadoutSlot::Exalted),
+    ("c", LoadoutSlot::Exalted),
 ];
 
 /// Stance mods (and beast postures) live under these folders.
@@ -207,9 +283,12 @@ fn item(
         .and_then(Value::as_array)
         .map(|u| u.iter().map(|e| resolve_upgrade(e, ranked)).collect())
         .unwrap_or_default();
-    // DE trims trailing empty slots, so a stance-slot exalted shows itself by a
-    // stance at 8 or by reaching its arcane at 10.
+    // An exalted slot can hold a companion (Venari) or its claws, modded like
+    // any companion. DE trims trailing empty slots, so a stance-slot exalted
+    // shows itself by a stance at 8 or by reaching its arcane at 10.
     let slot = match slot {
+        LoadoutSlot::Exalted if unique.ends_with("PowerSuit") => LoadoutSlot::Companion,
+        LoadoutSlot::Exalted if unique.contains("PetWeapon") => LoadoutSlot::CompanionWeapon,
         LoadoutSlot::Exalted
             if upgrades.len() > 10 || upgrades.get(8).and_then(Option::as_ref).is_some_and(|m| is_stance(&m.unique_name)) =>
         {
@@ -240,6 +319,9 @@ fn item(
         modular_parts: modular_parts(entry),
         // One digit per unlocked evolution: the perk picked there.
         incarnon: entry.get("SkillTree").and_then(Value::as_str).unwrap_or("").chars().filter_map(|c| c.to_digit(10)).collect(),
+        subsume: cfg.and_then(|c| c.get("AbilityOverride")).and_then(|o| {
+            Some(Subsume { ability: o.get("Ability")?.as_str()?.to_string(), replaces: o.get("Index")?.as_u64()? as usize })
+        }),
     })
 }
 
@@ -300,7 +382,8 @@ mod tests {
         "Upgrades": [{"ItemType": "/Lotus/Upgrades/Mods/Warframe/AvatarHealthMaxMod", "UpgradeFingerprint": "{\"lvl\":8}", "ItemId": {"$oid": "u1"}}],
         "Suits": [{"ItemType": "/Lotus/Powersuits/BrokenFrame/XakuPrime", "ItemId": {"$oid": "f1"},
                    "Polarity": [{"Slot": 3, "Value": "AP_ATTACK"}, {"Slot": 2, "Value": "AP_ATTACK"}], "Polarized": 1,
-                   "Configs": [{}, {"Name": "Tank", "Upgrades": ["u1", "", "/Lotus/Upgrades/Mods/Warframe/Raw", "gone"]}],
+                   "Configs": [{}, {"Name": "Tank", "Upgrades": ["u1", "", "/Lotus/Upgrades/Mods/Warframe/Raw", "gone"],
+                                    "AbilityOverride": {"Ability": "/Lotus/Powersuits/PowersuitAbilities/HelminthStunAbility", "Index": 2}}],
                    "ArchonCrystalUpgrades": [{"UpgradeType": "/Lotus/Upgrades/Invigorations/ArchonCrystalUpgrades/ArchonCrystalUpgradeWarframeArmor", "Color": "ACC_YELLOW"}, {}]}],
         "KubrowPets": [{"ItemType": "/Lotus/Types/Game/CatbrowPet/CheshireCatbrowPetPowerSuit", "ItemId": {"$oid": "k1"}}],
         "SpecialItems": [{"ItemType": "/Lotus/Powersuits/MonkeyKing/WukongPrimeStaff", "ItemId": {"$oid": "x1"},
@@ -314,6 +397,32 @@ mod tests {
             "SENTINEL": [{"s": {"ItemId": {"$oid": "k1"}, "mod": 0}, "b": {"ItemId": {"$oid": "c1"}}}]
         }
     }"#;
+
+    #[test]
+    fn drain_follows_slot_polarity() {
+        // Primed Continuity (4, Madurai) at rank 10 in a Madurai slot; Overextended unpolarized.
+        assert_eq!(mod_drain(4, 10, Some("AP_ATTACK"), Some("AP_ATTACK")), (7, PolarityFit::Match));
+        assert_eq!(mod_drain(6, 5, Some("AP_DEFENSE"), None), (11, PolarityFit::Neutral));
+        assert_eq!(mod_drain(6, 5, Some("AP_DEFENSE"), Some("AP_ATTACK")), (14, PolarityFit::Mismatch));
+        // Summoner's Wrath (aura, -2) at rank 5 in a matching aura slot gives 14.
+        assert_eq!(mod_drain(-2, 5, Some("AP_ATTACK"), Some("AP_ATTACK")), (-14, PolarityFit::Match));
+    }
+
+    #[test]
+    fn every_exalted_slot_is_read() {
+        let root = serde_json::json!({
+            "Suits": [{"ItemType": "/Lotus/Powersuits/Khora/KhoraPrime", "ItemId": {"$oid": "f"}}],
+            "SpecialItems": [
+                {"ItemType": "/Lotus/Powersuits/Khora/Kavat/KhoraPrimeKavatPowerSuit", "ItemId": {"$oid": "a"}},
+                {"ItemType": "/Lotus/Types/Friendly/Pets/CatbrowPetWeapons/VenariPrimePetWeapon", "ItemId": {"$oid": "b"}},
+                {"ItemType": "/Lotus/Powersuits/Khora/WhipClaw/KhoraWhipclawWeaponPrime", "ItemId": {"$oid": "c"}}
+            ],
+            "LoadOutPresets": { "NORMAL": [{ "s": {"ItemId": {"$oid": "f"}}, "a": {"ItemId": {"$oid": "a"}},
+                "b": {"ItemId": {"$oid": "b"}}, "c": {"ItemId": {"$oid": "c"}} }] }
+        });
+        let slots: Vec<_> = parse(&root)[0].items.iter().map(|i| i.slot).collect();
+        assert_eq!(slots, [LoadoutSlot::Warframe, LoadoutSlot::Companion, LoadoutSlot::CompanionWeapon, LoadoutSlot::Exalted]);
+    }
 
     #[test]
     fn resolves_presets_with_their_configs() {
@@ -336,6 +445,8 @@ mod tests {
         assert_eq!(slot(2), Some(("/Lotus/Upgrades/Mods/Warframe/Raw", 0)));
         assert_eq!(slot(3), None, "an id missing from Upgrades is empty");
         assert_eq!(frame.polarities, [(2, "AP_ATTACK".to_string()), (3, "AP_ATTACK".to_string())]);
+        assert_eq!(frame.subsume, Some(Subsume { ability: "/Lotus/Powersuits/PowersuitAbilities/HelminthStunAbility".into(), replaces: 2 }));
+        assert_eq!(p.items[1].subsume, None);
         assert_eq!(frame.shards.len(), 1);
         assert_eq!(frame.forma_count(), 1, "forma come from Polarized, not the polarity list");
     }

@@ -171,15 +171,10 @@ fn roll_lines(label: &str, accent: bool, d: &DecodedRiven, sheet: Option<&GoodRo
             dot: dot_color(s.grade),
             highlight: good(s),
             grade: Some(Badge { text: s.grade.to_string(), color: grade_color(s.grade) }),
-            quality: Some(format!("x{:.2}", ratio(s.roll))),
+            quality: Some(s.roll_ratio_text()),
         })
     });
     std::iter::once(heading).chain(stats).collect()
-}
-
-/// A stat's multiplier on its base value: rolls span 0.9x to 1.1x.
-fn ratio(roll: f64) -> f64 {
-    0.9 + 0.2 * roll.clamp(0.0, 1.0)
 }
 
 /// Grade badge colours (WFHelper): S bright green, A green, B yellow, C
@@ -224,13 +219,6 @@ fn attr_color(g: AttrGrade) -> Rgba {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn ratio_spans_the_roll_range() {
-        assert_eq!(format!("x{:.2}", ratio(0.0)), "x0.90");
-        assert_eq!(format!("x{:.2}", ratio(0.5)), "x1.00");
-        assert_eq!(format!("x{:.2}", ratio(1.0)), "x1.10");
-    }
 
     #[test]
     fn colours_follow_the_grade() {

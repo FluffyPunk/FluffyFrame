@@ -10,6 +10,9 @@ use crossbeam_channel::{Receiver, RecvTimeoutError};
 use fluffyframe_core::config::constants::WORLD_STATE_REFRESH;
 use fluffyframe_core::services::arbi_schedule::ArbiSchedule;
 use fluffyframe_core::services::item_database::ItemDb;
+use fluffyframe_core::services::store_names::StoreNames;
+use fluffyframe_core::services::syndicate_offers::SyndicateOffers;
+use fluffyframe_core::services::weekly::{AcrithisStock, SpIncursions};
 use fluffyframe_core::services::world_state::{self, WorldState};
 use fluffyframe_core::services::bounty_cycle::{self, BountyBook};
 use fluffyframe_core::services::underframe::UnderframeData;
@@ -25,6 +28,8 @@ pub enum DataCmd {
     LoadBounties,
     /// Underframe's site data, for loadout share links (see `underframe`).
     LoadUnderframe,
+    /// What each syndicate sells (see `syndicate_offers`).
+    LoadSyndicateOffers,
     ReloadGameData,
 }
 
@@ -115,12 +120,15 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<DataCmd>) {
     let mut cetus_expiry = None;
     let mut next_cycles = Instant::now();
     let mut next_world = Instant::now();
+    let mut sp_incursions: Option<SpIncursions> = None;
+    let mut store_names: Option<StoreNames> = None;
     loop {
         if Instant::now() >= next_world {
             if let Some(db) = &db {
                 match world_state::fetch_raw() {
                     Ok(raw) => {
-                        let ws = world_state::parse(&raw, db);
+                        let mut ws = world_state::parse(&raw, db);
+                        add_weekly_extras(&mut ws, db, &mut sp_incursions, &mut store_names);
                         notify_fissures(&shared, &ws, &mut seen_fissures);
                         cetus_expiry = ws.bounties.iter().find(|b| b.tag == "CetusSyndicate").and_then(|b| b.expiry).or(cetus_expiry);
                         emitter.emit(Event::World(Arc::new(ws)));
@@ -172,9 +180,55 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<DataCmd>) {
                     emitter.emit(Event::Underframe(None));
                 }
             },
+            Ok(DataCmd::LoadSyndicateOffers) => {
+                let offers = db.as_deref().map(SyndicateOffers::load);
+                match offers {
+                    Some(Ok(o)) => emitter.emit(Event::SyndicateOffers(Some(Arc::new(o)))),
+                    Some(Err(e)) => {
+                        log::warn!("syndicate offers: {e:#}");
+                        emitter.toast(ToastKind::Error, trf("Syndicate offerings unavailable: {}", &[&e]));
+                        emitter.emit(Event::SyndicateOffers(None));
+                    }
+                    None => emitter.emit(Event::SyndicateOffers(None)),
+                }
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
+    }
+}
+
+/// Weekly content from outside the world state: browse.wf's Steel Path
+/// Incursions (one download covers years), Acrithis's stock from the wiki, and
+/// names for the calendar's store-item rewards, which DE's export leaves unnamed.
+fn add_weekly_extras(ws: &mut WorldState, db: &ItemDb, sp: &mut Option<SpIncursions>, store_names: &mut Option<StoreNames>) {
+    if sp.is_none() {
+        match SpIncursions::load() {
+            Ok(s) => *sp = Some(s),
+            Err(e) => log::warn!("steel path incursions: {e:#}"),
+        }
+    }
+    if let Some(sp) = sp {
+        ws.sp_incursions = sp.today(Utc::now()).iter().map(|n| db.node_label(n)).collect();
+    }
+    if store_names.is_none() {
+        match StoreNames::load() {
+            Ok(n) => *store_names = Some(n),
+            Err(e) => log::warn!("store item names: {e:#}"),
+        }
+    }
+    if let (Some(names), Some(cal)) = (store_names.as_ref(), ws.calendar.as_mut()) {
+        for c in cal.rewards.iter_mut().flat_map(|r| r.choices.iter_mut()) {
+            if let Some((name, icon)) = names.get(&c.unique_name) {
+                c.name = name.clone();
+                // DE's own art when the export has it (Endo), else the store icon.
+                c.icon = c.icon.take().or_else(|| icon.clone());
+            }
+        }
+    }
+    match AcrithisStock::load() {
+        Ok(a) => ws.acrithis = Some(a),
+        Err(e) => log::warn!("acrithis offerings: {e:#}"),
     }
 }
 

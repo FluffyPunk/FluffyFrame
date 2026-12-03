@@ -191,6 +191,69 @@ pub fn ducats(ui: &mut Ui, value: Option<u32>, size: f32) {
     ui.label(RichText::new(text).family(theme::body_strong()).color(if value.is_some() { ACCENT() } else { TEXT_MUTED() }));
 }
 
+/// Round "done" tick (the checklist's circle): an outline ring, filled with a
+/// check mark when `done`. Clicking it is the caller's business.
+pub fn tick(ui: &mut Ui, done: bool) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let p = ui.painter();
+    let c = rect.center();
+    if done {
+        p.circle_filled(c, 9.5, POSITIVE());
+        let stroke = Stroke::new(2.0, BG_SURFACE());
+        p.line_segment([c + vec2(-4.5, 0.2), c + vec2(-1.2, 3.5)], stroke);
+        p.line_segment([c + vec2(-1.2, 3.5), c + vec2(4.8, -3.2)], stroke);
+    } else {
+        let color = if resp.hovered() { TEXT_SECONDARY() } else { TEXT_MUTED() };
+        p.circle_stroke(c, 9.0, Stroke::new(1.5, color));
+    }
+    resp
+}
+
+/// Clock glyph + time left, as a muted inline timer.
+pub fn timer(ui: &mut Ui, text: &str) {
+    ui.spacing_mut().item_spacing.x = 3.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
+    let p = ui.painter();
+    let stroke = Stroke::new(1.2, TEXT_MUTED());
+    p.circle_stroke(rect.center(), 5.0, stroke);
+    p.line_segment([rect.center(), rect.center() + vec2(0.0, -3.2)], stroke);
+    p.line_segment([rect.center(), rect.center() + vec2(2.4, 0.0)], stroke);
+    ui.label(RichText::new(text).size(12.0).color(TEXT_MUTED()));
+}
+
+/// Space kept between a [`popup`] and the app window's edges.
+const POPUP_PAD: f32 = 32.0;
+
+/// A modal panel filling the app window (less [`POPUP_PAD`]) over a dimmed
+/// background, with `title` and a close button on top. Its size follows the
+/// window each frame, so resizing the app resizes it. Escape or a click on the
+/// background closes it too. Returns false once it should close.
+pub fn popup(ctx: &egui::Context, id: &str, title: &str, add: impl FnOnce(&mut Ui)) -> bool {
+    const MARGIN: i8 = 18;
+    let area = ctx.content_rect().shrink(POPUP_PAD);
+    let inner = (area.size() - Vec2::splat(2.0 * MARGIN as f32)).max(Vec2::splat(120.0));
+    let frame = Frame::new()
+        .fill(BG_SURFACE())
+        .stroke(Stroke::new(1.0, BORDER_STRONG()))
+        .corner_radius(RADIUS_LG())
+        .inner_margin(Margin::same(MARGIN));
+    let mut close = false;
+    let resp = egui::Modal::new(egui::Id::unique(id)).frame(frame).show(ctx, |ui| {
+        ui.set_min_size(inner);
+        ui.set_max_size(inner);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(title).font(FontId::new(22.0, theme::display_bold())).color(TEXT()));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                close = ui.button("✕").clicked();
+            });
+        });
+        ui.separator();
+        add(ui);
+    });
+    !(close || resp.should_close())
+}
+
 /// Thin progress bar.
 pub fn progress(ui: &mut Ui, frac: f32, color: Color32, height: f32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
@@ -484,6 +547,22 @@ pub fn split_row(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mu
             });
         });
     });
+}
+
+/// [`split_row`] whose whole row is clickable (a list entry that opens something).
+pub fn split_row_response(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) -> Response {
+    let rect = ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            right(ui);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                left(ui);
+            });
+        });
+    })
+    .response
+    .rect;
+    ui.interact(rect, ui.next_auto_id(), Sense::click())
 }
 
 pub fn labelled<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {

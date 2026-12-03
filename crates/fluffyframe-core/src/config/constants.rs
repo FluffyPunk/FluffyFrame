@@ -14,10 +14,17 @@ pub const ICON_MIRROR_BASE: &str = "https://assets.wfhelper.com";
 /// PC world state. The old `content.warframe.com/dynamic/worldState.php` now 404s.
 pub const WORLD_STATE_URL: &str = "https://api.warframe.com/cdn/worldState.php";
 pub const ARBITRATION_SCHEDULE_URL: &str = "https://browse.wf/arbys.txt";
+/// Steel Path Incursions per UTC day, precomputed years ahead.
+pub const SP_INCURSIONS_URL: &str = "https://browse.wf/sp-incursions.txt";
+/// Acrithis's weekly stock as players report it (the game publishes it nowhere).
+pub const ACRITHIS_URL: &str = "https://wiki.warframe.com/w/Acrithis/Current_Offerings?action=raw";
 pub const WFCD_ITEMS_BASE: &str = "https://raw.githubusercontent.com/WFCD/warframe-items/master/data/json/";
 /// Community warframe-public-export-plus: DE data the live export omits, and English text.
 pub const PEP_BASE: &str = "https://raw.githubusercontent.com/calamity-inc/warframe-public-export-plus/senpai/";
 /// Zariman, Cavia and Hex bounties: the game derives them from a seed; this serves them decoded.
+/// browse.wf serves the game's interface icons by path (`/Lotus/Interface/...png`),
+/// which DE's export CDN doesn't for store items.
+pub const BROWSE_WF_IMAGE_BASE: &str = "https://browse.wf";
 pub const BOUNTY_CYCLE_URL: &str = "https://oracle.browse.wf/bounty-cycle";
 pub const DROPS_URL: &str = "https://drops.warframestat.us/data/all.json";
 /// Underframe build planner: share links, and the site data its builds refer to by name.
@@ -37,6 +44,9 @@ pub const WFM_CATALOG_TTL: Duration = Duration::from_secs(24 * 3600);
 
 pub const WORLD_STATE_REFRESH: Duration = Duration::from_secs(60);
 pub const ARBI_SCHEDULE_TTL: Duration = Duration::from_secs(24 * 3600);
+pub const SP_INCURSIONS_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
+/// Short: the page is filled in by hand some time after each weekly reset.
+pub const ACRITHIS_TTL: Duration = Duration::from_secs(3 * 3600);
 pub const WFCD_ITEMS_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 pub const PEP_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 pub const DROPS_TTL: Duration = Duration::from_secs(3 * 24 * 3600);

@@ -15,6 +15,7 @@ use fluffyframe_core::services::wfm_stats_price::{Variant, price_key};
 use super::need_inventory;
 use crate::components::{archon, format, ui as kit};
 use crate::ipc::{Backend, MarketCmd, PriceCmd};
+use crate::stores::derived::{DataKey, Derived};
 use crate::stores::{self, AppState};
 use crate::theme::{self, *};
 use crate::i18n::{tr, trf, trn};
@@ -81,6 +82,9 @@ pub struct InventoryView {
     tradable_only: bool,
     include: HashSet<InventoryGroup>,
     show_incomplete_sets: bool,
+    /// Full sets from the owned parts: rebuilt when the inventory, game data,
+    /// catalog or the "incomplete" filter change, not every frame.
+    sets: Derived<Vec<full_sets::FullSet>>,
     /// Set slugs already sent to the price worker.
     sets_requested: HashSet<String>,
     /// Full order books (offline users included) already asked for, by key.
@@ -92,7 +96,6 @@ pub struct InventoryView {
     bulk_selected: HashSet<String>,
     bulk_dialog: Option<Vec<BulkLine>>,
     sell: Option<SellDraft>,
-    loadouts: super::inventory_loadouts::LoadoutsTab,
 }
 
 impl Default for InventoryView {
@@ -122,6 +125,7 @@ impl Default for InventoryView {
             ]
             .into(),
             show_incomplete_sets: false,
+            sets: Default::default(),
             sets_requested: HashSet::new(),
             all_orders_requested: HashSet::new(),
             selected_set: None,
@@ -130,7 +134,6 @@ impl Default for InventoryView {
             bulk_selected: HashSet::new(),
             bulk_dialog: None,
             sell: None,
-            loadouts: Default::default(),
         }
     }
 }
@@ -349,10 +352,6 @@ impl InventoryView {
             self.selected_set = None;
         }
 
-        if self.tab == InventoryGroup::Loadouts {
-            self.loadouts.ui(ui, state, backend);
-            return;
-        }
         if self.tab == InventoryGroup::Sets {
             self.market_side_panel(ui, state, backend, settings.keep_spare_copies);
             self.sets_ui(ui, state, backend);
@@ -410,7 +409,7 @@ impl InventoryView {
         if self.tab == InventoryGroup::Everything {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(tr("Include")).size(11.5).color(TEXT_MUTED()));
-                for g in InventoryGroup::TABS.iter().filter(|g| !matches!(g, InventoryGroup::Everything | InventoryGroup::Sets | InventoryGroup::Loadouts)) {
+                for g in InventoryGroup::TABS.iter().filter(|g| !matches!(g, InventoryGroup::Everything | InventoryGroup::Sets)) {
                     let on = self.include.contains(g);
                     if kit::chip(ui, on, tr(g.label())).clicked() {
                         if on {
@@ -1133,10 +1132,9 @@ impl InventoryView {
         });
         ui.add_space(6.0);
         let q = self.search.trim().to_lowercase();
-        let sets: Vec<_> = full_sets::compute(inv, db, catalog, self.show_incomplete_sets)
-            .into_iter()
-            .filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q))
-            .collect();
+        let incomplete = self.show_incomplete_sets;
+        let all = self.sets.get(DataKey::of(state).with(u64::from(incomplete)), || full_sets::compute(inv, db, catalog, incomplete));
+        let sets: Vec<&full_sets::FullSet> = all.iter().filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q)).collect();
         if sets.is_empty() {
             kit::empty(ui, tr("No sets"), tr("No complete sets can be put together from the parts you own."));
             return;

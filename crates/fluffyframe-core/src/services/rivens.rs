@@ -270,6 +270,16 @@ impl DecodedStat {
     pub fn value_text(&self) -> String {
         card_text(self.value, self.multiplier, self.unit)
     }
+
+    /// The roll as a multiplier on the stat's base value: rolls span 0.9x to 1.1x.
+    pub fn roll_ratio(&self) -> f64 {
+        0.9 + 0.2 * self.roll.clamp(0.0, 1.0)
+    }
+
+    /// [`Self::roll_ratio`] as the game community writes it: "x1.04".
+    pub fn roll_ratio_text(&self) -> String {
+        format!("x{:.2}", self.roll_ratio())
+    }
 }
 
 /// A card value as printed: "+184.8%", "-10%", "x1.08", "+3.7".

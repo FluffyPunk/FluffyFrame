@@ -70,13 +70,12 @@ impl RunsView {
         summary(ui, runs);
         ui.add_space(10.0);
         let selected = self.selected.and_then(|at| runs.iter().find(|r| r.ended_at == at));
-        if let Some(run) = selected {
-            if clicked_away(ui, |ui| detail_panel(ui, run, db)) {
-                self.selected = None;
-            }
-            ui.add_space(10.0);
-        }
         self.history(ui, runs, db);
+        if let Some(run) = selected
+            && !detail_window(ui.ctx(), |ui| detail_panel(ui, run, db))
+        {
+            self.selected = None;
+        }
     }
 
     /// Saved runs, newest first; a click shows one in detail.
@@ -126,11 +125,11 @@ impl RunsView {
     }
 }
 
-/// Draws a run's detail card; true when it was clicked, which closes it
-/// like clicking its row again.
-pub(super) fn clicked_away(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> bool {
-    let rect = ui.scope(add).response.rect;
-    ui.interact(rect, ui.scope_id().with("run-detail"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+/// A run's detail in a popup over the view (one at a time); false once it's closed.
+pub(super) fn detail_window(ctx: &egui::Context, add: impl FnOnce(&mut Ui)) -> bool {
+    kit::popup(ctx, "run-detail", tr("Run details"), |ui| {
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, add);
+    })
 }
 
 /// A run's result as a pill.

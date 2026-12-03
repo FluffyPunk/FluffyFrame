@@ -29,16 +29,14 @@ enum Tab {
 enum Sort {
     #[default]
     Name,
-    Disposition,
     Rerolls,
     Grade,
     AttrGrade,
 }
 
 impl Sort {
-    const ALL: [(Sort, &'static str); 5] = [
+    const ALL: [(Sort, &'static str); 4] = [
         (Sort::Name, tkey("Name")),
-        (Sort::Disposition, tkey("Disposition")),
         (Sort::Rerolls, tkey("Rerolls")),
         (Sort::Grade, tkey("Grade")),
         (Sort::AttrGrade, tkey("Attribute grade")),
@@ -246,7 +244,6 @@ impl RivensView {
         list.sort_by(|(_, (ra, a)), (_, (rb, b))| {
             let ord = match self.sort {
                 Sort::Name => a.weapon_name.to_lowercase().cmp(&b.weapon_name.to_lowercase()).then(a.suffix.cmp(&b.suffix)),
-                Sort::Disposition => a.disposition.total_cmp(&b.disposition),
                 Sort::Rerolls => ra.rerolls.cmp(&rb.rerolls),
                 Sort::Grade => grade_rank(a.grade).cmp(&grade_rank(b.grade)),
                 Sort::AttrGrade => a.attr_grade.cmp(&b.attr_grade),
@@ -349,17 +346,6 @@ impl RivensView {
                 });
             });
         });
-    }
-}
-
-/// "●●●●○" (original: `dispoStars`).
-fn dispo_stars(d: f64) -> &'static str {
-    match d {
-        d if d >= 1.3 => "●●●●●",
-        d if d >= 1.1 => "●●●●○",
-        d if d >= 0.9 => "●●●○○",
-        d if d >= 0.7 => "●●○○○",
-        _ => "●○○○○",
     }
 }
 
@@ -496,8 +482,6 @@ impl RivensView {
             });
             ui.horizontal_wrapped(|ui| {
                 kit::pill(ui, &trf("{} Riven", &[&riven.riven_type]), TEXT_SECONDARY());
-                ui.label(RichText::new(format!("{} {:.2}", dispo_stars(d.disposition), d.disposition)).color(ACCENT()))
-                    .on_hover_text(trf("Disposition {}", &[&format!("{:.3}", d.disposition)]));
                 ui.label(RichText::new(trf("Rerolls {}", &[&riven.rerolls])).color(REROLL));
                 ui.label(RichText::new(trf("Rank {}/{}", &[&riven.rank, &MAX_RANK])).color(TEXT_SECONDARY()));
                 if riven.mastery_req > 0 {
@@ -534,7 +518,7 @@ impl RivensView {
                     });
                 });
 
-                // Stats with roll bars.
+                // Stats with their roll as a multiplier (x0.90 to x1.10, as the overlay shows it).
                 section_title(ui, tr("Attributes"));
                 for stat in &d.stats {
                     let color = if stat.positive { POSITIVE() } else { NEGATIVE() };
@@ -548,13 +532,8 @@ impl RivensView {
                             ui.label(RichText::new(&stat.name).size(14.5).color(TEXT()));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(RichText::new(stat.grade).family(theme::body_strong()).color(grade_color(stat.grade)));
-                                let quality = if stat.positive { stat.roll } else { 1.0 - stat.roll };
-                                ui.allocate_ui(vec2(140.0, 10.0), |ui| {
-                                    ui.set_width(140.0);
-                                    kit::progress(ui, quality as f32, color, 5.0);
-                                })
-                                .response
-                                .on_hover_text(trf("{}% of the roll range", &[&format!("{:.0}", quality * 100.0)]));
+                                ui.label(RichText::new(stat.roll_ratio_text()).family(theme::body_strong()).color(TEXT_SECONDARY()))
+                                    .on_hover_text(tr("The roll on the stat's base value: x0.90 (lowest) to x1.10 (highest)."));
                             });
                         });
                     });
