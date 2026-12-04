@@ -199,6 +199,7 @@ impl AppState {
                 crate::relic_overlay::update(self, backend);
             }
             Event::PriceQueue(n) => self.price_queue = n,
+            Event::PricesCleared => self.prices.clear(),
             Event::TopOrders { key, orders } => {
                 self.top_orders.insert(key, orders);
             }

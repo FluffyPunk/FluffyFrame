@@ -3,7 +3,8 @@
 //!
 //! Price = Σ(wa_price·volume) / Σ(volume) over the last 48h of closed sell
 //! statistics for the asked rank, skipping buckets more than 10× the live sell
-//! book's median (fake closes).
+//! book's median (fake closes), and capped at that median: nothing sells above
+//! what the live sellers ask.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -82,6 +83,17 @@ pub fn price_key(slug: &str, variant: Variant) -> String {
     }
 }
 
+/// Inverse of [`price_key`].
+pub fn parse_price_key(key: &str) -> Option<(String, Variant)> {
+    if let Some((slug, rank)) = key.split_once('#') {
+        return Some((slug.to_string(), Variant::Rank(rank.parse().ok()?)));
+    }
+    if let Some((slug, subtype)) = key.split_once('@') {
+        return Some((slug.to_string(), Variant::Subtype(relic_subtype(subtype)?)));
+    }
+    Some((key.to_string(), Variant::Base))
+}
+
 fn row_rank(row: &Value) -> Option<Option<u32>> {
     match row.get("mod_rank").or_else(|| row.get("rank")) {
         None | Some(Value::Null) => Some(None),
@@ -116,7 +128,9 @@ fn parse_time(row: &Value) -> Option<DateTime<Utc>> {
         .map(|d| d.with_timezone(&Utc))
 }
 
-fn reference_price(payload: &Value, rank: Variant, window_start: DateTime<Utc>) -> Option<f64> {
+/// Median of the live sell book's hourly medians over the last 48h: what the
+/// item is listed at right now.
+fn live_sell_median(payload: &Value, rank: Variant) -> Option<f64> {
     let live: Vec<f64> = payload
         .pointer("/statistics_live/48hours")
         .and_then(Value::as_array)
@@ -125,9 +139,11 @@ fn reference_price(payload: &Value, rank: Variant, window_start: DateTime<Utc>) 
         .filter(|r| r.get("order_type").and_then(Value::as_str) == Some("sell") && in_pool(r, rank))
         .filter_map(|r| r.get("median").and_then(Value::as_f64).filter(|m| *m > 0.0))
         .collect();
-    if !live.is_empty() {
-        return median(live);
-    }
+    median(live)
+}
+
+/// Median of older closed buckets, for spotting outliers when the live book is empty.
+fn history_median(payload: &Value, rank: Variant, window_start: DateTime<Utc>) -> Option<f64> {
     let history: Vec<f64> = payload
         .pointer("/statistics_closed/90days")
         .and_then(Value::as_array)
@@ -139,7 +155,11 @@ fn reference_price(payload: &Value, rank: Variant, window_start: DateTime<Utc>) 
     median(history)
 }
 
-/// The 48h closed-volume average from a v1 statistics response.
+/// The 48h closed-volume average from a v1 statistics response, capped at the
+/// live sell book's median: thin items close a handful of trades a day, and one
+/// overpriced close (Ammo Drum: a single 12p sale while dozens list at 1-5p)
+/// would otherwise become the item's value, though nobody can sell above what
+/// the cheaper sellers are asking.
 pub fn extract_average(json: &Value, rank: Variant, now: DateTime<Utc>) -> Option<(f64, f64)> {
     let payload = json.get("payload")?;
     let rows = payload.pointer("/statistics_closed/48hours")?.as_array()?;
@@ -158,7 +178,8 @@ pub fn extract_average(json: &Value, rank: Variant, now: DateTime<Utc>) -> Optio
     if samples.is_empty() {
         return None;
     }
-    let reference = reference_price(payload, rank, window_start);
+    let live = live_sell_median(payload, rank);
+    let reference = live.or_else(|| history_median(payload, rank, window_start));
     let (mut total, mut volume) = (0.0, 0.0);
     for (price, vol) in samples {
         if reference.is_some_and(|r| r > 0.0 && price > r * OUTLIER_FACTOR) {
@@ -167,8 +188,12 @@ pub fn extract_average(json: &Value, rank: Variant, now: DateTime<Utc>) -> Optio
         total += price * vol;
         volume += vol;
     }
+    if volume <= 0.0 {
+        return None;
+    }
+    let average = live.map_or(total / volume, |l| (total / volume).min(l));
     // Hundredths: bulk items trade below 1p each (Ayatan Cyan Star ~0.83p).
-    (volume > 0.0).then(|| (((total / volume) * 100.0).round() / 100.0, volume)).filter(|(a, _)| *a > 0.0)
+    Some(((average * 100.0).round() / 100.0, volume)).filter(|(a, _)| *a > 0.0)
 }
 
 /// Persistent price cache shared by all workers.
@@ -193,6 +218,13 @@ impl PriceCache {
 
     pub fn insert(&self, key: String, price: Price) {
         self.map.lock().unwrap().insert(key, price);
+    }
+
+    /// Empties the cache, in memory and on disk, and returns the keys it held.
+    pub fn clear(&self) -> Vec<String> {
+        let keys = std::mem::take(&mut *self.map.lock().unwrap()).into_keys().collect();
+        self.save();
+        keys
     }
 
     pub fn save(&self) {
@@ -238,6 +270,26 @@ mod tests {
     }
 
     #[test]
+    fn capped_at_live_sell_median() {
+        // Ammo Drum: one 12p close in 48h while R0 lists at 1-5p.
+        let now = Utc::now();
+        let t = |h: i64| (now - chrono::Duration::hours(h)).to_rfc3339();
+        let json = serde_json::json!({ "payload": {
+            "statistics_closed": { "48hours": [
+                { "datetime": t(20), "volume": 1, "wa_price": 12.0, "mod_rank": 0 }
+            ]},
+            "statistics_live": { "48hours": [
+                { "datetime": t(1), "order_type": "sell", "median": 1.0, "mod_rank": 0 },
+                { "datetime": t(2), "order_type": "sell", "median": 2.5, "mod_rank": 0 },
+                { "datetime": t(3), "order_type": "sell", "median": 5.0, "mod_rank": 0 },
+                { "datetime": t(1), "order_type": "sell", "median": 15.0, "mod_rank": 5 },
+                { "datetime": t(1), "order_type": "buy", "median": 0.5, "mod_rank": 0 }
+            ]}
+        }});
+        assert_eq!(extract_average(&json, Variant::Rank(0), now).unwrap().0, 2.5);
+    }
+
+    #[test]
     fn relic_refinements_and_sub_platinum_prices() {
         let now = Utc::now();
         let json = serde_json::json!({ "payload": { "statistics_closed": { "48hours": [
@@ -249,6 +301,9 @@ mod tests {
         assert_eq!(extract_average(&json, Variant::Subtype("intact"), now).unwrap().0, 5.0);
         assert_eq!(extract_average(&json, Variant::Subtype("flawless"), now).unwrap().0, 0.83, "kept below 1p");
         assert_eq!(price_key("lith_a1_relic", Variant::Subtype("radiant")), "lith_a1_relic@radiant");
+        for v in [Variant::Base, Variant::Rank(10), Variant::Subtype("radiant")] {
+            assert_eq!(parse_price_key(&price_key("x_y", v)), Some(("x_y".to_string(), v)));
+        }
     }
 
     #[test]

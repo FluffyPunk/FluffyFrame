@@ -115,6 +115,13 @@ pub fn icon_chip(ui: &mut Ui, selected: bool, icon: Option<ImageSource<'static>>
     ui.add(btn)
 }
 
+/// A muted "?" that explains the control beside it on hover.
+pub fn hint(ui: &mut Ui, text: &str) -> Response {
+    ui.add(egui::Label::new(RichText::new("?").strong().color(TEXT_MUTED())).sense(egui::Sense::hover()))
+        .on_hover_cursor(egui::CursorIcon::Help)
+        .on_hover_text(text)
+}
+
 /// Solid gold button.
 pub fn primary_button(ui: &mut Ui, text: &str) -> Response {
     ui.add(

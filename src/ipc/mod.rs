@@ -68,6 +68,8 @@ pub enum Event {
     GoodRolls(Arc<fluffyframe_core::services::riven_good_rolls::GoodRolls>),
     Prices(Vec<(String, Price)>),
     PriceQueue(usize),
+    /// The price cache was emptied; fresh prices follow as `Prices`.
+    PricesCleared,
     TopOrders { key: String, orders: TopOrders },
     MyOrders(Vec<Order>),
     Session(Option<Session>),
