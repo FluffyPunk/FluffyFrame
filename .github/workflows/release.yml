@@ -71,6 +71,7 @@ jobs:
           install -Dm644 assets/brand/icon-256.png "$root/share/icons/hicolor/256x256/apps/fyi.fluffypunk.fluffyframe.png"
           install -Dm644 assets/brand/icon-dark.svg "$root/share/icons/hicolor/scalable/apps/fyi.fluffypunk.fluffyframe.svg"
           install -Dm644 README.md "$root/README.md"
+          install -Dm644 LICENSE "$root/LICENSE"
           tar -czf "dist/$root.tar.gz" "$root"
           cargo deb --no-build --target ${{ matrix.target }} --output dist/
           cargo generate-rpm --target ${{ matrix.target }} --output dist/
