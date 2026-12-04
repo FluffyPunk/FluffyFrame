@@ -160,10 +160,42 @@ fn set_row(set: &full_sets::FullSet, db: &fluffyframe_core::services::item_datab
     }
 }
 
-/// A lettered circle on a card's image: "M" mastered, "V" vaulted.
+/// A lettered circle on a card's image: "M" mastered, "V" vaulted, "C" crafted.
 fn badge(ui: &Ui, center: egui::Pos2, letter: &str, color: egui::Color32) {
     ui.painter().circle(center, 8.0, alpha(color, 0.15), Stroke::new(1.0, color));
     ui.painter().text(center, egui::Align2::CENTER_CENTER, letter, FontId::new(9.5, theme::body_strong()), color);
+}
+
+/// A row's status markers as (letter, label, color): vaulted for relics and
+/// parts; for owned equipment, mastered at level 30; for a part of a warframe
+/// or weapon, whether the item it builds is mastered and whether one is built.
+fn markers(state: &AppState, r: &InventoryRow) -> Vec<(&'static str, &'static str, egui::Color32)> {
+    let mut out = Vec::new();
+    if r.vaulted {
+        out.push(("V", tr("Vaulted"), NEGATIVE()));
+    }
+    let parent = (r.group == InventoryGroup::Parts).then(|| state.parent(&r.unique_name)).flatten();
+    let mastered = match parent {
+        Some(p) => state.mastered.contains(p),
+        None => r.level.is_some_and(|l| l >= 30),
+    };
+    if mastered {
+        out.push(("M", tr("Mastered"), POSITIVE()));
+    }
+    if parent.is_some_and(|p| state.owned(p) > 0) {
+        out.push(("C", tr("Crafted"), INFO()));
+    }
+    out
+}
+
+/// [`badge`]s in a row from `start` (the first one's center), each naming its marker on hover.
+fn badges(ui: &Ui, start: egui::Pos2, markers: &[(&str, &str, egui::Color32)]) {
+    for (i, (letter, label, color)) in markers.iter().enumerate() {
+        let center = start + vec2(i as f32 * 20.0, 0.0);
+        badge(ui, center, letter, *color);
+        let rect = egui::Rect::from_center_size(center, vec2(16.0, 16.0));
+        ui.interact(rect, ui.next_auto_id().with(("marker", i)), Sense::hover()).on_hover_text(*label);
+    }
 }
 
 /// Orders the market panel lists per side at first, and adds per "Show more".
@@ -530,10 +562,7 @@ impl InventoryView {
                 FontId::new(14.0, theme::body_strong()),
                 POSITIVE(),
             );
-            if r.vaulted || mastered {
-                let (letter, color) = if r.vaulted { ("V", NEGATIVE()) } else { ("M", POSITIVE()) };
-                badge(ui, well.left_top() + vec2(16.0, 16.0), letter, color);
-            }
+            badges(ui, well.left_top() + vec2(16.0, 16.0), &markers(state, r));
             if bulk_on {
                 ui.painter().text(well.right_top() + vec2(-10.0, 8.0), egui::Align2::RIGHT_TOP, "✔", FontId::proportional(14.0), ACCENT());
             }
@@ -650,7 +679,15 @@ impl InventoryView {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.add(egui::Label::new(RichText::new(&r.name).family(theme::body_strong())).truncate());
-                    ui.label(RichText::new(tr(r.kind.label())).size(11.5).color(TEXT_MUTED()));
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(tr(r.kind.label())).size(11.5).color(TEXT_MUTED()));
+                        let markers = markers(state, r);
+                        if !markers.is_empty() {
+                            // Painted badges (as on cards) don't take layout space; reserve it.
+                            let (rect, _) = ui.allocate_exact_size(vec2(markers.len() as f32 * 20.0, 16.0), Sense::hover());
+                            badges(ui, rect.left_center() + vec2(8.0, 0.0), &markers);
+                        }
+                    });
                 });
             });
             list_cell(ui, widths[2], |ui| {
