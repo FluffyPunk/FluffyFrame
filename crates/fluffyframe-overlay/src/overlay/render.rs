@@ -270,9 +270,17 @@ fn draw_card(pixmap: &mut Pixmap, fonts: &Fonts, card: &super::Card, (x, y, w, h
     top += CARD_NAME_H * 2.0 * k;
     let value_px = CARD_VALUE_PX * k;
     let cy = top + CARD_VALUE_H * k / 2.0;
+    // Badges right-aligned on the values' row; the values stop short of them.
+    let gap = 4.0 * k;
+    let badges_w: f32 = card.markers.iter().map(|b| badge_width(fonts, &b.text, k) + gap).sum();
+    let mut bx = right - badges_w + gap;
+    for badge in &card.markers {
+        bx += draw_badge(pixmap, fonts, badge, (bx, cy), k) + gap;
+    }
+    let values_right = if card.markers.is_empty() { right } else { right - badges_w };
     let mut vx = left;
     for (text, color) in &card.values {
-        fonts.draw(pixmap, text, (vx, cy + value_px * 0.36), value_px, right, *color);
+        fonts.draw(pixmap, text, (vx, cy + value_px * 0.36), value_px, values_right, *color);
         vx += fonts.width(text, value_px) + 10.0 * k;
     }
 }
@@ -473,7 +481,7 @@ mod tests {
     #[test]
     fn a_panel_of_cards_is_as_wide_as_its_cards() {
         use crate::overlay::{Card, Line};
-        let card = |name: &str| Card { label: "Slot".into(), name: name.into(), values: vec![("14p".into(), TEXT)], best: false };
+        let card = |name: &str| Card { label: "Slot".into(), name: name.into(), values: vec![("14p".into(), TEXT)], markers: vec![], best: false };
         let panel = |n: usize| Panel { title: "Relic rewards".into(), lines: vec![Line::Cards((0..n).map(|i| card(&format!("Part {i}"))).collect())] };
         let fonts = barlow();
         let widths: Vec<u32> = (1..=4).map(|n| render(&panel(n), &fonts, 1.0, false).unwrap().width()).collect();

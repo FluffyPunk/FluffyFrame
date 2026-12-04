@@ -16,7 +16,7 @@ use super::need_inventory;
 use crate::components::{archon, format, ui as kit};
 use crate::ipc::{Backend, MarketCmd, PriceCmd};
 use crate::stores::derived::{DataKey, Derived};
-use crate::stores::{self, AppState};
+use crate::stores::{self, AppState, Marker};
 use crate::theme::{self, *};
 use crate::i18n::{tr, trf, trn};
 
@@ -166,35 +166,34 @@ fn badge(ui: &Ui, center: egui::Pos2, letter: &str, color: egui::Color32) {
     ui.painter().text(center, egui::Align2::CENTER_CENTER, letter, FontId::new(9.5, theme::body_strong()), color);
 }
 
-/// A row's status markers as (letter, label, color): vaulted for relics and
-/// parts; for owned equipment, mastered at level 30; for a part of a warframe
-/// or weapon, whether the item it builds is mastered and whether one is built.
-fn markers(state: &AppState, r: &InventoryRow) -> Vec<(&'static str, &'static str, egui::Color32)> {
+/// A row's status markers: for a part, those of [`AppState::part_markers`];
+/// otherwise vaulted (relics) and, for owned equipment, mastered at level 30.
+fn markers(state: &AppState, r: &InventoryRow) -> Vec<Marker> {
+    if r.group == InventoryGroup::Parts {
+        return state.part_markers(&r.unique_name);
+    }
     let mut out = Vec::new();
     if r.vaulted {
-        out.push(("V", tr("Vaulted"), NEGATIVE()));
+        out.push(Marker::Vaulted);
     }
-    let parent = (r.group == InventoryGroup::Parts).then(|| state.parent(&r.unique_name)).flatten();
-    let mastered = match parent {
-        Some(p) => state.mastered.contains(p),
-        None => r.level.is_some_and(|l| l >= 30),
-    };
-    if mastered {
-        out.push(("M", tr("Mastered"), POSITIVE()));
-    }
-    if parent.is_some_and(|p| state.owned(p) > 0) {
-        out.push(("C", tr("Crafted"), INFO()));
+    if r.level.is_some_and(|l| l >= 30) {
+        out.push(Marker::Mastered);
     }
     out
 }
 
 /// [`badge`]s in a row from `start` (the first one's center), each naming its marker on hover.
-fn badges(ui: &Ui, start: egui::Pos2, markers: &[(&str, &str, egui::Color32)]) {
-    for (i, (letter, label, color)) in markers.iter().enumerate() {
+fn badges(ui: &Ui, start: egui::Pos2, markers: &[Marker]) {
+    for (i, m) in markers.iter().enumerate() {
         let center = start + vec2(i as f32 * 20.0, 0.0);
-        badge(ui, center, letter, *color);
+        let color = match m {
+            Marker::Vaulted => NEGATIVE(),
+            Marker::Mastered => POSITIVE(),
+            Marker::Crafted => INFO(),
+        };
+        badge(ui, center, m.letter(), color);
         let rect = egui::Rect::from_center_size(center, vec2(16.0, 16.0));
-        ui.interact(rect, ui.next_auto_id().with(("marker", i)), Sense::hover()).on_hover_text(*label);
+        ui.interact(rect, ui.next_auto_id().with(("marker", i)), Sense::hover()).on_hover_text(m.label());
     }
 }
 

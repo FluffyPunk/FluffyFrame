@@ -27,6 +27,33 @@ use fluffyframe_core::services::world_state::WorldState;
 
 use crate::ipc::{Backend, Event, PriceCmd, ToastKind};
 
+/// A status marker shown on items as a lettered badge (inventory, relic overlay).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Marker {
+    Vaulted,
+    Mastered,
+    /// The item a part builds is owned.
+    Crafted,
+}
+
+impl Marker {
+    pub fn letter(self) -> &'static str {
+        match self {
+            Marker::Vaulted => "V",
+            Marker::Mastered => "M",
+            Marker::Crafted => "C",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Marker::Vaulted => crate::i18n::tr("Vaulted"),
+            Marker::Mastered => crate::i18n::tr("Mastered"),
+            Marker::Crafted => crate::i18n::tr("Crafted"),
+        }
+    }
+}
+
 pub struct Toast {
     pub kind: ToastKind,
     pub text: String,
@@ -85,6 +112,8 @@ pub struct AppState {
     pub syndicate_offers_requested: bool,
     /// Relic families absent from the live drop tables; `None` until drops load.
     pub vaulted_relics: Option<HashSet<String>>,
+    /// Relic rewards (and what their blueprints build) whose relics are all vaulted.
+    pub vaulted_parts: HashSet<String>,
     pub helper: HelperStatus,
     pub ee_log: Option<PathBuf>,
     pub logged_in: bool,
@@ -284,13 +313,21 @@ impl AppState {
 
     fn recompute_vaulted(&mut self) {
         let (Some(db), Some(drops)) = (&self.db, &self.drops) else { return };
-        let vaulted = db
-            .relics
-            .values()
-            .filter(|r| r.refinement == fluffyframe_core::services::item_database::Refinement::Intact)
-            .filter(|r| drops.lookup(&format!("{} Relic", r.name)).is_empty())
-            .map(|r| r.family.clone())
-            .collect();
+        let intact = || db.relics.values().filter(|r| r.refinement == fluffyframe_core::services::item_database::Refinement::Intact);
+        let vaulted: HashSet<String> =
+            intact().filter(|r| drops.lookup(&format!("{} Relic", r.name)).is_empty()).map(|r| r.family.clone()).collect();
+        // A part is vaulted when all the relics it (or its blueprint) drops from are.
+        let mut sources: HashMap<&str, Vec<&str>> = HashMap::new();
+        for r in intact() {
+            for w in &r.rewards {
+                sources.entry(w.unique_name.as_str()).or_default().push(r.family.as_str());
+                if let Some(recipe) = db.recipes.get(&w.unique_name) {
+                    sources.entry(recipe.result_type.as_str()).or_default().push(r.family.as_str());
+                }
+            }
+        }
+        self.vaulted_parts =
+            sources.into_iter().filter(|(_, fams)| fams.iter().all(|f| vaulted.contains(*f))).map(|(u, _)| u.to_string()).collect();
         self.vaulted_relics = Some(vaulted);
     }
 
@@ -317,22 +354,10 @@ impl AppState {
             .collect();
         // A relic is vaulted when no mission drops it; a part when all its relics are.
         if let Some(vaulted) = &self.vaulted_relics {
-            let mut sources: HashMap<&str, Vec<&str>> = HashMap::new();
-            for r in db.relics.values().filter(|r| r.refinement == fluffyframe_core::services::item_database::Refinement::Intact) {
-                for w in &r.rewards {
-                    sources.entry(w.unique_name.as_str()).or_default().push(r.family.as_str());
-                }
-            }
             for row in &mut self.rows {
                 row.vaulted = match db.relics.get(&row.unique_name) {
                     Some(relic) => vaulted.contains(&relic.family),
-                    None => {
-                        let mut fams: Vec<&str> = sources.get(row.unique_name.as_str()).cloned().unwrap_or_default();
-                        if let Some(bp) = db.recipe_by_result.get(&row.unique_name) {
-                            fams.extend(sources.get(bp.as_str()).cloned().unwrap_or_default());
-                        }
-                        !fams.is_empty() && fams.iter().all(|f| vaulted.contains(*f))
-                    }
+                    None => self.vaulted_parts.contains(&row.unique_name),
                 };
             }
         }
@@ -383,6 +408,24 @@ impl AppState {
     /// The equipment `unique` belongs to, if it is a part.
     pub fn parent(&self, unique: &str) -> Option<&String> {
         self.parents.get(unique)
+    }
+
+    /// Markers of a part or blueprint (owned or not): vaulted, and whether the
+    /// warframe or weapon it builds is mastered or built.
+    pub fn part_markers(&self, unique: &str) -> Vec<Marker> {
+        let mut out = Vec::new();
+        if self.vaulted_parts.contains(unique) {
+            out.push(Marker::Vaulted);
+        }
+        if let Some(parent) = self.parent(unique) {
+            if self.mastered.contains(parent) {
+                out.push(Marker::Mastered);
+            }
+            if self.owned(parent) > 0 {
+                out.push(Marker::Crafted);
+            }
+        }
+        out
     }
 
     /// Owned count of `unique` (any rank) from the classified rows.
