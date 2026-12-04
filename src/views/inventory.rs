@@ -211,21 +211,6 @@ fn list_cell(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// Header of the Rows layout, aligned with [`InventoryView::list_row`] inside
-/// `kit::grid_sections` (which reserves 14px for the scrollbar).
-fn list_header(ui: &mut Ui) {
-    let width = ui.available_width() - 14.0 - LIST_PAD * 2.0;
-    let widths = list_widths(width, ui.spacing().item_spacing.x);
-    ui.horizontal(|ui| {
-        ui.add_space(LIST_PAD - ui.spacing().item_spacing.x);
-        for (t, w) in ["", tr("Item"), tr("Owned"), tr("Price"), tr("Total"), tr("Ducats")].into_iter().zip(widths) {
-            list_cell(ui, w, |ui| {
-                kit::caption(ui, t);
-            });
-        }
-    });
-}
-
 /// Height of [`InventoryView::item_card`] for its content, so grid rows size
 /// to their tallest card like the original's CSS grid: equipment (no market
 /// boxes, no rank bar) is shorter than a ranked mod. Measured from the layout:
@@ -458,7 +443,7 @@ impl InventoryView {
         let reveal = self.selected.as_deref().and_then(|k| rows.iter().position(|r| row_key(r) == k));
         if settings.inventory_rows {
             if !rows.is_empty() {
-                list_header(ui);
+                self.list_header(ui);
             }
             sections.push(
                 kit::GridSection::new(f32::MAX, LIST_ROW_H, rows.len(), |ui, i| {
@@ -599,6 +584,45 @@ impl InventoryView {
             });
         });
         resp.clicked()
+    }
+
+    /// Header of the Rows layout, aligned with [`Self::list_row`] inside
+    /// `kit::grid_sections` (which reserves 14px for the scrollbar). Clicking a
+    /// column sorts by it; clicking the sorted column again flips the direction.
+    fn list_header(&mut self, ui: &mut Ui) {
+        let width = ui.available_width() - 14.0 - LIST_PAD * 2.0;
+        let widths = list_widths(width, ui.spacing().item_spacing.x);
+        let columns = [
+            ("", None),
+            (tr("Item"), Some(Sort::Name)),
+            (tr("Owned"), Some(Sort::Count)),
+            (tr("Price"), Some(Sort::Price)),
+            (tr("Total"), Some(Sort::Total)),
+            (tr("Ducats"), Some(Sort::Ducats)),
+        ];
+        ui.horizontal(|ui| {
+            ui.add_space(LIST_PAD - ui.spacing().item_spacing.x);
+            for ((t, sort), w) in columns.into_iter().zip(widths) {
+                list_cell(ui, w, |ui| {
+                    let Some(sort) = sort else {
+                        kit::caption(ui, t);
+                        return;
+                    };
+                    let active = self.sort == sort;
+                    let text = if active { format!("{t} {}", if self.descending { "⬇" } else { "⬆" }) } else { t.to_owned() };
+                    let resp = kit::caption(ui, &text).interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if resp.clicked() {
+                        if active {
+                            self.descending = !self.descending;
+                        } else {
+                            // Names read A-Z; numbers are most useful biggest first.
+                            self.sort = sort;
+                            self.descending = sort != Sort::Name;
+                        }
+                    }
+                });
+            }
+        });
     }
 
     /// One row of the Rows layout; returns true when clicked.
