@@ -1621,6 +1621,7 @@ dependencies = [
  "global-hotkey",
  "image",
  "log",
+ "pollster",
  "rfd",
  "serde",
  "serde_json",
