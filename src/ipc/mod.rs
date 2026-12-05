@@ -83,6 +83,10 @@ pub enum Event {
     ArbiRun(fluffyframe_core::services::arbi_run::ArbiRun),
     /// A finished arbitration, saved to the run log.
     ArbiRunSaved(fluffyframe_core::services::arbi_run::ArbiRecord),
+    /// Arbitrations read from a saved EE.log that weren't saved yet.
+    ArbiRunsImported(Vec<fluffyframe_core::services::arbi_run::ArbiRecord>),
+    /// A saved arbitration changed (the Vitus the player got from it).
+    ArbiRunUpdated(fluffyframe_core::services::arbi_run::ArbiRecord),
     /// The Profit-Taker run in play, as it changes (the kill included);
     /// `None` once it was aborted.
     ProfitTaker(Option<fluffyframe_core::services::pt_run::PtRecord>),

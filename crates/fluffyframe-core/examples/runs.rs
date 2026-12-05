@@ -7,12 +7,11 @@
 //! Without a path it reads the game's current EE.log (as the app finds it).
 //! Runs still in progress at the log's end aren't printed.
 
-use fluffyframe_core::services::arbi_run::ArbiRecord;
-use fluffyframe_core::services::ee_log_monitor::LineParser;
+use fluffyframe_core::services::arbi_run::{ArbiRecord, CADENCE_EDGES, LUCK_LEVELS, words};
 use fluffyframe_core::services::ee_log_path;
 use fluffyframe_core::services::eidolon_run::{CAPSHOT_LOCKOUT, EidolonRecord, LIMB_LOCKOUT};
 use fluffyframe_core::services::pt_run::{PhaseKind, PtRecord};
-use fluffyframe_core::services::run_tracker::{Finished, RunTracker};
+use fluffyframe_core::services::run_tracker::{Finished, read_log};
 
 fn main() {
     let path = std::env::args().nth(1).map(Into::into).or_else(|| ee_log_path::resolve(None));
@@ -23,26 +22,16 @@ fn main() {
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
     println!("{}\n", path.display());
 
-    let mut parser = LineParser::default();
-    let mut tracker = RunTracker::default();
-    let now = chrono::Utc::now();
-    let mut runs = 0;
-    for line in String::from_utf8_lossy(&bytes).lines() {
-        let mut events = Vec::new();
-        parser.handle(line.trim_end_matches('\r'), &mut events);
-        for ev in events {
-            for done in tracker.apply(&ev, now).finished {
-                runs += 1;
-                match done {
-                    Finished::Arbitration(r) => arbitration(&r),
-                    Finished::ProfitTaker(r) => profit_taker(&r),
-                    Finished::Eidolons(r) => eidolons(&r),
-                }
-                println!();
-            }
+    let runs = read_log(&String::from_utf8_lossy(&bytes), chrono::Utc::now());
+    for done in &runs {
+        match done {
+            Finished::Arbitration(r) => arbitration(r),
+            Finished::ProfitTaker(r) => profit_taker(r),
+            Finished::Eidolons(r) => eidolons(r),
         }
+        println!();
     }
-    println!("{runs} finished run(s)");
+    println!("{} finished run(s)", runs.len());
 }
 
 /// Seconds as "8.111s" or "2:29.052".
@@ -55,11 +44,33 @@ fn opt(secs: Option<f64>) -> String {
 }
 
 fn arbitration(r: &ArbiRecord) {
-    println!("== Arbitration: {} [{}]", r.name.as_deref().unwrap_or(&r.node), if r.completed { "completed" } else { "aborted" });
-    println!("duration          {}  (level loaded → run end)", t(r.duration));
+    let num = |n: Option<f64>| n.map_or("—".into(), |n| format!("{n:.1}"));
+    println!("== Arbitration: {} [{}] ended {}", r.name.as_deref().unwrap_or(&r.node), if r.completed { "completed" } else { "aborted" }, r.ended_at);
+    println!("tileset           {}", r.tileset.as_deref().map(words).unwrap_or_default());
+    println!("loaded → end      {}", t(r.duration));
+    println!("total             {}  (mission start {} → extraction {})", t(r.total_secs()), opt(r.mission_start), opt(r.extracted));
+    println!("active            {}  (total − breaks between waves/rounds: {:?})", t(r.active_secs()), r.pauses);
     println!("drones            {} spawned, {} despawned (unseen 20 s)", r.drones.len(), r.despawned);
-    println!("per hour          {}  (drones × 3600 / duration)", r.drones_per_hour().map_or("—".into(), |n| format!("{n:.1}")));
+    println!("per hour          {}  (drones × 3600 / active)", num(r.drones_per_hour()));
     println!("average gap       {}  ((last spawn − first spawn) / (drones − 1))", opt(r.mean_interval()));
+    println!("enemies           {}  (drones included; companions, allies and agents that never tick left out)", r.enemies.map_or("—".into(), |n| n.to_string()));
+    println!("per minute        {}  (enemies × 60 / active)", num(r.enemies_per_minute()));
+    println!("per drone         {}", num(r.enemies_per_drone()));
+    let phases: Vec<String> = r.rotation_phases().iter().map(|p| format!("{}→{} ({})", t(p.0), t(p.1), t(p.2))).collect();
+    println!("rotations         {}  [{}]", r.rotations.len(), phases.join(", "));
+    println!("  drones in each  {:?}; enemies in each {:?}", r.drones_per_rotation(), r.enemies_per_rotation);
+    let c = r.cadence();
+    let shares: Vec<String> = c.shares.iter().zip(CADENCE_EDGES.iter().map(|e| format!("<{e}s")).chain(["12s+".into()])).map(|(s, l)| format!("{l} {:.1}%", s * 100.0)).collect();
+    println!("cadence           {}; dry ≥12s {:.1}%; peak/10s {}", shares.join(", "), c.dry * 100.0, c.peak_10s);
+    let sat = r.saturation("Survival");
+    let rows: Vec<String> = sat.rows.iter().map(|(l, s)| format!("{l} {:.1}%", s * 100.0)).collect();
+    println!("saturation        {}  ({}+: {:.1}%, coverage {:.1}%; Survival's scale)", rows.join(", "), sat.threshold, sat.above * 100.0, sat.coverage * 100.0);
+    let comp: Vec<String> = r.composition.iter().map(|(a, n)| format!("{} {n}", words(a))).collect();
+    println!("composition       {}", comp.join(", "));
+    if let Some(v) = r.vitus() {
+        let levels: Vec<String> = LUCK_LEVELS.iter().enumerate().map(|(i, (_, chance))| format!("{chance} {}", v.at(i))).collect();
+        println!("vitus             ≈{:.1} ± {:.1}: {}  (booster on, blessing fresh at the start)", v.mean, v.spread, levels.join(", "));
+    }
     let times: Vec<String> = r.drones.iter().map(|d| t(*d)).collect();
     println!("spawn times       {}", times.join(" "));
 }

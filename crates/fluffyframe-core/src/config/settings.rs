@@ -96,6 +96,8 @@ pub struct Settings {
     pub notify_whispers: bool,
     pub notify_trades: bool,
     pub notify_arbitrations: bool,
+    /// The Runs view lists only arbitrations that were extracted from.
+    pub runs_completed_only: bool,
     pub notify_fissures: bool,
     /// Arbitration nodes (`SolNode…`) that raise a notification when scheduled.
     pub arbi_favorites: Vec<String>,
@@ -225,6 +227,7 @@ impl Default for Settings {
             notify_whispers: true,
             notify_trades: true,
             notify_arbitrations: true,
+            runs_completed_only: false,
             notify_fissures: false,
             arbi_favorites: Vec::new(),
             cycle_alerts: Vec::new(),

@@ -85,12 +85,11 @@ pub enum LogEvent {
     RelicRewardsClosed,
     /// The game's language (`en`, `de`, `ru`…), which its item names are in.
     GameLanguage(String),
-    /// An arbitration's level connected (log time; see [`super::arbi_run`]).
-    ArbitrationStarted { at: f64, node: String, name: Option<String> },
-    /// An arbitration shield drone spawned (log time). Only the host logs it.
-    ArbiDroneSpawned(f64),
-    /// The game removed a drone that saw no player for 20 s (log time).
-    ArbiDroneDespawned(f64),
+    /// An arbitration's level connected (log time; see [`super::arbi_run`]),
+    /// and its tileset's folder.
+    ArbitrationStarted { at: f64, node: String, name: Option<String>, tileset: Option<String> },
+    /// A step of the arbitration being played (log time).
+    Arbi(f64, super::arbi_run::ArbiStep),
     /// A step of an Eidolon hunt (log time; see [`super::eidolon_run`]).
     Eidolon(f64, super::eidolon_run::EidolonEvent),
     /// A step of a Profit-Taker fight (log time; see [`super::pt_run`]).
@@ -140,10 +139,6 @@ const ARBITRATION_SUFFIX: &str = "_EliteAlert";
 const MISSION_NAME: &str = "ThemedSquadOverlay.lua: Mission name: ";
 /// A level (mission, hub or ship) finished loading: the picked mission starts.
 const LEVEL_CONNECTED: &str = "Game successfully connected to: ";
-/// The host's AI creating a drone (`AI [Info]: OnAgentCreated /Npc/CorpusEliteShieldDroneAgent14 Live 9 …`).
-const DRONE_CREATED: &str = "OnAgentCreated /Npc/CorpusEliteShieldDroneAgent";
-/// `Arbitration.lua: Destroying CorpusEliteShieldDroneAvatar38 for not seeing a player for 20sec, …`
-const DRONE_DESPAWNED: &str = "Arbitration.lua: Destroying ";
 
 /// A mission's end screen (any mission, completed or aborted)…
 const MISSION_END: &str = "Sys [Info]: EOM missionLocationUnlocked=";
@@ -364,7 +359,13 @@ impl LineParser {
             let node = self.squad_mission.as_deref().and_then(|m| m.strip_suffix(ARBITRATION_SUFFIX));
             self.in_arbitration = node.is_some();
             if let (Some(node), Some(at)) = (node, line_time(line)) {
-                out.push(LogEvent::ArbitrationStarted { at, node: node.to_string(), name: self.mission_name.take() });
+                // `…/Infestation/InfestedCorpusShipSurvival/VIZ.lp ]===`: the level's folder.
+                let tileset = line.split_whitespace().find(|w| w.starts_with("/Lotus/Levels/")).and_then(|path| {
+                    let mut parts = path.rsplit('/');
+                    parts.next();
+                    parts.next().filter(|p| !p.is_empty()).map(str::to_string)
+                });
+                out.push(LogEvent::ArbitrationStarted { at, node: node.to_string(), name: self.mission_name.take(), tileset });
             }
         } else if line.contains(MISSION_END) || line.contains(MISSION_ABORT) {
             // An abort logs its line, then the mission's end: the first one
@@ -376,12 +377,9 @@ impl LineParser {
             }
         } else if self.in_arbitration
             && let Some(at) = line_time(line)
+            && let Some(step) = super::arbi_run::step(line)
         {
-            if line.contains(DRONE_CREATED) {
-                out.push(LogEvent::ArbiDroneSpawned(at));
-            } else if line.contains(DRONE_DESPAWNED) {
-                out.push(LogEvent::ArbiDroneDespawned(at));
-            }
+            out.push(LogEvent::Arbi(at, step));
         }
     }
 
@@ -748,6 +746,7 @@ fn debug_lines(text: &str) -> impl Iterator<Item = &str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::arbi_run::ArbiStep;
 
     #[test]
     fn finds_an_earlier_login() {
@@ -789,17 +788,17 @@ mod tests {
                 matches!(
                     e,
                     LogEvent::ArbitrationStarted { .. }
-                        | LogEvent::ArbiDroneSpawned(_)
-                        | LogEvent::ArbiDroneDespawned(_)
+                        | LogEvent::Arbi(..)
                         | LogEvent::ArbitrationEnded { .. }
                 )
             })
             .collect();
         assert_eq!(arbi.len(), 4);
-        assert!(matches!(&arbi[0], LogEvent::ArbitrationStarted { at, node, name }
-            if *at == 398.055 && node == "ClanNode21" && name.as_deref() == Some("Kelashin (Neptune) - Arbitration")));
-        assert!(matches!(arbi[1], LogEvent::ArbiDroneSpawned(t) if t == 413.161));
-        assert!(matches!(arbi[2], LogEvent::ArbiDroneDespawned(t) if t == 473.162));
+        assert!(matches!(&arbi[0], LogEvent::ArbitrationStarted { at, node, name, tileset }
+            if *at == 398.055 && node == "ClanNode21" && name.as_deref() == Some("Kelashin (Neptune) - Arbitration")
+                && tileset.as_deref() == Some("InfestedCorpusShipSurvival")));
+        assert!(matches!(&arbi[1], LogEvent::Arbi(t, ArbiStep::Spawn(s)) if *t == 413.161 && s.is_drone()));
+        assert!(matches!(arbi[2], LogEvent::Arbi(t, ArbiStep::DroneDespawned) if t == 473.162));
         assert!(matches!(arbi[3], LogEvent::ArbitrationEnded { at, completed: true } if at == 1960.384));
     }
 

@@ -11,15 +11,19 @@ use crossbeam_channel::{Receiver, Sender, select, unbounded};
 use fluffyframe_core::services::ee_log_monitor::{self, LogEvent, TradeKind};
 use fluffyframe_core::services::notifications;
 use fluffyframe_core::services::run_log::RunLog;
-use fluffyframe_core::services::run_tracker::{Finished, RunTracker};
+use fluffyframe_core::services::run_tracker::{Finished, RunTracker, read_log};
 use fluffyframe_core::services::trade_tracker::{TradeEvent, TradeLog};
 
-use super::{Emitter, Event, InventoryCmd, RewardCmd, Shared};
+use super::{Emitter, Event, InventoryCmd, RewardCmd, Shared, ToastKind};
 use crate::i18n::{tr, trf};
 
 pub enum LogCmd {
     /// The EE.log path setting changed.
     Restart,
+    /// Read a saved EE.log and keep the arbitrations in it not kept yet.
+    ImportArbitrations(std::path::PathBuf),
+    /// The Vitus Essence the player got from the arbitration that ended then.
+    SetActualVitus { ended_at: chrono::DateTime<Utc>, vitus: Option<u32> },
 }
 
 pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventory: Sender<InventoryCmd>, rewards: Sender<RewardCmd>) {
@@ -52,6 +56,13 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventor
                 }
                 recv(rx) -> cmd => match cmd {
                     Ok(LogCmd::Restart) => break true,
+                    Ok(LogCmd::ImportArbitrations(path)) => import_arbitrations(&emitter, &mut runs, &path),
+                    Ok(LogCmd::SetActualVitus { ended_at, vitus }) => {
+                        if let Some(run) = runs.set_actual_vitus(ended_at, vitus) {
+                            emitter.emit(Event::ArbiRunUpdated(run.clone()));
+                            runs.save();
+                        }
+                    }
                     Err(_) => break false,
                 },
             }
@@ -140,12 +151,43 @@ fn handle(
         }
         LogEvent::Attached(_)
         | LogEvent::ArbitrationStarted { .. }
-        | LogEvent::ArbiDroneSpawned(_)
-        | LogEvent::ArbiDroneDespawned(_)
+        | LogEvent::Arbi(..)
         | LogEvent::ArbitrationEnded { .. }
         | LogEvent::ProfitTaker(..)
         | LogEvent::Eidolon(..) => {}
     }
+}
+
+/// Keeps a saved log's arbitrations (arbi.guide's "Analyze EE.log") and says
+/// how many were new.
+fn import_arbitrations(emitter: &Emitter, runs: &mut RunLog, path: &std::path::Path) {
+    let text = match std::fs::read(path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(e) => {
+            emitter.toast(ToastKind::Error, trf("Couldn't read {}: {}", &[&path.display(), &e]));
+            return;
+        }
+    };
+    // Without the log's clock line, its runs are stamped from when it was last written.
+    let written = std::fs::metadata(path).and_then(|m| m.modified()).map(chrono::DateTime::<Utc>::from).unwrap_or_else(|_| Utc::now());
+    let found: Vec<_> = read_log(&text, written)
+        .into_iter()
+        .filter_map(|done| match done {
+            Finished::Arbitration(r) => Some(r),
+            _ => None,
+        })
+        .collect();
+    let total = found.len();
+    let added = runs.merge_arbitrations(found);
+    if !added.is_empty() {
+        runs.save();
+    }
+    let new = added.len();
+    if new > 0 {
+        emitter.emit(Event::ArbiRunsImported(added));
+    }
+    let kind = if total == 0 { ToastKind::Info } else { ToastKind::Success };
+    emitter.toast(kind, trf("{0} arbitrations in the log, {1} new", &[&total, &new]));
 }
 
 /// Saves a finished run and tells the UI.

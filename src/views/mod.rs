@@ -17,6 +17,7 @@ mod riven_calc;
 mod riven_finder;
 mod rivens;
 mod runs;
+mod runs_arbi;
 mod runs_eidolon;
 mod runs_pt;
 mod settings;
@@ -157,7 +158,7 @@ impl Views {
             ViewName::Mastery => self.mastery.ui(ui, state),
             ViewName::Stats => self.stats.ui(ui, state),
             ViewName::World => self.world.ui(ui, state, backend),
-            ViewName::Runs => self.runs.ui(ui, state),
+            ViewName::Runs => self.runs.ui(ui, state, backend),
             ViewName::Syndicates => self.syndicates.ui(ui, state, backend),
             ViewName::Market => self.market.ui(ui, state, backend),
             ViewName::Relics => self.relics.ui(ui, state, backend),

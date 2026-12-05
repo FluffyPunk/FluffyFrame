@@ -33,8 +33,40 @@ impl RunLog {
         }
     }
 
+    /// Keeps the list in the order the runs ended: a saved log's are older.
     pub fn add_arbitration(&mut self, record: ArbiRecord) {
-        push_capped(&mut self.arbitrations, record);
+        let at = self.arbitrations.partition_point(|r| r.ended_at <= record.ended_at);
+        self.arbitrations.insert(at, record);
+        if self.arbitrations.len() > MAX_RUNS {
+            let drop = self.arbitrations.len() - MAX_RUNS;
+            self.arbitrations.drain(..drop);
+        }
+    }
+
+    /// Adds a saved log's arbitrations that aren't kept yet: the same node
+    /// ending within two minutes is the same run (the app stamps a run when
+    /// its end reaches it, a log read later from the log's own clock).
+    /// Returns the ones added.
+    pub fn merge_arbitrations(&mut self, found: Vec<ArbiRecord>) -> Vec<ArbiRecord> {
+        let mut added = Vec::new();
+        for record in found {
+            let known = self
+                .arbitrations
+                .iter()
+                .any(|r| r.node == record.node && (r.ended_at - record.ended_at).num_seconds().abs() <= 120);
+            if !known {
+                self.add_arbitration(record.clone());
+                added.push(record);
+            }
+        }
+        added
+    }
+
+    /// Sets the Vitus the player got from the run that ended at `ended_at`.
+    pub fn set_actual_vitus(&mut self, ended_at: chrono::DateTime<chrono::Utc>, vitus: Option<u32>) -> Option<&ArbiRecord> {
+        let run = self.arbitrations.iter_mut().find(|r| r.ended_at == ended_at)?;
+        run.actual_vitus = vitus;
+        Some(run)
     }
 
     pub fn add_profit_taker(&mut self, record: PtRecord) {

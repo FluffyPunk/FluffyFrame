@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use fluffyframe_core::config::settings::{OverlayKind, Settings};
 use fluffyframe_core::services::api_helper_runner::HelperStatus;
-use fluffyframe_core::services::arbi_run::ArbiRun;
+use fluffyframe_core::services::arbi_run::{ArbiRun, VitusWatch};
 use fluffyframe_core::services::run_log::RunLog;
 use fluffyframe_core::services::arbi_schedule::ArbiSchedule;
 use fluffyframe_core::services::drop_data::DropIndex;
@@ -87,6 +87,8 @@ pub struct AppState {
     pub arbi_run: Option<ArbiRun>,
     /// Finished runs for the run analyzer.
     pub runs: RunLog,
+    /// Fills in the Vitus each arbitration gave from the inventory reads around it.
+    pub vitus_watch: VitusWatch,
     /// The Profit-Taker run in play (or just killed), from EE.log.
     pub pt_run: Option<fluffyframe_core::services::pt_run::PtRecord>,
     /// The fight panel the overlay last showed (see [`crate::pt_overlay`]).
@@ -203,6 +205,12 @@ impl AppState {
                 self.rebuild_rows(backend);
             }
             Event::Inventory(inv) => {
+                if let Some((ended_at, vitus)) = self.vitus_watch.inventory(inv.currencies.vitus) {
+                    let unset = self.runs.arbitrations.iter().any(|r| r.ended_at == ended_at && r.actual_vitus.is_none());
+                    if unset {
+                        backend.log(crate::ipc::LogCmd::SetActualVitus { ended_at, vitus: Some(vitus) });
+                    }
+                }
                 self.stats.record(&inv.currencies, chrono::Local::now());
                 self.stats.save();
                 self.inventory = Some(inv);
@@ -267,8 +275,7 @@ impl AppState {
                     LogEvent::RelicRewardsClosed => crate::relic_overlay::closed(self, backend),
                     LogEvent::GameLanguage(language) => self.game_language = Some(language),
                     LogEvent::ArbitrationStarted { .. }
-                    | LogEvent::ArbiDroneSpawned(_)
-                    | LogEvent::ArbiDroneDespawned(_)
+                    | LogEvent::Arbi(..)
                     | LogEvent::ArbitrationEnded { .. }
                     | LogEvent::ProfitTaker(..)
                     | LogEvent::Eidolon(..) => {}
@@ -287,10 +294,20 @@ impl AppState {
                 }
             }
             Event::ArbiRun(run) => {
+                self.vitus_watch.run(&run, self.inventory.as_ref().map(|i| i.currencies.vitus));
                 self.arbi_run = Some(run);
                 crate::arbi_overlay::update(self, backend);
             }
-            Event::ArbiRunSaved(record) => self.runs.add_arbitration(record),
+            Event::ArbiRunSaved(record) => {
+                self.vitus_watch.saved(&record);
+                self.runs.add_arbitration(record);
+            }
+            Event::ArbiRunsImported(records) => records.into_iter().for_each(|r| self.runs.add_arbitration(r)),
+            Event::ArbiRunUpdated(record) => {
+                if let Some(run) = self.runs.arbitrations.iter_mut().find(|r| r.ended_at == record.ended_at) {
+                    *run = record;
+                }
+            }
             Event::PtRunSaved(record) => self.runs.add_profit_taker(record),
             Event::ProfitTaker(run) => {
                 self.pt_run = run;
