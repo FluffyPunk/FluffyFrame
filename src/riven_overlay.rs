@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use fluffyframe_core::config::settings::OverlayKind;
-use fluffyframe_core::services::riven_good_rolls::{AttrGrade, GoodRollData, sheet_tag};
+use fluffyframe_core::services::riven_good_rolls::{AttrGrade, GoodRoll, GoodRollData, Pick, sheet_tag};
 use fluffyframe_core::services::rivens::{self, DecodedRiven, DecodedStat, OwnedRiven};
 use fluffyframe_overlay::overlay::{Badge, Line, Panel, Rgba, StatLine};
 
@@ -64,9 +64,9 @@ fn build(current: &DecodedRiven, new: &DecodedRiven, sheet: Option<&GoodRollData
     lines.push(Line::Gap);
     lines.extend(roll_lines(tr("New roll"), true, new, sheet));
     lines.push(Line::Gap);
-    match sheet {
-        Some(data) => {
-            // Highlighted: what the new roll has.
+    // The sheet row closest to the new roll; highlighted: what the new roll has.
+    match best_row(sheet, new) {
+        Some(row) => {
             let has = |tag: &str, positive: bool| new.stats.iter().any(|s| s.positive == positive && sheet_tag(&s.tag) == tag);
             let chips = |tags: Vec<&str>, positive: bool, empty: &str| -> Vec<(String, bool)> {
                 if tags.is_empty() {
@@ -74,9 +74,14 @@ fn build(current: &DecodedRiven, new: &DecodedRiven, sheet: Option<&GoodRollData
                 }
                 tags.into_iter().map(|t| (label(t), has(t, positive))).collect()
             };
-            lines.push(Line::Chips { label: tr("Good buffs").into(), good: true, chips: chips(data.wanted(), true, tr("any")) });
-            let curses: Vec<&str> = data.accepted_bad.iter().map(String::as_str).collect();
-            lines.push(Line::Chips { label: tr("Good curses").into(), good: false, chips: chips(curses, false, tr("none")) });
+            lines.push(Line::Chips { label: tr("Good buffs").into(), good: true, chips: chips(row.wanted(), true, tr("any")) });
+            // The sheet's ANY: whatever else rolls is harmless too.
+            let any = row.negatives.iter().flatten().any(|p| *p == Pick::Any);
+            let mut curses = chips(row.accepted(), false, if any { tr("any") } else { tr("none") });
+            if any && !row.accepted().is_empty() {
+                curses.push((tr("any").to_string(), false));
+            }
+            lines.push(Line::Chips { label: tr("Good curses").into(), good: false, chips: curses });
         }
         None => lines.push(tr("No good-roll data for this weapon.").into()),
     }
@@ -128,12 +133,17 @@ pub fn sample() -> Panel {
         0.85,
         AttrGrade::Great,
     );
+    let pick = |tag: &str| Pick::Stat { tag: tag.into(), only: None, stars: 0 };
     let sheet = GoodRollData {
-        good: vec![fluffyframe_core::services::riven_good_rolls::GoodRoll {
-            mandatory: vec!["WeaponCritChanceMod".into(), "WeaponCritDamageMod".into()],
-            optional: vec!["WeaponDamageAmountMod".into(), "WeaponElectricityDamageMod".into()],
+        rolls: vec![GoodRoll {
+            positives: vec![
+                vec![vec![pick("WeaponCritChanceMod")]],
+                vec![vec![pick("WeaponCritDamageMod")]],
+                vec![vec![pick("WeaponDamageAmountMod"), pick("WeaponElectricityDamageMod")]],
+            ],
+            negatives: vec![vec![pick("WeaponZoomFovMod")], vec![pick("WeaponArmorPiercingDamageMod")]],
+            notes: vec![],
         }],
-        accepted_bad: vec!["WeaponZoomFovMod".into(), "WeaponPunctureDamageMod".into()],
     };
     let label = |tag: &str| {
         match tag {
@@ -142,7 +152,7 @@ pub fn sample() -> Panel {
             "WeaponDamageAmountMod" => "Damage",
             "WeaponElectricityDamageMod" => "Electricity",
             "WeaponZoomFovMod" => "Zoom",
-            "WeaponPunctureDamageMod" => "Puncture",
+            "WeaponArmorPiercingDamageMod" => "Puncture",
             other => other,
         }
         .to_string()
@@ -159,9 +169,10 @@ fn roll_lines(label: &str, accent: bool, d: &DecodedRiven, sheet: Option<&GoodRo
         badges.push(Badge { text: tr(g.label()).to_string(), color: attr_color(g) });
     }
     let heading = Line::Heading { text: format!("{label} · {}%", (d.perfect * 100.0).round()), accent, badges };
+    let row = best_row(sheet, d);
     let good = |s: &DecodedStat| {
         let tag = sheet_tag(&s.tag);
-        sheet.is_some_and(|data| if s.positive { data.wanted().contains(&tag.as_str()) } else { data.accepted_bad.contains(&tag) })
+        row.is_some_and(|row| if s.positive { row.wants(&tag) } else { row.accepts(&tag) })
     };
     let stats = d.stats.iter().map(|s| {
         Line::Stat(StatLine {
@@ -171,15 +182,16 @@ fn roll_lines(label: &str, accent: bool, d: &DecodedRiven, sheet: Option<&GoodRo
             dot: dot_color(s.grade),
             highlight: good(s),
             grade: Some(Badge { text: s.grade.to_string(), color: grade_color(s.grade) }),
-            quality: Some(format!("x{:.2}", ratio(s.roll))),
+            quality: Some(s.roll_ratio_text()),
         })
     });
     std::iter::once(heading).chain(stats).collect()
 }
 
-/// A stat's multiplier on its base value: rolls span 0.9x to 1.1x.
-fn ratio(roll: f64) -> f64 {
-    0.9 + 0.2 * roll.clamp(0.0, 1.0)
+/// The sheet row that suits `d` best (the one its verdict comes from).
+fn best_row<'a>(sheet: Option<&'a GoodRollData>, d: &DecodedRiven) -> Option<&'a GoodRoll> {
+    let tags = |positive: bool| d.stats.iter().filter(|s| s.positive == positive).map(|s| s.tag.as_str()).collect::<Vec<_>>();
+    sheet?.best(&tags(true), &tags(false)).map(|(row, _)| row)
 }
 
 /// Grade badge colours (WFHelper): S bright green, A green, B yellow, C
@@ -226,16 +238,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ratio_spans_the_roll_range() {
-        assert_eq!(format!("x{:.2}", ratio(0.0)), "x0.90");
-        assert_eq!(format!("x{:.2}", ratio(0.5)), "x1.00");
-        assert_eq!(format!("x{:.2}", ratio(1.0)), "x1.10");
-    }
-
-    #[test]
     fn colours_follow_the_grade() {
         assert_eq!(grade_color("A-"), grade_color("A+"));
         assert_ne!(dot_color("A-"), dot_color("A+"));
         assert_eq!(grade_color("F"), [239, 68, 68, 255]);
+    }
+
+    #[test]
+    fn sample_names_every_chip() {
+        for line in sample().lines {
+            if let Line::Chips { chips, .. } = line {
+                assert!(chips.iter().all(|(text, _)| !text.starts_with("Weapon")), "raw tag in {chips:?}");
+            }
+        }
     }
 }

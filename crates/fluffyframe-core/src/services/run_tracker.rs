@@ -74,11 +74,12 @@ impl RunTracker {
         Some(current)
     }
 
-    /// Saved at the kill, or once the mission ends without one (aborted).
+    /// Saved at the kill, or once the mission ends without one (aborted) if
+    /// the fight got anywhere.
     fn profit_taker(&mut self, ev: &LogEvent, now: DateTime<Utc>, done: &mut Vec<Finished>) -> Option<Option<PtRecord>> {
         let (killed, aborted) = match ev {
             LogEvent::ProfitTaker(at, PtEvent::Started) => {
-                if let Some(old) = self.profit_taker.replace(PtRun::new(*at)) {
+                if let Some(old) = self.profit_taker.replace(PtRun::new(*at)).filter(PtRun::progressed) {
                     done.push(Finished::ProfitTaker(old.record(now)));
                 }
                 (false, false)
@@ -88,18 +89,21 @@ impl RunTracker {
             _ => return None,
         };
         if killed || aborted {
-            let record = self.profit_taker.take()?.record(now);
-            done.push(Finished::ProfitTaker(record.clone()));
+            let run = self.profit_taker.take()?;
+            let record = run.record(now);
+            if run.progressed() {
+                done.push(Finished::ProfitTaker(record.clone()));
+            }
             return Some(killed.then_some(record));
         }
         Some(Some(self.profit_taker.as_ref()?.record(now)))
     }
 
-    /// From the town's gate until back in the town; kept if an Eidolon came
-    /// (Fortuna's gate logs the same trip).
+    /// From the town's gate until back in the town; kept if an Eidolon was
+    /// captured (Fortuna's gate logs the same trip, and never one).
     fn eidolons(&mut self, ev: &LogEvent, now: DateTime<Utc>, done: &mut Vec<Finished>) {
         let mut finish = |hunt: EidolonHunt| {
-            if hunt.hunted() {
+            if hunt.progressed() {
                 done.push(Finished::Eidolons(hunt.record(now)));
             }
         };
@@ -161,6 +165,14 @@ mod tests {
         let aborted = [&START[..], &["9.0 Script [Info]: TopMenu.lua: Abort: host/no session"]].concat();
         let (updates, finished) = feed(&aborted);
         assert_eq!(finished, 1);
+        assert_eq!(updates.last(), Some(&None));
+    }
+
+    #[test]
+    fn an_abort_before_the_fight_is_not_saved() {
+        let aborted = [&START[..2], &["9.0 Script [Info]: TopMenu.lua: Abort: host/no session"]].concat();
+        let (updates, finished) = feed(&aborted);
+        assert_eq!(finished, 0);
         assert_eq!(updates.last(), Some(&None));
     }
 }

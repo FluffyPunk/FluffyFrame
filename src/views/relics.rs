@@ -120,11 +120,17 @@ impl RelicsView {
                     || e.info.rewards.iter().any(|w| db.name(&w.unique_name).to_lowercase().contains(&q))
             })
             .collect();
-        entries.sort_by(|a, b| match self.sort {
-            Sort::Default => (a.info.era, natural(&a.info.name)).cmp(&(b.info.era, natural(&b.info.name))),
-            Sort::Plat => b.value.platinum.total_cmp(&a.value.platinum),
-            Sort::Ducats => b.value.ducats.total_cmp(&a.value.ducats),
-            Sort::Count => b.counts.iter().sum::<u64>().cmp(&a.counts.iter().sum::<u64>()),
+        // `intact` is a HashMap rebuilt every frame, so its order changes from frame to frame: every sort
+        // ends on the default order, or relics that tie (same copies, same EV) would swap places each frame.
+        entries.sort_by(|a, b| {
+            let by_default = || (a.info.era, natural(&a.info.name)).cmp(&(b.info.era, natural(&b.info.name)));
+            match self.sort {
+                Sort::Default => std::cmp::Ordering::Equal,
+                Sort::Plat => b.value.platinum.total_cmp(&a.value.platinum),
+                Sort::Ducats => b.value.ducats.total_cmp(&a.value.ducats),
+                Sort::Count => b.counts.iter().sum::<u64>().cmp(&a.counts.iter().sum::<u64>()),
+            }
+            .then_with(by_default)
         });
 
         ui.horizontal(|ui| {

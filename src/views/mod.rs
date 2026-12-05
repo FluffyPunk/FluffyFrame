@@ -5,11 +5,11 @@
 
 pub mod arbi;
 mod bounties;
-mod dailies;
+mod checklist;
 mod dashboard;
 mod foundry;
 mod inventory;
-mod inventory_loadouts;
+mod loadouts;
 mod market;
 mod mastery;
 mod relics;
@@ -37,6 +37,7 @@ pub enum ViewName {
     Setup,
     Dashboard,
     Inventory,
+    Loadouts,
     Foundry,
     Mastery,
     Stats,
@@ -52,9 +53,10 @@ pub enum ViewName {
 
 impl ViewName {
     /// Sidebar order (setup is wizard-only).
-    pub const SIDEBAR: [ViewName; 13] = [
+    pub const SIDEBAR: [ViewName; 14] = [
         ViewName::Dashboard,
         ViewName::Inventory,
+        ViewName::Loadouts,
         ViewName::Foundry,
         ViewName::Mastery,
         ViewName::Stats,
@@ -73,6 +75,7 @@ impl ViewName {
             ViewName::Setup => "setup",
             ViewName::Dashboard => "dashboard",
             ViewName::Inventory => "inventory",
+            ViewName::Loadouts => "loadouts",
             ViewName::Foundry => "foundry",
             ViewName::Mastery => "mastery",
             ViewName::Stats => "stats",
@@ -96,6 +99,7 @@ impl ViewName {
             ViewName::Setup => tr("Setup"),
             ViewName::Dashboard => tr("Dashboard"),
             ViewName::Inventory => tr("Inventory"),
+            ViewName::Loadouts => tr("Loadouts"),
             ViewName::Foundry => tr("Foundry"),
             ViewName::Mastery => tr("Mastery"),
             ViewName::Stats => tr("Stats"),
@@ -120,6 +124,7 @@ impl ViewName {
 pub struct Views {
     dashboard: dashboard::DashboardView,
     inventory: inventory::InventoryView,
+    loadouts: loadouts::LoadoutsView,
     foundry: foundry::FoundryView,
     mastery: mastery::MasteryView,
     stats: stats::StatsView,
@@ -139,14 +144,21 @@ impl Views {
     pub fn show(&mut self, view: ViewName, ui: &mut Ui, state: &mut AppState, backend: &Backend) -> Option<ViewName> {
         match view {
             ViewName::Setup => return self.setup.ui(ui, state, backend),
-            ViewName::Dashboard => return self.dashboard.ui(ui, state, backend),
+            ViewName::Dashboard => {
+                let next = self.dashboard.ui(ui, state, backend);
+                if self.dashboard.take_baro_request() {
+                    self.world.show_baro();
+                }
+                return next;
+            }
             ViewName::Inventory => self.inventory.ui(ui, state, backend),
+            ViewName::Loadouts => self.loadouts.ui(ui, state, backend),
             ViewName::Foundry => self.foundry.ui(ui, state),
             ViewName::Mastery => self.mastery.ui(ui, state),
             ViewName::Stats => self.stats.ui(ui, state),
             ViewName::World => self.world.ui(ui, state, backend),
             ViewName::Runs => self.runs.ui(ui, state),
-            ViewName::Syndicates => self.syndicates.ui(ui, state),
+            ViewName::Syndicates => self.syndicates.ui(ui, state, backend),
             ViewName::Market => self.market.ui(ui, state, backend),
             ViewName::Relics => self.relics.ui(ui, state, backend),
             ViewName::Wiki => self.wiki.ui(ui, state, backend),

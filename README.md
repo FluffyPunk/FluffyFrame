@@ -10,7 +10,7 @@ Warframe companion app. It is a native egui app with no Electron and no Node.
 | System availability | Windows only | Windows and Linux AppImage | Windows and Linux Binary |
 | Code solution | Proprietary Overwolf plugin | Open-source Electron App | Open-source Rust Binary |
 | RAM usage | Idk, but consider that it also uses Overwolf itself | 400MB-1GB | 100-200MB(current release) |
-| Features | Relic and Riven Overlays | Same, but lacking language support | Reroll analyzer(API level, no language dependency), relic reward OCR overlay, other WIP |
+| Features | Relic and Riven Overlays | Same, but lacking language support | Reroll analyzer(API level, no language dependency), relic reward OCR overlay, invgoration forecast, 1999 calendar, vendor tracker, loadout sharing via Underframe etc. |
 
 ## Run
 
@@ -156,3 +156,7 @@ cargo run -p fluffyframe-core --example smoke   # live check against the real en
 # Disclaimer
 
 Project is not affiliated with Digital Extremes. Warframe and all its assets are property of Digital Extremes Ltd.
+
+# License
+
+Code is under the [MIT License](LICENSE). That covers the code only: the fonts in `assets/fonts/` are under the SIL OFL (license files alongside them), and game art is Digital Extremes' (see the disclaimer above).

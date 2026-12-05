@@ -68,12 +68,14 @@ pub enum Line {
 }
 
 /// One card of [`Line::Cards`]: a small label over its name (two lines at
-/// most) and coloured values under it ("14p", "45d"); the best one stands out.
+/// most) and coloured values under it ("14p", "45d") with badges at their
+/// right ("V" vaulted…); the best one stands out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
     pub label: String,
     pub name: String,
     pub values: Vec<(String, Rgba)>,
+    pub markers: Vec<Badge>,
     pub best: bool,
 }
 

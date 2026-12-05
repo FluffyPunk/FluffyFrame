@@ -281,8 +281,14 @@ pub const RIVEN_STAT_TAGS: [&str; 54] = [
 
 /// Riven buff tag → display name.
 pub fn riven_stat_label(tag: &str, melee: bool) -> String {
-    if melee && tag == "WeaponFireRateMod" {
-        return "Attack Speed".into();
+    // Gun-side tags stand for their melee counterparts in the good-rolls sheet.
+    if melee {
+        match tag {
+            "WeaponFireRateMod" => return "Attack Speed".into(),
+            "WeaponDamageAmountMod" => return "Melee Damage".into(),
+            "WeaponAmmoEfficiency" => return "Heavy Attack Efficiency".into(),
+            _ => {}
+        }
     }
     let label = match tag {
         "WeaponCritChanceMod" => "Critical Chance",

@@ -63,10 +63,13 @@ pub enum Event {
     Bounties(Arc<fluffyframe_core::services::bounty_cycle::BountyBook>),
     /// Underframe's site data for loadout share links; `None` when it failed to load.
     Underframe(Option<Arc<fluffyframe_core::services::underframe::UnderframeData>>),
+    SyndicateOffers(Option<Arc<fluffyframe_core::services::syndicate_offers::SyndicateOffers>>),
     /// Community riven good-rolls sheet (attribute grades).
     GoodRolls(Arc<fluffyframe_core::services::riven_good_rolls::GoodRolls>),
     Prices(Vec<(String, Price)>),
     PriceQueue(usize),
+    /// The price cache was emptied; fresh prices follow as `Prices`.
+    PricesCleared,
     TopOrders { key: String, orders: TopOrders },
     MyOrders(Vec<Order>),
     Session(Option<Session>),

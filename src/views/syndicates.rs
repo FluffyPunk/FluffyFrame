@@ -1,4 +1,7 @@
 //! Syndicates (original: `src/views/SyndicatesView.svelte`, `src/lib/syndicates/*`).
+//!
+//! A card's "Offerings" opens a window with what the syndicate sells for
+//! standing (see `syndicate_offers`).
 
 use egui::{FontId, RichText, Ui, vec2};
 use fluffyframe_core::config::game_tables;
@@ -6,6 +9,7 @@ use fluffyframe_core::services::inventory::Affiliation;
 
 use super::need_inventory;
 use crate::components::{format, ui as kit, widgets};
+use crate::ipc::{Backend, DataCmd};
 use crate::stores::AppState;
 use crate::theme::{self, *};
 use crate::i18n::{tr, trf};
@@ -122,6 +126,9 @@ enum Tab {
 #[derive(Default)]
 pub struct SyndicatesView {
     tab: Tab,
+    /// Syndicate whose offerings window is open.
+    offers_for: Option<String>,
+    offers_search: String,
 }
 
 /// Card width the grid aims for: as many as fit, up to four per row.
@@ -148,7 +155,9 @@ fn standing_text(standing: i64) -> String {
 }
 
 /// `daily_left`: the syndicate's own daily standing cap, if it has one.
-fn syndicate_card(ui: &mut Ui, a: &Affiliation, emblem_src: Option<egui::ImageSource<'static>>, daily_left: Option<i64>) {
+/// Returns true when its offerings were asked for.
+fn syndicate_card(ui: &mut Ui, a: &Affiliation, emblem_src: Option<egui::ImageSource<'static>>, daily_left: Option<i64>) -> bool {
+    let mut offers = false;
     let name = crate::i18n::tr_any(&game_tables::syndicate_label(&a.tag)).to_string();
     let top = max_rank(&a.tag);
     let simaris = is_simaris(&a.tag);
@@ -181,7 +190,10 @@ fn syndicate_card(ui: &mut Ui, a: &Affiliation, emblem_src: Option<egui::ImageSo
                     kit::pill(ui, &rank, rank_color);
                 });
             },
-            |ui| widgets::wiki_button(ui, &name),
+            |ui| {
+                widgets::wiki_button(ui, &name);
+                offers = ui.small_button(tr("Offerings")).clicked();
+            },
         );
         ui.add_space(10.0);
         let value = FontId::new(22.0, theme::display_bold());
@@ -220,10 +232,11 @@ fn syndicate_card(ui: &mut Ui, a: &Affiliation, emblem_src: Option<egui::ImageSo
         ui.add_space(2.0);
         ui.label(RichText::new(note).size(12.0).color(TEXT_MUTED()));
     });
+    offers
 }
 
 impl SyndicatesView {
-    pub fn ui(&mut self, ui: &mut Ui, state: &mut AppState) {
+    pub fn ui(&mut self, ui: &mut Ui, state: &mut AppState, backend: &Backend) {
         if need_inventory(ui, state) {
             return;
         }
@@ -282,12 +295,81 @@ impl SyndicatesView {
                             db.as_ref().and_then(|db| db.syndicate_emblem_url(&a.tag)).map(|u| egui::ImageSource::Uri(u.into()))
                         });
                         let daily = inv.daily_standing_by_syndicate.get(&a.tag).copied();
-                        syndicate_card(col, a, emblem, daily);
+                        if syndicate_card(col, a, emblem, daily) {
+                            self.offers_for = Some(a.tag.clone());
+                        }
                     }
                 });
                 ui.add_space(8.0);
             }
         });
+        self.offers_window(ui.ctx(), state, backend);
+    }
+
+    /// What the chosen syndicate sells, by rank.
+    fn offers_window(&mut self, ctx: &egui::Context, state: &mut AppState, backend: &Backend) {
+        let Some(tag) = self.offers_for.clone() else { return };
+        if state.syndicate_offers.is_none() && !state.syndicate_offers_requested {
+            state.syndicate_offers_requested = true;
+            backend.data(DataCmd::LoadSyndicateOffers);
+        }
+        let name = crate::i18n::tr_any(&game_tables::syndicate_label(&tag)).to_string();
+        let mut clicked = None;
+        let open = kit::popup(ctx, "syndicate-offers", &trf("{} offerings", &[&name]), |ui| {
+                let Some(all) = state.syndicate_offers.clone() else {
+                    ui.spinner();
+                    return;
+                };
+                kit::search(ui, &mut self.offers_search, tr("Search..."), 240.0);
+                let q = self.offers_search.trim().to_lowercase();
+                let offers: Vec<_> = all
+                    .for_tag(&tag)
+                    .iter()
+                    .filter(|o| q.is_empty() || o.name.to_lowercase().contains(&q) || o.augment.as_ref().is_some_and(|(w, a)| format!("{w} {a}").to_lowercase().contains(&q)))
+                    .collect();
+                if offers.is_empty() {
+                    kit::empty(ui, tr("Nothing to show"), tr("No offerings match."));
+                    return;
+                }
+                egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                    let mut rank = None;
+                    for o in offers {
+                        if rank != Some(o.rank) {
+                            rank = Some(o.rank);
+                            ui.add_space(6.0);
+                            kit::caption(ui, &trf("Rank {}", &[&o.rank]));
+                        }
+                        let row = kit::split_row_response(
+                            ui,
+                            |ui| {
+                                widgets::item_icon(ui, state, Some(&o.unique_name), 30.0);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 0.0;
+                                    let owned = state.owned(&o.unique_name) > 0 || state.mastered.contains(&o.unique_name);
+                                    ui.label(RichText::new(&o.name).family(theme::body_strong()).color(if owned { POSITIVE() } else { TEXT() }));
+                                    if let Some((frame, ability)) = &o.augment {
+                                        ui.label(RichText::new(trf("{} augment · {}", &[frame, ability])).size(11.5).color(ACCENT()));
+                                    }
+                                });
+                            },
+                            |ui| {
+                                ui.label(RichText::new(tr("standing")).size(11.5).color(TEXT_MUTED()));
+                                ui.label(RichText::new(format::int(o.standing as u64)).family(theme::body_strong()));
+                            },
+                        );
+                        if row.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            clicked = Some(o.unique_name.clone());
+                        }
+                    }
+                });
+        });
+        if !open {
+            self.offers_for = None;
+            self.offers_search.clear();
+        }
+        if let Some(u) = clicked {
+            state.open_item(u);
+        }
     }
 }
 

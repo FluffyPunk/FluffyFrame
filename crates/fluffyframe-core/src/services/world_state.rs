@@ -56,9 +56,60 @@ pub struct SortieMission {
 
 #[derive(Debug, Clone)]
 pub struct Sortie {
+    /// World state `_id`; the inventory's last reward names it once it's done.
+    pub id: String,
     pub boss: String,
     pub expiry: Option<DateTime<Utc>>,
     pub missions: Vec<SortieMission>,
+}
+
+/// Elite Deep (`CT_LAB`) or Temporal (`CT_HEX`) Archimedea for the week.
+#[derive(Debug, Clone)]
+pub struct Archimedea {
+    pub temporal: bool,
+    pub missions: Vec<ArchimedeaMission>,
+    /// Personal modifiers ("Variables").
+    pub personal: Vec<String>,
+    pub expiry: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ArchimedeaMission {
+    pub mission_type: String,
+    pub deviation: String,
+    /// Elite (`CD_HARD`) risks.
+    pub risks: Vec<String>,
+}
+
+/// The week's Descendia floors.
+#[derive(Debug, Clone)]
+pub struct Descendia {
+    /// (floor, challenge type, challenge) in floor order.
+    pub floors: Vec<(u32, String, String)>,
+    pub expiry: Option<DateTime<Utc>>,
+}
+
+/// One 1999 calendar day's reward choice (pick one of `choices`).
+#[derive(Debug, Clone)]
+pub struct CalendarReward {
+    /// Day of the year 1999 (1-based), as the calendar counts it.
+    pub day: u32,
+    pub choices: Vec<CalendarChoice>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CalendarChoice {
+    pub name: String,
+    pub unique_name: String,
+    /// Icon URL, when one is known.
+    pub icon: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Calendar {
+    pub season: String,
+    pub rewards: Vec<CalendarReward>,
+    pub expiry: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -299,6 +350,13 @@ pub struct WorldState {
     pub steel_path: Option<SteelPathHonors>,
     pub ergo_glast: Option<VendorStock>,
     pub eleanor: Option<VendorStock>,
+    pub archimedea: Vec<Archimedea>,
+    pub descendia: Option<Descendia>,
+    pub calendar: Option<Calendar>,
+    /// Today's Steel Path Incursion node labels (filled by the data worker from browse.wf).
+    pub sp_incursions: Vec<String>,
+    /// Acrithis's stock from the wiki (filled by the data worker).
+    pub acrithis: Option<super::weekly::AcrithisStock>,
 }
 
 pub fn fetch_raw() -> crate::Result<Value> {
@@ -321,6 +379,11 @@ fn active(list: &[Value], now: DateTime<Utc>) -> Option<&Value> {
     list.iter()
         .find(|e| date(e, "Activation").is_none_or(|a| a <= now) && date(e, "Expiry").is_some_and(|x| x > now))
         .or_else(|| list.first())
+}
+
+/// An Archimedea modifier key as words ("FactionSwarm_Techrot" → "Faction Swarm Techrot").
+fn modifier_name(key: &str) -> String {
+    split_camel(&key.replace('_', " ")).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn enum_tail(value: &str, prefix: &str) -> String {
@@ -493,6 +556,7 @@ pub fn parse(raw: &Value, db: &ItemDb) -> WorldState {
     }
 
     let sortie_from = |v: &Value, missions_key: &str| Sortie {
+        id: v.get("_id").and_then(|i| i.get("$oid")).and_then(Value::as_str).unwrap_or_default().to_string(),
         boss: enum_tail(s(v, "Boss"), "SORTIE_BOSS_"),
         expiry: date(v, "Expiry"),
         missions: arr(v, missions_key)
@@ -642,6 +706,55 @@ pub fn parse(raw: &Value, db: &ItemDb) -> WorldState {
             .collect();
         ws.prime_resurgence = Some(PrimeResurgence { expiry: date(v, "Expiry"), featured, total_offers: manifest.len() });
     }
+
+    for c in arr(raw, "Conquests").iter().filter(|c| date(c, "Expiry").is_none_or(|e| e > now)) {
+        let temporal = match s(c, "Type") {
+            "CT_LAB" => false,
+            "CT_HEX" => true,
+            _ => continue,
+        };
+        let missions = arr(c, "Missions")
+            .iter()
+            .map(|m| {
+                let hard = arr(m, "difficulties").iter().find(|d| s(d, "type") == "CD_HARD");
+                ArchimedeaMission {
+                    mission_type: game_tables::mission_type_label(s(m, "missionType")),
+                    deviation: hard.map(|d| modifier_name(s(d, "deviation"))).unwrap_or_default(),
+                    risks: hard.map(|d| arr(d, "risks").iter().filter_map(Value::as_str).map(modifier_name).collect()).unwrap_or_default(),
+                }
+            })
+            .collect();
+        let personal = arr(c, "Variables").iter().filter_map(Value::as_str).map(modifier_name).collect();
+        ws.archimedea.push(Archimedea { temporal, missions, personal, expiry: date(c, "Expiry") });
+    }
+    ws.archimedea.sort_by_key(|a| a.temporal);
+
+    if let Some(d) = active(arr(raw, "Descents"), now) {
+        let mut floors: Vec<(u32, String, String)> = arr(d, "Challenges")
+            .iter()
+            .map(|c| (c.get("Index").and_then(Value::as_u64).unwrap_or(0) as u32, enum_tail(s(c, "Type"), "DT_"), split_camel(s(c, "Challenge").trim_start_matches("NC_"))))
+            .collect();
+        floors.sort_by_key(|f| f.0);
+        ws.descendia = Some(Descendia { floors, expiry: date(d, "Expiry") });
+    }
+
+    if let Some(c) = active(arr(raw, "KnownCalendarSeasons"), now) {
+        let rewards = arr(c, "Days")
+            .iter()
+            .filter_map(|d| {
+                let choices: Vec<CalendarChoice> = arr(d, "events")
+                    .iter()
+                    .filter(|e| s(e, "type") == "CET_REWARD")
+                    .map(|e| {
+                        let unique = store_item_path(s(e, "reward"));
+                        CalendarChoice { name: db.name(&unique), icon: db.image_url(&unique), unique_name: unique }
+                    })
+                    .collect();
+                (!choices.is_empty()).then(|| CalendarReward { day: d.get("day").and_then(Value::as_u64).unwrap_or(0) as u32, choices })
+            })
+            .collect();
+        ws.calendar = Some(Calendar { season: enum_tail(s(c, "Season"), "CST_"), rewards, expiry: date(c, "Expiry") });
+    }
         ws
 }
 
@@ -710,6 +823,34 @@ mod tests {
         assert_eq!(ws.fissures.len(), 1);
         assert_eq!(ws.fissures[0].tier, "Meso");
         assert!(ws.void_trader.unwrap().is_active(Utc::now()));
+    }
+
+    #[test]
+    fn parses_weekly_content() {
+        let far = serde_json::json!({"$date": {"$numberLong": "4102444800000"}});
+        let raw = serde_json::json!({
+            "Sorties": [{ "_id": {"$oid": "s1"}, "Boss": "SORTIE_BOSS_KELA", "Expiry": far, "Variants": [] }],
+            "Conquests": [
+                { "Type": "CT_HEX", "Expiry": far, "Variables": ["TimeDilation"], "Missions": [{ "missionType": "MT_SURVIVAL",
+                    "difficulties": [{ "type": "CD_NORMAL", "deviation": "A", "risks": [] }, { "type": "CD_HARD", "deviation": "GestatingTumors", "risks": ["HostileOvergrowth", "EfervonFog"] }] }] },
+                { "Type": "CT_LAB", "Expiry": far, "Variables": [], "Missions": [] }
+            ],
+            "Descents": [{ "Expiry": far, "Challenges": [{ "Index": 2, "Type": "DT_LOOT_CREATURES", "Challenge": "BasicLootCreatures" }, { "Index": 1, "Type": "DT_SHRINE_DEFENSE", "Challenge": "NC_Darkness" }] }],
+            "KnownCalendarSeasons": [{ "Season": "CST_SUMMER", "Expiry": far, "Days": [
+                { "day": 185, "events": [{ "type": "CET_CHALLENGE", "challenge": "x" }] },
+                { "day": 189, "events": [{ "type": "CET_REWARD", "reward": "/Lotus/StoreItems/Types/Recipes/Components/FormaBlueprint" }, { "type": "CET_REWARD", "reward": "/Lotus/StoreItems/Types/Items/MiscItems/Kuva" }] }
+            ] }]
+        });
+        let ws = parse(&raw, &ItemDb::default());
+        assert_eq!(ws.sortie.unwrap().id, "s1");
+        assert_eq!(ws.archimedea.iter().map(|a| a.temporal).collect::<Vec<_>>(), [false, true]);
+        let eta = &ws.archimedea[1];
+        assert_eq!((eta.missions[0].deviation.as_str(), eta.missions[0].risks.len(), eta.personal[0].as_str()), ("Gestating Tumors", 2, "Time Dilation"));
+        let floors = ws.descendia.unwrap().floors;
+        assert_eq!((floors[0].0, floors[0].1.as_str(), floors[0].2.as_str()), (1, "Shrine Defense", "Darkness"));
+        let cal = ws.calendar.unwrap();
+        assert_eq!((cal.season.as_str(), cal.rewards.len(), cal.rewards[0].day), ("Summer", 1, 189));
+        assert_eq!(cal.rewards[0].choices[1].unique_name, "/Lotus/Types/Items/MiscItems/Kuva");
     }
 
     #[test]

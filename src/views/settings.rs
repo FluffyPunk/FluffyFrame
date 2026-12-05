@@ -8,7 +8,7 @@ use fluffyframe_core::config::settings::{InventorySource, OverlayKind, Settings,
 
 use super::ViewName;
 use crate::components::ui as kit;
-use crate::ipc::{Backend, DataCmd, InventoryCmd, LogCmd};
+use crate::ipc::{Backend, DataCmd, InventoryCmd, LogCmd, PriceCmd};
 use crate::stores::{self, AppState};
 use crate::theme::{self, *};
 use crate::i18n::{tr, trf};
@@ -229,6 +229,10 @@ impl SettingsView {
                 if kit::ghost_button(ui, tr("Reload game data")).clicked() {
                     backend.data(DataCmd::ReloadGameData);
                 }
+                if kit::ghost_button(ui, tr("Refresh all prices")).clicked() {
+                    backend.prices(PriceCmd::RefreshAll);
+                }
+                kit::hint(ui, tr("Clears the price cache and fetches every price again from warframe.market. It allows about 3 requests per second, so a large inventory takes several minutes; prices stay blank until they arrive."));
             });
             ui.add_space(4.0);
             if kit::ghost_button(ui, tr("Run setup again")).clicked() {

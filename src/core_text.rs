@@ -27,7 +27,7 @@ const CORE_TEXT: &[&str] = &[
     // WfmStatus
     tkey("Online"), tkey("In game"), tkey("Invisible"),
     // InventoryGroup
-    tkey("Everything"), tkey("All Parts"), tkey("Full Sets"), tkey("Loadouts"), tkey("Relics"), tkey("Mods"), tkey("Arcanes"),
+    tkey("Everything"), tkey("All Parts"), tkey("Full Sets"), tkey("Relics"), tkey("Mods"), tkey("Arcanes"),
     tkey("Equipment"), tkey("Resources"), tkey("Misc"),
     // LoadoutSlot, SlotRole, loadouts::focus_label
     tkey("Archgun"), tkey("Exalted weapon"), tkey("Companion"), tkey("Companion weapon"), tkey("Mod"), tkey("Aura"), tkey("Stance"), tkey("Exilus"), tkey("Arcane"),

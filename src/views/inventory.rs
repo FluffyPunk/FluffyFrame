@@ -15,7 +15,8 @@ use fluffyframe_core::services::wfm_stats_price::{Variant, price_key};
 use super::need_inventory;
 use crate::components::{archon, format, ui as kit};
 use crate::ipc::{Backend, MarketCmd, PriceCmd};
-use crate::stores::{self, AppState};
+use crate::stores::derived::{DataKey, Derived};
+use crate::stores::{self, AppState, Marker};
 use crate::theme::{self, *};
 use crate::i18n::{tr, trf, trn};
 
@@ -79,8 +80,12 @@ pub struct InventoryView {
     filters_open: bool,
     vaulted_only: bool,
     tradable_only: bool,
+    mastered_only: bool,
     include: HashSet<InventoryGroup>,
     show_incomplete_sets: bool,
+    /// Full sets from the owned parts: rebuilt when the inventory, game data,
+    /// catalog or the "incomplete" filter change, not every frame.
+    sets: Derived<Vec<full_sets::FullSet>>,
     /// Set slugs already sent to the price worker.
     sets_requested: HashSet<String>,
     /// Full order books (offline users included) already asked for, by key.
@@ -92,7 +97,6 @@ pub struct InventoryView {
     bulk_selected: HashSet<String>,
     bulk_dialog: Option<Vec<BulkLine>>,
     sell: Option<SellDraft>,
-    loadouts: super::inventory_loadouts::LoadoutsTab,
 }
 
 impl Default for InventoryView {
@@ -111,6 +115,7 @@ impl Default for InventoryView {
             filters_open: false,
             vaulted_only: false,
             tradable_only: false,
+            mastered_only: false,
             include: [
                 InventoryGroup::Parts,
                 InventoryGroup::Relics,
@@ -122,6 +127,7 @@ impl Default for InventoryView {
             ]
             .into(),
             show_incomplete_sets: false,
+            sets: Default::default(),
             sets_requested: HashSet::new(),
             all_orders_requested: HashSet::new(),
             selected_set: None,
@@ -130,7 +136,6 @@ impl Default for InventoryView {
             bulk_selected: HashSet::new(),
             bulk_dialog: None,
             sell: None,
-            loadouts: Default::default(),
         }
     }
 }
@@ -157,10 +162,41 @@ fn set_row(set: &full_sets::FullSet, db: &fluffyframe_core::services::item_datab
     }
 }
 
-/// A lettered circle on a card's image: "M" mastered, "V" vaulted.
+/// A lettered circle on a card's image: "M" mastered, "V" vaulted, "C" crafted.
 fn badge(ui: &Ui, center: egui::Pos2, letter: &str, color: egui::Color32) {
     ui.painter().circle(center, 8.0, alpha(color, 0.15), Stroke::new(1.0, color));
     ui.painter().text(center, egui::Align2::CENTER_CENTER, letter, FontId::new(9.5, theme::body_strong()), color);
+}
+
+/// A row's status markers: for a part, those of [`AppState::part_markers`];
+/// otherwise vaulted (relics) and, for owned equipment, mastered at level 30.
+fn markers(state: &AppState, r: &InventoryRow) -> Vec<Marker> {
+    if r.group == InventoryGroup::Parts {
+        return state.part_markers(&r.unique_name);
+    }
+    let mut out = Vec::new();
+    if r.vaulted {
+        out.push(Marker::Vaulted);
+    }
+    if r.level.is_some_and(|l| l >= 30) {
+        out.push(Marker::Mastered);
+    }
+    out
+}
+
+/// [`badge`]s in a row from `start` (the first one's center), each naming its marker on hover.
+fn badges(ui: &Ui, start: egui::Pos2, markers: &[Marker]) {
+    for (i, m) in markers.iter().enumerate() {
+        let center = start + vec2(i as f32 * 20.0, 0.0);
+        let color = match m {
+            Marker::Vaulted => NEGATIVE(),
+            Marker::Mastered => POSITIVE(),
+            Marker::Crafted => INFO(),
+        };
+        badge(ui, center, m.letter(), color);
+        let rect = egui::Rect::from_center_size(center, vec2(16.0, 16.0));
+        ui.interact(rect, ui.next_auto_id().with(("marker", i)), Sense::hover()).on_hover_text(m.label());
+    }
 }
 
 /// Orders the market panel lists per side at first, and adds per "Show more".
@@ -205,21 +241,6 @@ fn list_cell(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
     ui.allocate_ui_with_layout(vec2(width, ui.available_height()), Layout::left_to_right(Align::Center), |ui| {
         ui.set_width(width);
         add(ui);
-    });
-}
-
-/// Header of the Rows layout, aligned with [`InventoryView::list_row`] inside
-/// `kit::grid_sections` (which reserves 14px for the scrollbar).
-fn list_header(ui: &mut Ui) {
-    let width = ui.available_width() - 14.0 - LIST_PAD * 2.0;
-    let widths = list_widths(width, ui.spacing().item_spacing.x);
-    ui.horizontal(|ui| {
-        ui.add_space(LIST_PAD - ui.spacing().item_spacing.x);
-        for (t, w) in ["", tr("Item"), tr("Owned"), tr("Price"), tr("Total"), tr("Ducats")].into_iter().zip(widths) {
-            list_cell(ui, w, |ui| {
-                kit::caption(ui, t);
-            });
-        }
     });
 }
 
@@ -282,6 +303,7 @@ impl InventoryView {
             .filter(|r| q.is_empty() || r.name.to_lowercase().contains(&q))
             .filter(|r| !self.vaulted_only || r.vaulted)
             .filter(|r| !self.tradable_only || r.wfm_slug.is_some())
+            .filter(|r| !self.mastered_only || markers(state, r).contains(&Marker::Mastered))
             .collect();
         let price = |r: &InventoryRow| state.row_price(r).unwrap_or(-1.0);
         rows.sort_by(|a, b| {
@@ -349,10 +371,6 @@ impl InventoryView {
             self.selected_set = None;
         }
 
-        if self.tab == InventoryGroup::Loadouts {
-            self.loadouts.ui(ui, state, backend);
-            return;
-        }
         if self.tab == InventoryGroup::Sets {
             self.market_side_panel(ui, state, backend, settings.keep_spare_copies);
             self.sets_ui(ui, state, backend);
@@ -398,6 +416,7 @@ impl InventoryView {
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut self.vaulted_only, tr("Vaulted only"));
                 ui.checkbox(&mut self.tradable_only, tr("Tradable only"));
+                ui.checkbox(&mut self.mastered_only, tr("Mastered only"));
             });
         }
 
@@ -410,7 +429,7 @@ impl InventoryView {
         if self.tab == InventoryGroup::Everything {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(tr("Include")).size(11.5).color(TEXT_MUTED()));
-                for g in InventoryGroup::TABS.iter().filter(|g| !matches!(g, InventoryGroup::Everything | InventoryGroup::Sets | InventoryGroup::Loadouts)) {
+                for g in InventoryGroup::TABS.iter().filter(|g| !matches!(g, InventoryGroup::Everything | InventoryGroup::Sets)) {
                     let on = self.include.contains(g);
                     if kit::chip(ui, on, tr(g.label())).clicked() {
                         if on {
@@ -459,7 +478,7 @@ impl InventoryView {
         let reveal = self.selected.as_deref().and_then(|k| rows.iter().position(|r| row_key(r) == k));
         if settings.inventory_rows {
             if !rows.is_empty() {
-                list_header(ui);
+                self.list_header(ui);
             }
             sections.push(
                 kit::GridSection::new(f32::MAX, LIST_ROW_H, rows.len(), |ui, i| {
@@ -546,10 +565,7 @@ impl InventoryView {
                 FontId::new(14.0, theme::body_strong()),
                 POSITIVE(),
             );
-            if r.vaulted || mastered {
-                let (letter, color) = if r.vaulted { ("V", NEGATIVE()) } else { ("M", POSITIVE()) };
-                badge(ui, well.left_top() + vec2(16.0, 16.0), letter, color);
-            }
+            badges(ui, well.left_top() + vec2(16.0, 16.0), &markers(state, r));
             if bulk_on {
                 ui.painter().text(well.right_top() + vec2(-10.0, 8.0), egui::Align2::RIGHT_TOP, "✔", FontId::proportional(14.0), ACCENT());
             }
@@ -602,6 +618,45 @@ impl InventoryView {
         resp.clicked()
     }
 
+    /// Header of the Rows layout, aligned with [`Self::list_row`] inside
+    /// `kit::grid_sections` (which reserves 14px for the scrollbar). Clicking a
+    /// column sorts by it; clicking the sorted column again flips the direction.
+    fn list_header(&mut self, ui: &mut Ui) {
+        let width = ui.available_width() - 14.0 - LIST_PAD * 2.0;
+        let widths = list_widths(width, ui.spacing().item_spacing.x);
+        let columns = [
+            ("", None),
+            (tr("Item"), Some(Sort::Name)),
+            (tr("Owned"), Some(Sort::Count)),
+            (tr("Price"), Some(Sort::Price)),
+            (tr("Total"), Some(Sort::Total)),
+            (tr("Ducats"), Some(Sort::Ducats)),
+        ];
+        ui.horizontal(|ui| {
+            ui.add_space(LIST_PAD - ui.spacing().item_spacing.x);
+            for ((t, sort), w) in columns.into_iter().zip(widths) {
+                list_cell(ui, w, |ui| {
+                    let Some(sort) = sort else {
+                        kit::caption(ui, t);
+                        return;
+                    };
+                    let active = self.sort == sort;
+                    let text = if active { format!("{t} {}", if self.descending { "⬇" } else { "⬆" }) } else { t.to_owned() };
+                    let resp = kit::caption(ui, &text).interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if resp.clicked() {
+                        if active {
+                            self.descending = !self.descending;
+                        } else {
+                            // Names read A-Z; numbers are most useful biggest first.
+                            self.sort = sort;
+                            self.descending = sort != Sort::Name;
+                        }
+                    }
+                });
+            }
+        });
+    }
+
     /// One row of the Rows layout; returns true when clicked.
     fn list_row(&self, ui: &mut Ui, state: &AppState, r: &InventoryRow, i: usize) -> bool {
         let rect = ui.max_rect();
@@ -627,7 +682,15 @@ impl InventoryView {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.add(egui::Label::new(RichText::new(&r.name).family(theme::body_strong())).truncate());
-                    ui.label(RichText::new(tr(r.kind.label())).size(11.5).color(TEXT_MUTED()));
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(tr(r.kind.label())).size(11.5).color(TEXT_MUTED()));
+                        let markers = markers(state, r);
+                        if !markers.is_empty() {
+                            // Painted badges (as on cards) don't take layout space; reserve it.
+                            let (rect, _) = ui.allocate_exact_size(vec2(markers.len() as f32 * 20.0, 16.0), Sense::hover());
+                            badges(ui, rect.left_center() + vec2(8.0, 0.0), &markers);
+                        }
+                    });
                 });
             });
             list_cell(ui, widths[2], |ui| {
@@ -1133,10 +1196,9 @@ impl InventoryView {
         });
         ui.add_space(6.0);
         let q = self.search.trim().to_lowercase();
-        let sets: Vec<_> = full_sets::compute(inv, db, catalog, self.show_incomplete_sets)
-            .into_iter()
-            .filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q))
-            .collect();
+        let incomplete = self.show_incomplete_sets;
+        let all = self.sets.get(DataKey::of(state).with(u64::from(incomplete)), || full_sets::compute(inv, db, catalog, incomplete));
+        let sets: Vec<&full_sets::FullSet> = all.iter().filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q)).collect();
         if sets.is_empty() {
             kit::empty(ui, tr("No sets"), tr("No complete sets can be put together from the parts you own."));
             return;

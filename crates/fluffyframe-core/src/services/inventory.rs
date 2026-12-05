@@ -239,6 +239,9 @@ pub struct Inventory {
     /// Helminth invigorations last rolled: week index and its base suits.
     #[serde(default)]
     pub invigoration_week: Option<(i64, Vec<String>)>,
+    /// Base suits fed to the Helminth (their abilities subsumed).
+    #[serde(default)]
+    pub subsumed_suits: Vec<String>,
     pub affiliations: Vec<Affiliation>,
     /// Standing left today, shared by the aligned syndicates.
     pub daily_standing: Option<i64>,
@@ -249,6 +252,29 @@ pub struct Inventory {
     /// Arsenal loadout presets with the gear and configs they equip.
     #[serde(default)]
     pub loadouts: Vec<super::loadouts::LoadoutPreset>,
+    #[serde(default)]
+    pub progress: ResetProgress,
+}
+
+/// What the inventory says about daily and weekly activities, so the checklist
+/// can tick them without the player doing it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ResetProgress {
+    /// Focus still earnable today.
+    pub daily_focus: Option<i64>,
+    /// World state `_id` of the last sortie / Archon Hunt rewarded.
+    pub last_sortie: Option<String>,
+    pub last_archon_hunt: Option<String>,
+    /// Netracell rewards taken, counted until `netracells_reset`.
+    pub netracells: u32,
+    pub netracells_reset: Option<DateTime<Utc>>,
+}
+
+impl ResetProgress {
+    /// Netracells done this week (the count belongs to a period that is over once its reset passed).
+    pub fn netracells_done(&self, now: DateTime<Utc>) -> u32 {
+        if self.netracells_reset.is_some_and(|r| r > now) { self.netracells } else { 0 }
+    }
 }
 
 /// True when `value` looks like an inventory object.
@@ -329,6 +355,16 @@ impl Inventory {
             ..Default::default()
         };
         inv.daily_standing = root.get("DailyAffiliation").and_then(Value::as_i64);
+        let last_reward = |key: &str| {
+            root.get(key)?.as_array()?.first()?.get("SortieId")?.get("$oid")?.as_str().map(str::to_string)
+        };
+        inv.progress = ResetProgress {
+            daily_focus: root.get("DailyFocus").and_then(Value::as_i64),
+            last_sortie: last_reward("LastSortieReward"),
+            last_archon_hunt: last_reward("LastLiteSortieReward"),
+            netracells: field_u64(&root, "EntratiVaultCountLastPeriod").unwrap_or(0) as u32,
+            netracells_reset: root.get("EntratiVaultCountResetDate").and_then(de_date),
+        };
         if let Some(obj) = root.as_object() {
             inv.daily_standing_by_syndicate = obj
                 .iter()
@@ -424,6 +460,9 @@ impl Inventory {
                 .collect();
         }
 
+        if let Some(foundry) = root.get("InfestedFoundry") {
+            inv.subsumed_suits = arr(foundry, "ConsumedSuits").iter().filter_map(|c| Some(c.get("s")?.as_str()?.to_string())).collect();
+        }
         if let Some(foundry) = root.get("InfestedFoundry")
             && let Some(index) = foundry.get("InvigorationIndex").and_then(Value::as_i64)
         {
@@ -481,8 +520,6 @@ pub enum InventoryGroup {
     Everything,
     Parts,
     Sets,
-    /// Arsenal loadout presets (no rows; the view shows the presets).
-    Loadouts,
     Relics,
     Mods,
     Arcanes,
@@ -492,11 +529,10 @@ pub enum InventoryGroup {
 }
 
 impl InventoryGroup {
-    pub const TABS: [InventoryGroup; 10] = [
+    pub const TABS: [InventoryGroup; 9] = [
         InventoryGroup::Everything,
         InventoryGroup::Parts,
         InventoryGroup::Sets,
-        InventoryGroup::Loadouts,
         InventoryGroup::Relics,
         InventoryGroup::Mods,
         InventoryGroup::Arcanes,
@@ -510,7 +546,6 @@ impl InventoryGroup {
             InventoryGroup::Everything => "Everything",
             InventoryGroup::Parts => "All Parts",
             InventoryGroup::Sets => "Full Sets",
-            InventoryGroup::Loadouts => "Loadouts",
             InventoryGroup::Relics => "Relics",
             InventoryGroup::Mods => "Mods",
             InventoryGroup::Arcanes => "Arcanes",
@@ -668,6 +703,25 @@ pub fn classify(inv: &Inventory, db: &ItemDb, catalog: &Catalog) -> Vec<Inventor
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reset_progress() {
+        let inv = Inventory::parse(serde_json::json!({
+            "Suits": [], "DailyFocus": 0,
+            "LastSortieReward": [{"SortieId": {"$oid": "s1"}}],
+            "LastLiteSortieReward": [{"SortieId": {"$oid": "a1"}}],
+            "EntratiVaultCountLastPeriod": 3,
+            "InfestedFoundry": {"ConsumedSuits": [{"s": "/Lotus/Powersuits/Rhino/Rhino", "c": {}}, {"s": "/Lotus/Powersuits/Jade/Jade"}]},
+            "EntratiVaultCountResetDate": {"$date": {"$numberLong": "1791158400000"}}
+        }))
+        .unwrap();
+        let p = &inv.progress;
+        assert_eq!((p.daily_focus, p.last_sortie.as_deref(), p.last_archon_hunt.as_deref()), (Some(0), Some("s1"), Some("a1")));
+        let reset = Utc.timestamp_opt(1_791_158_400, 0).unwrap();
+        assert_eq!(p.netracells_done(reset - chrono::Duration::days(1)), 3);
+        assert_eq!(p.netracells_done(reset), 0);
+        assert_eq!(inv.subsumed_suits, ["/Lotus/Powersuits/Rhino/Rhino", "/Lotus/Powersuits/Jade/Jade"]);
+    }
 
     const SAMPLE: &str = r#"{
         "PremiumCredits": 120, "RegularCredits": 5000000, "FusionPoints": 30000,
