@@ -80,6 +80,7 @@ pub struct InventoryView {
     filters_open: bool,
     vaulted_only: bool,
     tradable_only: bool,
+    mastered_only: bool,
     include: HashSet<InventoryGroup>,
     show_incomplete_sets: bool,
     /// Full sets from the owned parts: rebuilt when the inventory, game data,
@@ -114,6 +115,7 @@ impl Default for InventoryView {
             filters_open: false,
             vaulted_only: false,
             tradable_only: false,
+            mastered_only: false,
             include: [
                 InventoryGroup::Parts,
                 InventoryGroup::Relics,
@@ -301,6 +303,7 @@ impl InventoryView {
             .filter(|r| q.is_empty() || r.name.to_lowercase().contains(&q))
             .filter(|r| !self.vaulted_only || r.vaulted)
             .filter(|r| !self.tradable_only || r.wfm_slug.is_some())
+            .filter(|r| !self.mastered_only || markers(state, r).contains(&Marker::Mastered))
             .collect();
         let price = |r: &InventoryRow| state.row_price(r).unwrap_or(-1.0);
         rows.sort_by(|a, b| {
@@ -413,6 +416,7 @@ impl InventoryView {
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut self.vaulted_only, tr("Vaulted only"));
                 ui.checkbox(&mut self.tradable_only, tr("Tradable only"));
+                ui.checkbox(&mut self.mastered_only, tr("Mastered only"));
             });
         }
 
