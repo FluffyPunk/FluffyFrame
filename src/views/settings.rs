@@ -585,7 +585,7 @@ impl SettingsView {
 
     fn about(&mut self, m: &mut Masonry) {
         m.panel(app_meta::APP_NAME, |ui| {
-            ui.label(trf("Version {}", &[&app_meta::APP_VERSION]));
+            ui.label(trf("Version {}", &[&(env!("CARGO_PKG_VERSION"))]));
             ui.label(RichText::new(tr("Unofficial Warframe companion. A Rust port of WFHelper; inventory reading by wf-api-rust.")).color(TEXT_SECONDARY()));
             ui.add_space(4.0);
             ui.hyperlink_to(tr("Source code"), app_meta::REPO_URL);
