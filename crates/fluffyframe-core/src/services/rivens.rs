@@ -255,7 +255,7 @@ pub struct DecodedStat {
     pub name: String,
     /// Card value: a percentage or plain number, or a factor for multipliers.
     pub value: f64,
-    /// Printed as "x1.08" (faction damage, Initial Combo).
+    /// Printed as "x1.08" (faction damage).
     pub multiplier: bool,
     /// "%", "s" or "".
     pub unit: &'static str,
@@ -366,8 +366,10 @@ pub fn dissolve_endo(mastery: u32, rank: u32, rerolls: u32) -> u32 {
     total.max(0) as u32
 }
 
+/// Faction damage is the only stat the card prints as a factor; Initial Combo
+/// is a plain combo count ("+21.3"), not "x1+v" (issue #10).
 fn is_multiplier(tag: &str) -> bool {
-    tag.contains("FactionDamage") || tag == "WeaponMeleeComboInitialBonusMod"
+    tag.contains("FactionDamage")
 }
 
 fn round_stat(raw: f64, percent: bool) -> f64 {
@@ -595,6 +597,7 @@ mod tests {
             assert!(crate::services::wfm_riven_search::wfm_attribute(tag).is_some(), "no warframe.market name for {tag}");
         }
         assert!(super::is_multiplier("WeaponFactionDamageTechrot"), "new factions print as x1.05");
+        assert!(!super::is_multiplier("WeaponMeleeComboInitialBonusMod"), "Initial Combo prints as +21.3");
     }
 
     #[test]
