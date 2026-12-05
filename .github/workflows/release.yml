@@ -93,7 +93,7 @@ jobs:
           install -Dm644 README.md "$root/README.md"
           install -Dm644 LICENSE "$root/LICENSE"
           tar -czf "dist/$root.tar.gz" "$root"
-          cargo deb --no-build --target ${{ matrix.target }} --deb-version "$pkg_version" --deb-revision "$PKGREL" --output dist/
+          cargo deb --no-build --target ${{ matrix.target }} --deb-version "$pkg_version-$PKGREL" --output dist/
           cargo generate-rpm --target ${{ matrix.target }} --set-metadata "version = \"$pkg_version\"" --set-metadata "release = \"$PKGREL\"" --output dist/
 
       - uses: actions/upload-artifact@v4
