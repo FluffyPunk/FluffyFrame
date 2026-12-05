@@ -11,6 +11,10 @@ on:
         description: Mark as pre-release
         type: boolean
         default: false
+      pkgrel:
+        description: Package release (pacman pkgrel, deb revision, rpm release); raise it to rebuild the same version
+        type: string
+        default: "1"
 
 permissions:
   contents: write
@@ -44,6 +48,18 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # The build is named by the tag (v0.7.0-2-nightly → 0.7.0-2-nightly), not Cargo.toml:
+      # app_meta::APP_VERSION reads FLUFFYFRAME_BUILD_VERSION at compile time, and the
+      # packages below take the same version, so each nightly upgrades the one before.
+      - name: Set build version
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          PKGREL: ${{ inputs.pkgrel }}
+        run: |
+          [[ "$PKGREL" =~ ^[1-9][0-9]*$ ]] || { echo "::error::pkgrel must be a positive whole number, got '$PKGREL'"; exit 1; }
+          echo "FLUFFYFRAME_BUILD_VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
 
@@ -63,8 +79,12 @@ jobs:
 
       - name: Package for Linux
         if: runner.os == 'Linux'
+        env:
+          PKGREL: ${{ inputs.pkgrel }}
         run: |
-          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "fluffyframe") | .version')
+          version="$FLUFFYFRAME_BUILD_VERSION"
+          # deb and rpm read "-" as the release separator; "~" sorts a pre-release before the release.
+          pkg_version="${version//-/\~}"
           root="fluffyframe-$version-linux-x86_64"
           install -Dm755 "target/${{ matrix.target }}/release/fluffyframe" "$root/bin/fluffyframe"
           install -Dm644 packaging/linux/fyi.fluffypunk.fluffyframe.desktop "$root/share/applications/fyi.fluffypunk.fluffyframe.desktop"
@@ -73,8 +93,8 @@ jobs:
           install -Dm644 README.md "$root/README.md"
           install -Dm644 LICENSE "$root/LICENSE"
           tar -czf "dist/$root.tar.gz" "$root"
-          cargo deb --no-build --target ${{ matrix.target }} --output dist/
-          cargo generate-rpm --target ${{ matrix.target }} --output dist/
+          cargo deb --no-build --target ${{ matrix.target }} --deb-version "$pkg_version" --deb-revision "$PKGREL" --output dist/
+          cargo generate-rpm --target ${{ matrix.target }} --set-metadata "version = \"$pkg_version\"" --set-metadata "release = \"$PKGREL\"" --output dist/
 
       - uses: actions/upload-artifact@v4
         with:
@@ -95,6 +115,8 @@ jobs:
           path: dist
 
       - name: Build pacman package
+        env:
+          PKGREL: ${{ inputs.pkgrel }}
         run: |
           tarball=$(ls dist/fluffyframe-*-linux-x86_64.tar.gz)
           # pacman versions can't hold "-" (0.5.0-rc1 → 0.5.0_rc1).
@@ -103,7 +125,7 @@ jobs:
           cp packaging/arch/PKGBUILD build/
           cp "$tarball" build/fluffyframe-linux-x86_64.tar.gz
           sha=$(sha256sum build/fluffyframe-linux-x86_64.tar.gz | cut -d' ' -f1)
-          sed -i -e "s/^pkgver=.*/pkgver=$version/" -e "s/^sha256sums=.*/sha256sums=('$sha')/" build/PKGBUILD
+          sed -i -e "s/^pkgver=.*/pkgver=$version/" -e "s/^pkgrel=.*/pkgrel=$PKGREL/" -e "s/^sha256sums=.*/sha256sums=('$sha')/" build/PKGBUILD
           # makepkg won't run as root; the dependencies are only needed at run time.
           useradd -m builder
           chown -R builder build

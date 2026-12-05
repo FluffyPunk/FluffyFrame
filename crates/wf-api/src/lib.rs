@@ -206,15 +206,32 @@ mod tests {
 
     #[test]
     fn find_authz_succeeds_on_a_single_valid_occurrence() {
-        #[used]
-        static FAKE_BUFFER: &[u8] =
-            b"noise before ?accountId=0123456789abcdef01234567&nonce=123456789 trailing noise";
+        // The token is assembled on the heap rather than kept as a static literal:
+        // `#[used]` only keeps a static in the object file, and MSVC's linker
+        // (`/OPT:REF`) still drops it, leaving nothing to find on Windows. No piece
+        // contains the whole pattern, and the buffer never reallocates, so no stale
+        // partial token is left in freed memory to become a different hit.
+        let pieces: [&[u8]; 8] = [
+            b"noise before ",
+            b"?account",
+            b"Id=",
+            b"0123456789abcdef",
+            b"01234567",
+            b"&nonce=",
+            b"123456789",
+            b" trailing noise",
+        ];
+        let mut buffer = Vec::with_capacity(128);
+        for piece in pieces {
+            buffer.extend_from_slice(piece);
+        }
+        let buffer = std::hint::black_box(buffer);
 
         let pid = std::process::id();
         let mut handle = ProcessHandle::open(pid).expect("should open own process");
         let authz = find_authz(&mut handle).expect("should find the embedded candidate");
-        // Expected values are assembled at runtime: a full token literal here would
-        // itself be a scan hit (and the linker may glue digits onto it).
+        drop(std::hint::black_box(buffer));
+
         let id = ["0123456789abcdef", "01234567"].concat();
         let expected = format!("?account{}={id}&nonce={}", "Id", 123_456_789);
         assert_eq!(authz.0, expected);
