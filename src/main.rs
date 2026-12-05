@@ -38,7 +38,7 @@ fn main() -> eframe::Result<()> {
     console::attach_parent();
     memory::limit_arenas();
     fluffyframe_core::services::logger::init();
-    log::info!("starting FluffyFrame {}", env!("CARGO_PKG_VERSION"));
+    log::info!("starting FluffyFrame {}", app_meta::APP_VERSION);
 
     let mut viewport = egui::ViewportBuilder::default();
     match eframe::icon_data::from_png_bytes(assets::APP_ICON) {

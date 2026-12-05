@@ -1,5 +1,5 @@
 # The pacman package, from the release tarball (.github/workflows/release.yml
-# sets pkgver and the checksum). By hand: put the tarball next to this file as
+# sets pkgver, pkgrel and the checksum). By hand: put the tarball next to this file as
 # fluffyframe-linux-x86_64.tar.gz, set pkgver, and run `makepkg -si`.
 #
 # The display libraries are loaded at run time, not linked, so they are listed
