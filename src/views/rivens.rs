@@ -10,7 +10,7 @@ use fluffyframe_core::services::rivens::{self, DecodedRiven, MAX_RANK, OwnedRive
 use fluffyframe_core::services::wfm_riven_search as rivens_wfm;
 
 use crate::assets;
-use crate::components::{format, ui as kit};
+use crate::components::{format, riven_rolls, ui as kit};
 use crate::ipc::{Backend, MarketCmd};
 use crate::stores::AppState;
 use crate::theme::{self, *};
@@ -435,14 +435,6 @@ fn summary_tile(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
         });
 }
 
-fn tag_chip(ui: &mut Ui, text: &str, matched: bool) {
-    let (fill, color) = if matched { (alpha(POSITIVE(), 0.15), POSITIVE()) } else { (Color32::TRANSPARENT, TEXT_MUTED()) };
-    egui::Frame::new().fill(fill).corner_radius(RADIUS_SM()).inner_margin(Margin::symmetric(6, 2)).show(ui, |ui| {
-        let text = RichText::new(text).size(12.0).color(color);
-        ui.label(if matched { text.family(theme::body_strong()) } else { text });
-    });
-}
-
 impl RivensView {
     /// Riven details (original: `RivenDetailModal.svelte`). Listing a riven on
     /// warframe.market from here is not ported.
@@ -547,23 +539,10 @@ impl RivensView {
                     Some((data, db)) => {
                         use fluffyframe_core::services::riven_good_rolls::sheet_tag;
                         let label = |tag: &str| db.rivens.entry(&riven.item_type, tag).map(|e| e.name.clone()).unwrap_or_else(|| tag.to_string());
-                        let buffs: Vec<String> = riven.buffs.iter().map(|b| sheet_tag(&b.tag)).collect();
-                        let curses: Vec<String> = riven.curses.iter().map(|c| sheet_tag(&c.tag)).collect();
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(tr("Wanted:")).size(12.5).color(TEXT_SECONDARY()));
-                            for tag in data.wanted() {
-                                tag_chip(ui, &label(tag), buffs.iter().any(|b| b == tag));
-                            }
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(tr("Accepted curses:")).size(12.5).color(TEXT_SECONDARY()));
-                            if data.accepted_bad.is_empty() {
-                                ui.label(RichText::new(tr("none")).size(12.0).color(TEXT_MUTED()));
-                            }
-                            for tag in &data.accepted_bad {
-                                tag_chip(ui, &label(tag), curses.iter().any(|c| c == tag));
-                            }
-                        });
+                        let has = |tag: &str, positive: bool| {
+                            (if positive { &riven.buffs } else { &riven.curses }).iter().any(|s| sheet_tag(&s.tag) == tag)
+                        };
+                        riven_rolls::good_rolls(ui, data, &label, &has);
                     }
                     None => {
                         ui.label(RichText::new(tr("No good-roll data for this weapon.")).color(TEXT_MUTED()));

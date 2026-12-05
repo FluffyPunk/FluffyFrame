@@ -2,11 +2,11 @@
 //! weapon, describe the stats you want, and rank its live warframe.market
 //! auctions by how many of them each listing has.
 
-use egui::{Align, Color32, FontId, Layout, Margin, RichText, Stroke, Ui, vec2};
+use egui::{Align, FontId, Layout, Margin, RichText, Stroke, Ui, vec2};
 use fluffyframe_core::config::game_tables;
 use fluffyframe_core::services::wfm_riven_search::{self as wfm, RivenAuction};
 
-use crate::components::{format, ui as kit};
+use crate::components::{format, riven_rolls, ui as kit};
 use crate::ipc::{Backend, MarketCmd};
 use crate::stores::AppState;
 use crate::theme::{self, *};
@@ -65,17 +65,6 @@ impl Default for FinderView {
 
 fn caption(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text.to_uppercase()).size(11.5).family(theme::body_strong()).color(TEXT_MUTED()));
-}
-
-fn chip(ui: &mut Ui, text: &str, color: Color32) {
-    egui::Frame::new()
-        .fill(alpha(color, 0.12))
-        .stroke(Stroke::new(1.0, alpha(color, 0.45)))
-        .corner_radius(RADIUS_SM())
-        .inner_margin(Margin::symmetric(8, 3))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).size(12.0).family(theme::body_strong()).color(color));
-        });
 }
 
 fn number_box(ui: &mut Ui, value: &mut String, hint: &str) {
@@ -198,22 +187,7 @@ impl FinderView {
             return;
         };
         ui.add_space(10.0);
-        caption(ui, tr("Best positives"));
-        ui.horizontal_wrapped(|ui| {
-            for tag in data.wanted() {
-                chip(ui, &game_tables::riven_stat_label(tag, *melee), POSITIVE());
-            }
-        });
-        ui.add_space(8.0);
-        caption(ui, tr("Best negatives"));
-        ui.horizontal_wrapped(|ui| {
-            if data.accepted_bad.is_empty() {
-                ui.label(RichText::new(tr("none")).size(12.0).color(TEXT_MUTED()));
-            }
-            for tag in &data.accepted_bad {
-                chip(ui, &game_tables::riven_stat_label(tag, *melee), NEGATIVE());
-            }
-        });
+        riven_rolls::good_rolls(ui, data, &|tag| game_tables::riven_stat_label(tag, *melee), &|_, _| false);
     }
 
     fn filter_column(&mut self, ui: &mut Ui, backend: &Backend) {
