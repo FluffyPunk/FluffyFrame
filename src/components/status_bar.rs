@@ -196,7 +196,7 @@ pub fn show(ui: &mut Ui, state: &AppState, backend: &Backend) {
             ui.label(small(trn("Pricing {} item", "Pricing {} items", (state.price_queue) as u64, &[&state.price_queue])));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).size(11.0).color(Color32::from_gray(90)));
+            ui.label(RichText::new(format!("v{}", app_meta::APP_VERSION)).size(11.0).color(Color32::from_gray(90)));
             if let Some(tag) = &state.update
                 && ui.small_button(RichText::new(tr("⬆ Update")).color(POSITIVE())).on_hover_text(trf("{} is available", &[tag])).clicked()
             {

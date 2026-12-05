@@ -25,6 +25,8 @@ Linux runtime: reading game memory needs `ptrace` (`setcap cap_sys_ptrace+ep` on
 
 Env overrides (all read via `app_meta::env_var`, which accepts `FLUFFYFRAME_*` or legacy `WFHELPER_*`):
 `FLUFFYFRAME_DATA_DIR`, `FLUFFYFRAME_EE_LOG`, `FLUFFYFRAME_DEBUG`, `FLUFFYFRAME_VIEW` (open a view on launch).
+At build time, `FLUFFYFRAME_BUILD_VERSION` replaces Cargo.toml's version in `app_meta::APP_VERSION`
+(the release workflow sets it from the tag).
 
 ## Workspace layout
 
