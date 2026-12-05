@@ -12,7 +12,8 @@ use super::pt_run::{PtEvent, PtRecord, PtRun};
 /// A run that ended, to keep.
 #[derive(Debug, Clone)]
 pub enum Finished {
-    Arbitration(ArbiRecord),
+    /// Boxed: a record carries its whole fight, several times the others' size.
+    Arbitration(Box<ArbiRecord>),
     ProfitTaker(PtRecord),
     Eidolons(EidolonRecord),
 }
@@ -61,7 +62,7 @@ impl RunTracker {
             if let Some(mut old) = self.arbitration.take() {
                 old.cut_short();
                 if !old.is_empty() {
-                    done.push(Finished::Arbitration(old.record(now)));
+                    done.push(Finished::Arbitration(Box::new(old.record(now))));
                 }
             }
             self.arbitration = Some(ArbiRun::new(node.clone(), name.clone(), tileset.clone(), *at));
@@ -72,7 +73,7 @@ impl RunTracker {
         if current.ended.is_some() {
             // Aborted while loading: nothing to keep.
             if !current.is_empty() {
-                done.push(Finished::Arbitration(current.record(now)));
+                done.push(Finished::Arbitration(Box::new(current.record(now))));
             }
             self.arbitration = None;
         }

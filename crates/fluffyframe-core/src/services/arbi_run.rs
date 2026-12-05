@@ -562,13 +562,15 @@ impl ArbiRecord {
 
     pub fn enemies_per_minute(&self) -> Option<f64> {
         let secs = self.active_secs();
-        Some(self.enemies? as f64 * 60.0 / secs).filter(|_| secs >= 60.0)
+        let enemies = self.enemies?;
+        (secs >= 60.0).then(|| enemies as f64 * 60.0 / secs)
     }
 
     /// Other enemies for each drone (arbi.guide's: drones aren't counted twice).
     pub fn enemies_per_drone(&self) -> Option<f64> {
         let drones = self.drones.len() as f64;
-        Some((self.enemies? as f64 - drones).max(0.0) / drones).filter(|_| drones > 0.0)
+        let enemies = self.enemies?;
+        (drones > 0.0).then(|| (enemies as f64 - drones).max(0.0) / drones)
     }
 
     /// Each rotation: from the last reward (the fight's start for the first)

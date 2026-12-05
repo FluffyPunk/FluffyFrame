@@ -173,7 +173,7 @@ fn import_arbitrations(emitter: &Emitter, runs: &mut RunLog, path: &std::path::P
     let found: Vec<_> = read_log(&text, written)
         .into_iter()
         .filter_map(|done| match done {
-            Finished::Arbitration(r) => Some(r),
+            Finished::Arbitration(r) => Some(*r),
             _ => None,
         })
         .collect();
@@ -194,8 +194,8 @@ fn import_arbitrations(emitter: &Emitter, runs: &mut RunLog, path: &std::path::P
 fn save_run(emitter: &Emitter, runs: &mut RunLog, done: Finished) {
     let event = match done {
         Finished::Arbitration(r) => {
-            runs.add_arbitration(r.clone());
-            Event::ArbiRunSaved(r)
+            runs.add_arbitration((*r).clone());
+            Event::ArbiRunSaved(*r)
         }
         Finished::ProfitTaker(r) => {
             runs.add_profit_taker(r.clone());
