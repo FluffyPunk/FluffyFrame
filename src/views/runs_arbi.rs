@@ -197,6 +197,10 @@ fn vitus(ui: &mut Ui, run: &ArbiRecord, entry: &mut VitusEntry, backend: &Backen
                 .size(12.0)
                 .color(TEXT_MUTED()),
         );
+        if run.drop_bonus() > 0.0 {
+            let bonus = format!("{:.0}", run.drop_bonus() * 100.0);
+            ui.label(RichText::new(trf("A Dark Sector: drones drop Vitus {} % more often.", &[&bonus])).size(12.0).color(TEXT_MUTED()));
+        }
         let Some(v) = run.vitus() else {
             ui.add_space(6.0);
             ui.label(RichText::new(tr("Only the host's log has drones: there's nothing to estimate from.")).color(TEXT_MUTED()));

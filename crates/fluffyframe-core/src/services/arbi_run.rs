@@ -422,7 +422,7 @@ impl ArbiRun {
         let secs = self.active_secs(at);
         let mirror_defense = is_mirror_defense(&self.node);
         (secs >= 60.0 && !self.drones.is_empty())
-            .then(|| Vitus::expected(&self.drones, self.rotations.len(), mirror_defense).mean * 3600.0 / secs)
+            .then(|| Vitus::expected(&self.drones, self.rotations.len(), mirror_defense, dark_sector_bonus(self.name.as_deref())).mean * 3600.0 / secs)
     }
 
     /// The count that makes a crowded map for `mission_type` and the share of
@@ -646,11 +646,16 @@ impl ArbiRecord {
         is_mirror_defense(&self.node)
     }
 
+    /// The node's Dark Sector Resource Drop Chance bonus (0 elsewhere).
+    pub fn drop_bonus(&self) -> f64 {
+        dark_sector_bonus(self.name.as_deref())
+    }
+
     /// The Vitus Essence the run should have given; `None` without drones (a
     /// client's run) or for runs saved before rotations were kept.
     pub fn vitus(&self) -> Option<Vitus> {
         (self.enemies.is_some() && !self.drones.is_empty())
-            .then(|| Vitus::expected(&self.drones, self.rotations.len(), self.is_mirror_defense()))
+            .then(|| Vitus::expected(&self.drones, self.rotations.len(), self.is_mirror_defense(), self.drop_bonus()))
     }
 }
 
@@ -686,6 +691,24 @@ pub struct Saturation {
 /// Nodes whose arbitration is Mirror Defense (Tyana Pass, Munio).
 const MIRROR_DEFENSE_NODES: [&str; 2] = ["SolNode450", "SolNode719"];
 
+/// Dark Sector nodes and their Resource Drop Chance bonus, from the wiki's
+/// table (fixed since the Dark Sector conflicts ended). Node names are unique
+/// across planets.
+const DARK_SECTORS: [(&str, f64); 26] = [
+    ("Coba", 0.15), ("Tikal", 0.15), ("Romula", 0.10), ("Malva", 0.10), ("Kadesh", 0.20), ("Wahiba", 0.20),
+    ("Memphis", 0.25), ("Zeugma", 0.25), ("Seimeni", 0.35), ("Gabii", 0.35), ("Sinai", 0.20), ("Cameria", 0.20),
+    ("Larzac", 0.25), ("Cholistan", 0.25), ("Assur", 0.25), ("Ur", 0.25), ("Caracol", 0.20), ("Piscinas", 0.20),
+    ("Yursa", 0.30), ("Kelashin", 0.30), ("Hieracon", 0.35), ("Sechura", 0.35), ("Zabala", 0.30), ("Akkad", 0.30),
+    ("Amarna", 0.25), ("Sangeru", 0.25),
+];
+
+/// The Dark Sector Resource Drop Chance bonus of a node, from the game's
+/// name for it (`Kelashin (Neptune) - Arbitration`); 0 for other nodes.
+pub fn dark_sector_bonus(name: Option<&str>) -> f64 {
+    let node = name.and_then(|n| n.split(" (").next()).unwrap_or_default().trim();
+    DARK_SECTORS.iter().find(|(n, _)| *n == node).map_or(0.0, |&(_, bonus)| bonus)
+}
+
 fn is_mirror_defense(node: &str) -> bool {
     MIRROR_DEFENSE_NODES.contains(&node)
 }
@@ -704,6 +727,8 @@ fn saturation_scale(mission_type: &str, node: &str) -> (&'static [u32], u32) {
 /// rotations, 10 % after); each drone drops a pickup at 12 % with a Resource
 /// Drop Chance Booster, 15 % with a Resource blessing too (taken as fresh at
 /// the start: it lasts 3 h), worth 2, or 4 for a Retriever proc (18 %).
+/// Beyond arbi.guide, a Dark Sector node's Resource Drop Chance bonus
+/// multiplies the drones' chance as the booster and blessing do.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Vitus {
     pub mean: f64,
@@ -717,7 +742,8 @@ pub const LUCK_LEVELS: [(f64, &str); 7] =
     [(-2.3263, "99%"), (-1.2816, "90%"), (-0.6745, "75%"), (0.0, "50%"), (0.6745, "25%"), (1.2816, "10%"), (2.3263, "1%")];
 
 impl Vitus {
-    pub fn expected(drones: &[f64], rotations: usize, mirror_defense: bool) -> Self {
+    /// `drop_bonus`: the node's extra Resource Drop Chance ([`dark_sector_bonus`]).
+    pub fn expected(drones: &[f64], rotations: usize, mirror_defense: bool, drop_bonus: f64) -> Self {
         const BLESSING_SECS: f64 = 3.0 * 3600.0;
         let bonus = if mirror_defense { 2.0 } else { 3.0 };
         let (early, late) = (rotations.min(4) as f64, rotations.saturating_sub(4) as f64);
@@ -726,8 +752,9 @@ impl Vitus {
 
         let blessed = drones.iter().filter(|&&d| d <= BLESSING_SECS).count() as f64;
         let boosted = drones.len() as f64 - blessed;
-        let drops = blessed * 0.15 + boosted * 0.12;
-        let drops_var = blessed * 0.15 * 0.85 + boosted * 0.12 * 0.88;
+        let (with_blessing, boosted_only) = ((0.15 * (1.0 + drop_bonus)).min(1.0), (0.12 * (1.0 + drop_bonus)).min(1.0));
+        let drops = blessed * with_blessing + boosted * boosted_only;
+        let drops_var = blessed * with_blessing * (1.0 - with_blessing) + boosted * boosted_only * (1.0 - boosted_only);
         let (value, value_sq) = (4.0 * 0.18 + 2.0 * 0.82, 16.0 * 0.18 + 4.0 * 0.82);
         mean += drops * value;
         var += drops * (value_sq - value * value) + value * value * drops_var;
@@ -913,7 +940,7 @@ mod tests {
         assert_eq!(run.active_secs(500.0), 380.0);
         assert_eq!(run.vitus_per_hour(90.0), None, "under a minute in");
         let pace = run.vitus_per_hour(500.0).unwrap();
-        let mean = Vitus::expected(&run.drones, 0, false).mean;
+        let mean = Vitus::expected(&run.drones, 0, false, 0.0).mean;
         assert!((pace - mean * 3600.0 / 380.0).abs() < 1e-9);
     }
 
@@ -1009,7 +1036,7 @@ mod tests {
     #[test]
     fn estimates_vitus_from_rotations_and_drones() {
         // Four rotations: 4 + 3 × 4 × 0.07 = 4.84; 100 blessed drones: 15 drops × 2.36 = 35.4.
-        let v = Vitus::expected(&[60.0; 100], 4, false);
+        let v = Vitus::expected(&[60.0; 100], 4, false, 0.0);
         assert!((v.mean - 40.24).abs() < 1e-9, "{v:?}");
         let (low, high) = v.likely();
         assert!(low < 40 && high > 40);
@@ -1017,7 +1044,12 @@ mod tests {
         assert_eq!(v.luck(0), 0);
         assert_eq!(v.luck(200), 6);
         // Mirror Defense's bonus is two.
-        assert!((Vitus::expected(&[], 4, true).mean - 4.56).abs() < 1e-9);
+        assert!((Vitus::expected(&[], 4, true, 0.0).mean - 4.56).abs() < 1e-9);
+        // Kelashin's +30 %: 100 blessed drones drop at 19.5 %.
+        assert_eq!(dark_sector_bonus(Some("Kelashin (Neptune) - Arbitration")), 0.3);
+        assert_eq!(dark_sector_bonus(Some("Casta (Ceres) - Arbitration")), 0.0);
+        assert_eq!(dark_sector_bonus(None), 0.0);
+        assert!((Vitus::expected(&[60.0; 100], 0, false, 0.3).mean - 19.5 * 2.36).abs() < 1e-9);
     }
 
     #[test]
