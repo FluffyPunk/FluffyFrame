@@ -51,6 +51,21 @@ pub fn owned_relics(inv: &Inventory, db: &ItemDb) -> Vec<OwnedRelic> {
     out
 }
 
+/// Owned relic copies (all refinements) per reward unique name: how many relics
+/// in the inventory could drop that item. Walks the inventory's relic stacks
+/// once, so it is cheap enough to rebuild per frame, unlike asking
+/// [`ItemDb::relics_dropping`] for every part.
+pub fn owned_relics_by_reward(inv: &Inventory, db: &ItemDb) -> HashMap<String, u64> {
+    let mut out: HashMap<String, u64> = HashMap::new();
+    for item in &inv.items {
+        let Some(relic) = db.relics.get(&item.unique_name) else { continue };
+        for reward in &relic.rewards {
+            *out.entry(reward.unique_name.clone()).or_default() += item.count;
+        }
+    }
+    out
+}
+
 /// "Axi A10" sorts after "Axi A9".
 fn natural_key(name: &str) -> (String, u32) {
     let code = name.split_whitespace().nth(1).unwrap_or("");

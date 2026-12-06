@@ -11,6 +11,7 @@ pub const LOGO: ImageSource<'static> = include_image!("../assets/brand/glyph-bol
 pub const APP_ICON: &[u8] = include_bytes!("../assets/brand/icon-256.png");
 pub const PLATINUM: ImageSource<'static> = include_image!("../assets/icons/Platinum.png");
 pub const CREDITS: ImageSource<'static> = include_image!("../assets/icons/Credits.png");
+pub const VOID: ImageSource<'static> = include_image!("../assets/icons/void.png");
 pub const DUCATS: ImageSource<'static> = include_image!("../assets/icons/OrokinDucats.png");
 pub const DUCATS_SMALL: ImageSource<'static> = include_image!("../assets/icons/ducats.png");
 pub const AYA: ImageSource<'static> = include_image!("../assets/icons/aya.webp");

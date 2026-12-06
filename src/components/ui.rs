@@ -127,6 +127,16 @@ pub fn relic_owned(ui: &mut Ui, counts: [u64; 4]) -> Response {
     resp.on_hover_text(breakdown.join("\n"))
 }
 
+/// Void marker: the in-game Void symbol, tinted gold, on a gold badge.
+pub fn void_marker(ui: &mut Ui, size: f32) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    if ui.is_rect_visible(rect) {
+        ui.painter().rect(rect, CornerRadius::same((size * 0.3) as u8), alpha(ACCENT(), 0.22), Stroke::new(1.0, alpha(ACCENT(), 0.7)), egui::StrokeKind::Inside);
+        egui::Image::new(assets::VOID).tint(ACCENT_BRIGHT()).paint_at(ui, rect.shrink(size * 0.15));
+    }
+    resp
+}
+
 /// Gold-outlined toggle chip (original: `.chip` buttons).
 pub fn chip(ui: &mut Ui, selected: bool, text: &str) -> Response {
     icon_chip(ui, selected, None, text)
