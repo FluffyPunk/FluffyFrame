@@ -222,12 +222,21 @@ pub fn parse_owned(entry: &Value) -> Option<OwnedRiven> {
     Some(riven)
 }
 
+/// The weapon a fingerprint's `compat` names. A few rivens are locked to the weapon's
+/// internal base class rather than the weapon itself (Hek: `.../QuadShotgunBase`, Dark
+/// Dagger: `.../DarkDaggerBase`), which is in no weapon export or market catalog; the
+/// weapon is that path without "Base". No real weapon's path ends in "Base", and of all
+/// riven compats (export-plus `riven_unrollables`) only these two miss the weapon export.
+fn compat_weapon(compat: &str) -> String {
+    compat.strip_suffix("Base").unwrap_or(compat).to_string()
+}
+
 fn from_fingerprint(entry: &Value, item_type: String, fp: &Value) -> OwnedRiven {
     let u = |k: &str| fp.get(k).and_then(Value::as_u64).unwrap_or(0) as u32;
     OwnedRiven {
         item_id: entry.get("ItemId").and_then(|v| v.get("$oid")).and_then(Value::as_str).map(str::to_string),
         riven_type: riven_type_label(&item_type).to_string(),
-        weapon: fp.get("compat").and_then(Value::as_str).map(str::to_string),
+        weapon: fp.get("compat").and_then(Value::as_str).map(compat_weapon),
         mastery_req: u("lvlReq"),
         rank: u("lvl"),
         rerolls: u("rerolls"),
@@ -639,6 +648,17 @@ mod tests {
         let curse = decode(&riven(vec![stat("WeaponRecoilReductionMod")], vec![stat("WeaponAmmoEfficiency")]), &tables, None).unwrap();
         assert!(curse.stats[1].value < 0.0, "curse reads -X% Ammo Efficiency");
         assert!(curse.stats[0].value < 0.0, "recoil buff still reads -X% Weapon Recoil");
+    }
+
+    #[test]
+    fn a_riven_locked_to_a_base_class_names_the_weapon() {
+        let entry = serde_json::json!({
+            "ItemType": "/Lotus/Upgrades/Mods/Randomized/LotusShotgunRandomModRare",
+            "UpgradeFingerprint": r#"{"compat":"/Lotus/Weapons/Tenno/Shotgun/QuadShotgunBase","lvlReq":10,"lvl":0,"rerolls":1,"pol":"AP_ATTACK","buffs":[{"Tag":"WeaponCritChanceMod","Value":300000000}],"curses":[]}"#
+        });
+        assert_eq!(parse_owned(&entry).unwrap().weapon.as_deref(), Some("/Lotus/Weapons/Tenno/Shotgun/QuadShotgun"));
+        assert_eq!(compat_weapon("/Lotus/Weapons/Tenno/Melee/Dagger/DarkDaggerBase"), "/Lotus/Weapons/Tenno/Melee/Dagger/DarkDagger");
+        assert_eq!(compat_weapon("/Lotus/Weapons/Tenno/Pistol/BurstPistol"), "/Lotus/Weapons/Tenno/Pistol/BurstPistol");
     }
 
     #[test]
