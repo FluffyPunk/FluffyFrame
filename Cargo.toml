@@ -41,6 +41,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 rfd = "0.18.0"
 anyhow = "1.0.105"
 egui = "0.37.0"
+# Price history charts (warframe.market statistics).
+egui_plot = "0.38.0"
 # The "check riven" hotkey: a system hotkey on Windows, X11 and macOS…
 global-hotkey = "0.7.0"
 

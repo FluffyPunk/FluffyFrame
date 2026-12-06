@@ -47,6 +47,7 @@ pub mod wfm_presence;
 pub mod wfm_reviews;
 pub mod wfm_riven_search;
 pub mod wfm_stats_price;
+pub mod wfm_statistics;
 
 // World
 pub mod arbi_schedule;

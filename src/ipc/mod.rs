@@ -71,6 +71,10 @@ pub enum Event {
     /// The price cache was emptied; fresh prices follow as `Prices`.
     PricesCleared,
     TopOrders { key: String, orders: TopOrders },
+    /// An item's warframe.market price history, or why it couldn't be fetched.
+    /// An item's trading tax, in credits per item.
+    TradingTax { slug: String, tax: u32 },
+    Statistics { slug: String, stats: Result<Arc<fluffyframe_core::services::wfm_statistics::Statistics>, String> },
     MyOrders(Vec<Order>),
     Session(Option<Session>),
     RivenWeapons(Arc<RivenWeapons>),

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::wfm_client::{self, Api};
 use super::wfm_stats_price::Variant;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OrderType {
     Sell,
@@ -126,8 +126,9 @@ pub fn top_orders(slug: &str, variant: Variant) -> crate::Result<TopOrders> {
 
 /// Every order for an item, as warframe.market's item page lists them (v2
 /// `/orders/item/{slug}`: any status; `/top` has online users only). That
-/// endpoint ignores rank and refinement, so the variant is picked out here.
-pub fn all_orders(slug: &str, variant: Variant) -> crate::Result<TopOrders> {
+/// endpoint ignores rank and refinement, so the pool is picked out here
+/// (`None`: every rank, as the site's "All" rank filter).
+pub fn all_orders(slug: &str, variant: Option<Variant>) -> crate::Result<TopOrders> {
     let data = wfm_client::unwrap_v2(wfm_client::get(Api::V2, &format!("/orders/item/{slug}"))?)?;
     Ok(order_book(parse_list(&data), variant))
 }
@@ -141,11 +142,11 @@ pub fn status_rank(order: &Order) -> u8 {
     }
 }
 
-/// The visible orders of `variant`, by status and then price: cheapest sells
+/// The visible orders of `variant` (`None`: of any pool), by status and then price: cheapest sells
 /// and highest buys first.
-fn order_book(orders: Vec<Order>, variant: Variant) -> TopOrders {
+fn order_book(orders: Vec<Order>, variant: Option<Variant>) -> TopOrders {
     let (mut sell, mut buy): (Vec<Order>, Vec<Order>) =
-        orders.into_iter().filter(|o| o.visible && o.variant() == variant).partition(|o| o.order_type == OrderType::Sell);
+        orders.into_iter().filter(|o| o.visible && variant.is_none_or(|v| o.variant() == v)).partition(|o| o.order_type == OrderType::Sell);
     sell.sort_by(|a, b| status_rank(a).cmp(&status_rank(b)).then(a.unit_price().total_cmp(&b.unit_price())));
     buy.sort_by(|a, b| status_rank(a).cmp(&status_rank(b)).then(b.unit_price().total_cmp(&a.unit_price())));
     TopOrders { sell, buy }
@@ -229,8 +230,10 @@ mod best_orders_tests {
         let mut hidden = order(OrderType::Sell, 2, Some(5), "ingame");
         hidden.visible = false;
         orders.push(hidden);
-        let book = order_book(orders, Variant::Rank(5));
         let prices = |o: &[Order]| o.iter().map(|o| o.platinum).collect::<Vec<_>>();
+        let all = order_book(orders.clone(), None);
+        assert_eq!(prices(&all.sell), vec![1, 35, 40, 30, 11, 12, 13, 14, 15, 16, 17, 18]);
+        let book = order_book(orders, Some(Variant::Rank(5)));
         assert_eq!(prices(&book.sell), vec![35, 40, 30, 11, 12, 13, 14, 15, 16, 17, 18]);
         assert_eq!(prices(&book.buy), vec![7, 9, 12]);
     }

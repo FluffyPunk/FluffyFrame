@@ -7,7 +7,7 @@ use fluffyframe_core::services::wfm_orders::{self, NewOrder};
 use fluffyframe_core::services::wfm_stats_price::Variant;
 use fluffyframe_core::services::trade_tracker::TradeLog;
 use fluffyframe_core::services::wfm_reviews::{self, Outcome};
-use fluffyframe_core::services::{wfm_client, wfm_riven_search};
+use fluffyframe_core::services::{wfm_catalog, wfm_client, wfm_riven_search, wfm_statistics};
 use fluffyframe_overlay::overlay::Panel;
 
 use super::{Emitter, Event, ToastKind};
@@ -15,8 +15,13 @@ use crate::i18n::{tr, trf, trn};
 
 pub enum MarketCmd {
     TopOrders { slug: String, variant: Variant },
-    /// Like `TopOrders`, offline users included (stored under [`all_orders_key`]).
-    AllOrders { slug: String, variant: Variant },
+    /// Like `TopOrders`, offline users included (stored under [`all_orders_key`]);
+    /// `None`: every rank.
+    AllOrders { slug: String, variant: Option<Variant> },
+    /// The item's price history, every pool, for the statistics charts.
+    Statistics(String),
+    /// The item's trading tax (credits per item).
+    TradingTax(String),
     SignIn { email: String, password: String },
     SignOut,
     MyOrders,
@@ -43,8 +48,11 @@ pub fn top_orders_key(slug: &str, variant: Variant) -> String {
     fluffyframe_core::services::wfm_stats_price::price_key(slug, variant)
 }
 
-pub fn all_orders_key(slug: &str, variant: Variant) -> String {
-    format!("{}|all", top_orders_key(slug, variant))
+pub fn all_orders_key(slug: &str, variant: Option<Variant>) -> String {
+    match variant {
+        Some(v) => format!("{}|all", top_orders_key(slug, v)),
+        None => format!("{slug}|all-ranks"),
+    }
 }
 
 pub fn run(emitter: Emitter, rx: Receiver<MarketCmd>) {
@@ -58,6 +66,15 @@ pub fn run(emitter: Emitter, rx: Receiver<MarketCmd>) {
             MarketCmd::AllOrders { slug, variant } => match wfm_orders::all_orders(&slug, variant) {
                 Ok(orders) => emitter.emit(Event::TopOrders { key: all_orders_key(&slug, variant), orders }),
                 Err(e) => emitter.toast(ToastKind::Error, trf("Order book for {}: {}", &[&slug, &e])),
+            },
+            MarketCmd::Statistics(slug) => {
+                let stats = wfm_statistics::fetch(&slug).map(Arc::new).map_err(|e| e.to_string());
+                emitter.emit(Event::Statistics { slug, stats });
+            }
+            MarketCmd::TradingTax(slug) => match wfm_catalog::trading_tax(&slug) {
+                Ok(Some(tax)) => emitter.emit(Event::TradingTax { slug, tax }),
+                Ok(None) => {}
+                Err(e) => log::warn!("trading tax for {slug}: {e:#}"),
             },
             MarketCmd::SignIn { email, password } => match wfm_client::sign_in(&email, &password) {
                 Ok(session) => {

@@ -131,6 +131,10 @@ pub struct AppState {
     /// warframe.market status (None: signed out or unknown).
     pub wfm_status: Option<fluffyframe_core::services::wfm_presence::WfmStatus>,
     pub top_orders: HashMap<String, TopOrders>,
+    /// warframe.market price history by item slug (the statistics charts).
+    /// Trading tax in credits per item, by slug (the order book's Tax tile).
+    pub trading_tax: HashMap<String, u32>,
+    pub statistics: HashMap<String, Result<Arc<fluffyframe_core::services::wfm_statistics::Statistics>, String>>,
     pub riven_weapons: Option<Arc<RivenWeapons>>,
     pub riven_weapons_requested: bool,
     pub good_rolls: Option<Arc<fluffyframe_core::services::riven_good_rolls::GoodRolls>>,
@@ -240,6 +244,15 @@ impl AppState {
             Event::PricesCleared => self.prices.clear(),
             Event::TopOrders { key, orders } => {
                 self.top_orders.insert(key, orders);
+            }
+            Event::TradingTax { slug, tax } => {
+                self.trading_tax.insert(slug, tax);
+            }
+            Event::Statistics { slug, stats } => {
+                // A failed refresh keeps the history already shown.
+                if stats.is_ok() || !self.statistics.get(&slug).is_some_and(Result::is_ok) {
+                    self.statistics.insert(slug, stats);
+                }
             }
             Event::MyOrders(o) => self.my_orders = o,
             Event::MyAuctions(a) => self.my_auctions = a,

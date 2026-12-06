@@ -126,6 +126,13 @@ pub fn parse(text: &str) -> crate::Result<Catalog> {
     Ok(Catalog::from_items(items))
 }
 
+/// The game's trading tax on one of the item, in credits. Only the item's own
+/// record has it (v2 `/item/{slug}`), not the item list the catalog is built from.
+pub fn trading_tax(slug: &str) -> crate::Result<Option<u32>> {
+    let data = wfm_client::unwrap_v2(wfm_client::get(Api::V2, &format!("/item/{slug}"))?)?;
+    Ok(data.get("tradingTax").and_then(Value::as_u64).map(|n| n as u32))
+}
+
 pub fn load() -> crate::Result<Catalog> {
     let text = json_cache::fetch_cached(CACHE, WFM_CATALOG_TTL, || {
         Ok(wfm_client::get(Api::V2, "/items")?.to_string())

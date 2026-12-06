@@ -726,9 +726,11 @@ impl InventoryView {
         if self.selected.is_none() {
             return;
         }
+        // The Statistics tab's charts get room; the listings fit in 360 px.
+        let width = if self.order_book.wide() { (ui.available_width() * 0.6).max(360.0) } else { 360.0 };
         egui::Panel::right("market-listings")
             .resizable(false)
-            .exact_size(360.0)
+            .exact_size(width)
             .frame(egui::Frame::new().inner_margin(Margin { left: 12, right: 0, top: 0, bottom: 0 }))
             .show(ui, |ui| self.market_panel(ui, state, backend, keep_spare));
     }
