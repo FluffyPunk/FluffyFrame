@@ -1,12 +1,14 @@
 //! The in-game panel for the arbitration being played: its drones so far.
-//! Redrawn only when a drone spawns or despawns, so it says when the last
-//! one came (run time, as the game's own timer counts) rather than how long
+//! Redrawn only when a drone spawns or despawns, a rotation ends or the
+//! crowded share moves a percent, so it says when the last drone
+//! came (run time, as the game's own timer counts) rather than how long
 //! ago, and leaves the full list of spawn times to the app's Arbitrations tab.
 
 use std::time::Duration;
 
 use fluffyframe_core::config::settings::OverlayKind;
-use fluffyframe_core::services::arbi_run::ArbiRun;
+use fluffyframe_core::services::arbi_run::{ArbiRun, ArbiStep, Spawn};
+use fluffyframe_core::services::ee_log_monitor::LogEvent;
 use fluffyframe_core::services::item_database::ItemDb;
 use fluffyframe_overlay::overlay::{Badge, Line, Panel};
 
@@ -48,10 +50,18 @@ pub fn update(state: &mut AppState, backend: &Backend) {
     state.arbi_overlay = Some(panel);
 }
 
-/// A made-up run eight drones in, for placing and previewing the panel.
+/// A made-up run eight drones in, for placing and previewing the panel: an
+/// enemy every 5 s with the AI's count, every eighth a drone.
 pub fn sample() -> Panel {
-    let mut run = ArbiRun::new("SolNode17".into(), Some("Kelashin (Neptune)".into()), 0.0);
-    run.drones = vec![41.2, 83.9, 121.4, 166.0, 204.7, 247.3, 288.1, 330.6];
+    let mut run = ArbiRun::new("SolNode17".into(), Some("Kelashin (Neptune)".into()), None, 0.0);
+    run.mission_start = Some(0.0);
+    for i in 1..=67u32 {
+        let agent = if i % 8 == 0 { "CorpusEliteShieldDroneAgent1" } else { "CorpusEliteCrewmanAgent3" };
+        let line = format!("{agent} MonitoredTicking {}", 8 + i * 7 % 17);
+        if let Some(spawn) = Spawn::parse(&line) {
+            run.apply(&LogEvent::Arbi(f64::from(i) * 5.0, ArbiStep::Spawn(spawn)));
+        }
+    }
     run.despawned = 1;
     panel(&run, None)
 }
@@ -67,7 +77,30 @@ fn panel(run: &ArbiRun, db: Option<&ItemDb>) -> Panel {
                 parts.push(trf("Every ~{}", &[&format::clock(gap)]));
             }
             lines.push(parts.join(" · ").into());
+            // As of the last drone or reward, so the panel still only changes with them.
+            let at = run.rotations.last().map_or(last, |&r| r.max(last));
+            if let Some(pace) = run.vitus_per_hour(at) {
+                lines.push(trf("Vitus pace: ~{} per hour", &[&format!("{pace:.0}")]).into());
+            }
         }
     }
+    let mission_type = db.and_then(|db| db.regions.get(&run.node)).map_or("", |r| r.mission_type.as_str());
+    if let Some((threshold, share)) = run.crowded(mission_type) {
+        lines.push(trf("Saturation: {0}% of the time at {1}+ enemies", &[&format!("{:.0}", share * 100.0), &threshold]).into());
+    }
     Panel { title: run_name(run.name.as_deref(), &run.node, db), lines }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_preview_shows_the_vitus_pace_and_saturation() {
+        let panel = sample();
+        let text: Vec<&str> = panel.lines.iter().filter_map(|l| if let Line::Text(t) = l { Some(t.as_str()) } else { None }).collect();
+        assert!(text.iter().any(|t| t.starts_with("Vitus pace: ~")), "{text:?}");
+        assert!(text.iter().any(|t| t.starts_with("Saturation: ")), "{text:?}");
+        assert!(matches!(&panel.lines[0], Line::Heading { badges, .. } if badges[0].text == "8"));
+    }
 }

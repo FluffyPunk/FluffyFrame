@@ -1,5 +1,7 @@
 //! UI-side state (original: `src/stores/*`). Updated from worker [`Event`]s.
 
+pub mod derived;
+
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,13 +9,14 @@ use std::time::Instant;
 
 use fluffyframe_core::config::settings::{OverlayKind, Settings};
 use fluffyframe_core::services::api_helper_runner::HelperStatus;
-use fluffyframe_core::services::arbi_run::ArbiRun;
+use fluffyframe_core::services::arbi_run::{ArbiRun, VitusWatch};
 use fluffyframe_core::services::run_log::RunLog;
 use fluffyframe_core::services::arbi_schedule::ArbiSchedule;
 use fluffyframe_core::services::drop_data::DropIndex;
 use fluffyframe_core::services::ee_log_monitor::LogEvent;
 use fluffyframe_core::services::inventory::{self, Inventory, InventoryGroup, InventoryRow, relic_refinement};
 use fluffyframe_core::services::item_database::ItemDb;
+use fluffyframe_core::services::relic_service;
 use fluffyframe_core::services::stats_tracker::StatsHistory;
 use fluffyframe_core::services::trade_tracker::TradeLog;
 use fluffyframe_core::services::wfm_catalog::Catalog;
@@ -24,6 +27,33 @@ use fluffyframe_core::services::wfm_stats_price::{Price, Variant, price_key};
 use fluffyframe_core::services::world_state::WorldState;
 
 use crate::ipc::{Backend, Event, PriceCmd, ToastKind};
+
+/// A status marker shown on items as a lettered badge (inventory, relic overlay).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Marker {
+    Vaulted,
+    Mastered,
+    /// The item a part builds is owned.
+    Crafted,
+}
+
+impl Marker {
+    pub fn letter(self) -> &'static str {
+        match self {
+            Marker::Vaulted => "V",
+            Marker::Mastered => "M",
+            Marker::Crafted => "C",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Marker::Vaulted => crate::i18n::tr("Vaulted"),
+            Marker::Mastered => crate::i18n::tr("Mastered"),
+            Marker::Crafted => crate::i18n::tr("Crafted"),
+        }
+    }
+}
 
 pub struct Toast {
     pub kind: ToastKind,
@@ -58,6 +88,8 @@ pub struct AppState {
     pub arbi_run: Option<ArbiRun>,
     /// Finished runs for the run analyzer.
     pub runs: RunLog,
+    /// Fills in the Vitus each arbitration gave from the inventory reads around it.
+    pub vitus_watch: VitusWatch,
     /// The Profit-Taker run in play (or just killed), from EE.log.
     pub pt_run: Option<fluffyframe_core::services::pt_run::PtRecord>,
     /// The fight panel the overlay last showed (see [`crate::pt_overlay`]).
@@ -77,8 +109,14 @@ pub struct AppState {
     pub underframe: Option<Arc<fluffyframe_core::services::underframe::UnderframeData>>,
     /// An Underframe data load is in flight.
     pub underframe_requested: bool,
+    /// What syndicates sell, loaded when a syndicate's offers are first opened.
+    pub syndicate_offers: Option<Arc<fluffyframe_core::services::syndicate_offers::SyndicateOffers>>,
+    /// A syndicate offers load is in flight.
+    pub syndicate_offers_requested: bool,
     /// Relic families absent from the live drop tables; `None` until drops load.
     pub vaulted_relics: Option<HashSet<String>>,
+    /// Relic rewards (and what their blueprints build) whose relics are all vaulted.
+    pub vaulted_parts: HashSet<String>,
     pub helper: HelperStatus,
     pub ee_log: Option<PathBuf>,
     pub logged_in: bool,
@@ -168,6 +206,12 @@ impl AppState {
                 self.rebuild_rows(backend);
             }
             Event::Inventory(inv) => {
+                if let Some((ended_at, vitus)) = self.vitus_watch.inventory(inv.currencies.vitus) {
+                    let unset = self.runs.arbitrations.iter().any(|r| r.ended_at == ended_at && r.actual_vitus.is_none());
+                    if unset {
+                        backend.log(crate::ipc::LogCmd::SetActualVitus { ended_at, vitus: Some(vitus) });
+                    }
+                }
                 self.stats.record(&inv.currencies, chrono::Local::now());
                 self.stats.save();
                 self.inventory = Some(inv);
@@ -193,6 +237,7 @@ impl AppState {
                 crate::relic_overlay::update(self, backend);
             }
             Event::PriceQueue(n) => self.price_queue = n,
+            Event::PricesCleared => self.prices.clear(),
             Event::TopOrders { key, orders } => {
                 self.top_orders.insert(key, orders);
             }
@@ -205,6 +250,10 @@ impl AppState {
             Event::Underframe(d) => {
                 self.underframe = d.or(self.underframe.take());
                 self.underframe_requested = false;
+            }
+            Event::SyndicateOffers(d) => {
+                self.syndicate_offers = d.or(self.syndicate_offers.take());
+                self.syndicate_offers_requested = false;
             }
             Event::RivenAuctions { slug, auctions } => {
                 self.riven_auctions.insert(slug, auctions);
@@ -227,8 +276,7 @@ impl AppState {
                     LogEvent::RelicRewardsClosed => crate::relic_overlay::closed(self, backend),
                     LogEvent::GameLanguage(language) => self.game_language = Some(language),
                     LogEvent::ArbitrationStarted { .. }
-                    | LogEvent::ArbiDroneSpawned(_)
-                    | LogEvent::ArbiDroneDespawned(_)
+                    | LogEvent::Arbi(..)
                     | LogEvent::ArbitrationEnded { .. }
                     | LogEvent::ProfitTaker(..)
                     | LogEvent::Eidolon(..) => {}
@@ -247,10 +295,20 @@ impl AppState {
                 }
             }
             Event::ArbiRun(run) => {
+                self.vitus_watch.run(&run, self.inventory.as_ref().map(|i| i.currencies.vitus));
                 self.arbi_run = Some(run);
                 crate::arbi_overlay::update(self, backend);
             }
-            Event::ArbiRunSaved(record) => self.runs.add_arbitration(record),
+            Event::ArbiRunSaved(record) => {
+                self.vitus_watch.saved(&record);
+                self.runs.add_arbitration(record);
+            }
+            Event::ArbiRunsImported(records) => records.into_iter().for_each(|r| self.runs.add_arbitration(r)),
+            Event::ArbiRunUpdated(record) => {
+                if let Some(run) = self.runs.arbitrations.iter_mut().find(|r| r.ended_at == record.ended_at) {
+                    *run = record;
+                }
+            }
             Event::PtRunSaved(record) => self.runs.add_profit_taker(record),
             Event::ProfitTaker(run) => {
                 self.pt_run = run;
@@ -273,19 +331,33 @@ impl AppState {
 
     fn recompute_vaulted(&mut self) {
         let (Some(db), Some(drops)) = (&self.db, &self.drops) else { return };
-        let vaulted = db
-            .relics
-            .values()
-            .filter(|r| r.refinement == fluffyframe_core::services::item_database::Refinement::Intact)
-            .filter(|r| drops.lookup(&format!("{} Relic", r.name)).is_empty())
-            .map(|r| r.family.clone())
-            .collect();
+        let intact = || db.relics.values().filter(|r| r.refinement == fluffyframe_core::services::item_database::Refinement::Intact);
+        let vaulted: HashSet<String> =
+            intact().filter(|r| drops.lookup(&format!("{} Relic", r.name)).is_empty()).map(|r| r.family.clone()).collect();
+        // A part is vaulted when all the relics it (or its blueprint) drops from are.
+        let mut sources: HashMap<&str, Vec<&str>> = HashMap::new();
+        for r in intact() {
+            for w in &r.rewards {
+                sources.entry(w.unique_name.as_str()).or_default().push(r.family.as_str());
+                if let Some(recipe) = db.recipes.get(&w.unique_name) {
+                    sources.entry(recipe.result_type.as_str()).or_default().push(r.family.as_str());
+                }
+            }
+        }
+        self.vaulted_parts =
+            sources.into_iter().filter(|(_, fams)| fams.iter().all(|f| vaulted.contains(*f))).map(|(u, _)| u.to_string()).collect();
         self.vaulted_relics = Some(vaulted);
     }
 
     /// Whether a relic family is vaulted; `None` while drop tables load.
     pub fn relic_vaulted(&self, family: &str) -> Option<bool> {
         self.vaulted_relics.as_ref().map(|v| v.contains(family))
+    }
+
+    /// Owned copies per relic family, indexed like `Refinement::ALL`; empty without an inventory.
+    pub fn owned_relic_counts(&self) -> HashMap<String, [u64; 4]> {
+        let (Some(inv), Some(db)) = (&self.inventory, &self.db) else { return HashMap::new() };
+        relic_service::owned_relics(inv, db).into_iter().map(|o| (o.family, o.counts)).collect()
     }
 
     fn rebuild_rows(&mut self, backend: &Backend) {
@@ -306,22 +378,10 @@ impl AppState {
             .collect();
         // A relic is vaulted when no mission drops it; a part when all its relics are.
         if let Some(vaulted) = &self.vaulted_relics {
-            let mut sources: HashMap<&str, Vec<&str>> = HashMap::new();
-            for r in db.relics.values().filter(|r| r.refinement == fluffyframe_core::services::item_database::Refinement::Intact) {
-                for w in &r.rewards {
-                    sources.entry(w.unique_name.as_str()).or_default().push(r.family.as_str());
-                }
-            }
             for row in &mut self.rows {
                 row.vaulted = match db.relics.get(&row.unique_name) {
                     Some(relic) => vaulted.contains(&relic.family),
-                    None => {
-                        let mut fams: Vec<&str> = sources.get(row.unique_name.as_str()).cloned().unwrap_or_default();
-                        if let Some(bp) = db.recipe_by_result.get(&row.unique_name) {
-                            fams.extend(sources.get(bp.as_str()).cloned().unwrap_or_default());
-                        }
-                        !fams.is_empty() && fams.iter().all(|f| vaulted.contains(*f))
-                    }
+                    None => self.vaulted_parts.contains(&row.unique_name),
                 };
             }
         }
@@ -372,6 +432,24 @@ impl AppState {
     /// The equipment `unique` belongs to, if it is a part.
     pub fn parent(&self, unique: &str) -> Option<&String> {
         self.parents.get(unique)
+    }
+
+    /// Markers of a part or blueprint (owned or not): vaulted, and whether the
+    /// warframe or weapon it builds is mastered or built.
+    pub fn part_markers(&self, unique: &str) -> Vec<Marker> {
+        let mut out = Vec::new();
+        if self.vaulted_parts.contains(unique) {
+            out.push(Marker::Vaulted);
+        }
+        if let Some(parent) = self.parent(unique) {
+            if self.mastered.contains(parent) {
+                out.push(Marker::Mastered);
+            }
+            if self.owned(parent) > 0 {
+                out.push(Marker::Crafted);
+            }
+        }
+        out
     }
 
     /// Owned count of `unique` (any rank) from the classified rows.

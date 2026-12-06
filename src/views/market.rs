@@ -4,10 +4,12 @@ use egui::{Align, FontId, Layout, Margin, RichText, Stroke, Ui, vec2};
 use fluffyframe_core::services::wfm_orders::OrderType;
 use fluffyframe_core::services::wfm_presence as rivens_presence;
 use fluffyframe_core::services::wfm_riven_search as rivens_wfm;
-use fluffyframe_core::services::wfm_stats_price::price_key;
+use fluffyframe_core::services::wfm_catalog::CatalogItem;
+use fluffyframe_core::services::wfm_stats_price::Variant;
 
-use crate::components::{ui as kit, widgets};
-use crate::ipc::{Backend, MarketCmd, PresenceCmd, PriceCmd};
+use crate::components::order_book::{Action, BookItem, OrderBook};
+use crate::components::ui as kit;
+use crate::ipc::{Backend, MarketCmd, PresenceCmd};
 use crate::stores::{self, AppState};
 use crate::theme::{self, *};
 use crate::i18n::{tr, trf, trn};
@@ -30,7 +32,15 @@ pub struct MarketView {
     looked_up: Option<String>,
     edits: std::collections::HashMap<String, u32>,
     requested_orders: bool,
+    /// The looked-up item's order book (Browse).
+    order_book: OrderBook,
 }
+
+/// Catalog matches listed in Browse.
+const LOOKUP_LIMIT: usize = 100;
+/// A lookup row's height (32px thumbnail and padding), and the gap between rows.
+const LOOKUP_ROW_H: f32 = 44.0;
+const LOOKUP_GAP: f32 = 3.0;
 
 impl MarketView {
     pub fn ui(&mut self, ui: &mut Ui, state: &mut AppState, backend: &Backend) {
@@ -262,82 +272,83 @@ impl MarketView {
         });
     }
 
-    fn browse(&mut self, ui: &mut Ui, state: &AppState, backend: &Backend) {
+    /// Catalog lookup: search results on the left, the picked item's order
+    /// book filling the rest, as the Inventory's market panel.
+    fn browse(&mut self, ui: &mut Ui, state: &mut AppState, backend: &Backend) {
         let Some(catalog) = state.catalog.clone() else {
             ui.spinner();
             return;
         };
-        kit::search(ui, &mut self.search, tr("Look up any item..."), 360.0);
-        if self.search.trim().len() >= 2 {
-            ui.horizontal_wrapped(|ui| {
-                for item in catalog.search(&self.search, 14) {
-                    if kit::chip(ui, self.looked_up.as_deref() == Some(&item.slug), &item.name).clicked() {
-                        let variant = item.default_variant();
-                        self.looked_up = Some(item.slug.clone());
-                        backend.market(MarketCmd::TopOrders { slug: item.slug.clone(), variant });
-                        backend.prices(PriceCmd::Request(vec![(item.slug.clone(), variant)]));
-                    }
+        let mut picked = None;
+        egui::Panel::left("market-lookup")
+            .resizable(false)
+            .exact_size(320.0)
+            .frame(egui::Frame::new().inner_margin(Margin { left: 0, right: 12, top: 0, bottom: 0 }))
+            .show(ui, |ui| {
+                let search = kit::search(ui, &mut self.search, tr("Look up any item..."), ui.available_width());
+                ui.add_space(6.0);
+                let hits = catalog.search(&self.search, LOOKUP_LIMIT);
+                // Enter opens the best match.
+                if search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    picked = hits.first().map(|i| i.slug.clone());
                 }
+                if self.search.trim().len() < 2 {
+                    ui.label(RichText::new(tr("Type at least two letters.")).size(12.5).color(TEXT_MUTED()));
+                    return;
+                }
+                if hits.is_empty() {
+                    ui.label(RichText::new(tr("No items match.")).size(12.5).color(TEXT_MUTED()));
+                    return;
+                }
+                ui.spacing_mut().item_spacing.y = LOOKUP_GAP;
+                // Only the rows in view are built, so only their thumbnails load.
+                egui::ScrollArea::vertical().id_salt("market-lookup").auto_shrink(false).show_rows(ui, LOOKUP_ROW_H, hits.len(), |ui, range| {
+                    for item in &hits[range] {
+                        if lookup_row(ui, state, item, self.looked_up.as_deref() == Some(&item.slug)).clicked() {
+                            picked = Some(item.slug.clone());
+                        }
+                    }
+                });
             });
+        if let Some(item) = picked.and_then(|s| catalog.by_slug(&s)) {
+            self.looked_up = Some(item.slug.clone());
+            self.order_book.select(backend, &item.slug, item.default_variant());
         }
-        ui.add_space(8.0);
+
         let Some(item) = self.looked_up.as_ref().and_then(|s| catalog.by_slug(s)) else {
             kit::empty(ui, tr("Item lookup"), tr("Search the warframe.market catalog to see live orders."));
             return;
         };
-        let rank = item.default_variant();
-        kit::card(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                egui::Frame::new().fill(BG_WELL()).corner_radius(RADIUS_MD()).inner_margin(Margin::same(6)).show(ui, |ui| {
-                    kit::remote_image(ui, item.thumb_url().as_deref(), vec2(64.0, 64.0));
-                });
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(&item.name).font(FontId::new(24.0, theme::display_bold())));
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(tr("48h average")).color(TEXT_MUTED()));
-                        kit::plat(ui, state.price(&item.slug, rank), 14.0);
-                        if item.ducats.is_some() {
-                            kit::ducats(ui, item.ducats, 14.0);
-                        }
-                        widgets::open_link(ui, tr("Open on warframe.market"), &item.market_url());
-                    });
-                });
-            });
-            ui.add_space(8.0);
-            match state.top_orders.get(&price_key(&item.slug, rank)) {
-                None => {
-                    ui.spinner();
-                }
-                Some(orders) => {
-                    ui.columns(2, |cols| {
-                        for (ui, (title, list, color)) in cols.iter_mut().zip([(tr("Sellers"), &orders.sell, POSITIVE()), (tr("Buyers"), &orders.buy, INFO())]) {
-                            kit::caption(ui, title);
-                            for o in list.iter().take(10) {
-                                kit::raised(ui, |ui| {
-                                    ui.set_width(ui.available_width());
-                                    ui.horizontal(|ui| {
-                                        ui.label(RichText::new(o.price_text()).family(theme::body_strong()).color(color))
-                                            .on_hover_text(if o.per_trade > 1 { format!("{}p per {} ({:.2}p each)", o.platinum, o.per_trade, o.unit_price()) } else { String::new() });
-                                        ui.label(RichText::new(format!("×{}", o.quantity)).color(TEXT_MUTED()));
-                                        ui.label(o.user_name.as_deref().unwrap_or("?"));
-                                        ui.label(RichText::new(o.user_status.as_deref().unwrap_or("")).size(11.5).color(TEXT_MUTED()));
-                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                            if let Some(w) = o.whisper(&item.name)
-                                                && ui.small_button(tr("Copy /w")).on_hover_text(&w).clicked()
-                                            {
-                                                ui.ctx().copy_text(w);
-                                            }
-                                        });
-                                    });
-                                });
-                                ui.add_space(3.0);
-                            }
-                        }
-                    });
-                }
+        // Details for items the game data knows (the item modal reads it).
+        let details = item.game_ref.as_deref().filter(|r| state.db.as_ref().is_some_and(|db| db.get(r).is_some())).map(str::to_string);
+        let image = item.thumb_url();
+        let book = BookItem {
+            slug: Some(&item.slug),
+            name: &item.name,
+            image: image.as_deref(),
+            variant: item.default_variant(),
+            max_rank: item.max_rank,
+            details: details.is_some(),
+        };
+        let shown: &AppState = state;
+        let subtitle = |ui: &mut Ui, variant: Variant| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let label = variant.label();
+            if !label.is_empty() {
+                ui.label(RichText::new(format!("{label} ·")).size(11.5).color(TEXT_MUTED()));
             }
-        });
+            ui.label(RichText::new(tr("48h average")).size(11.5).color(TEXT_MUTED()));
+            kit::plat(ui, shown.price(&item.slug, variant), 11.5);
+            if item.ducats.is_some() {
+                kit::ducats(ui, item.ducats, 11.5);
+            }
+        };
+        match self.order_book.show(ui, shown, backend, book, subtitle) {
+            Some(Action::Close) => self.looked_up = None,
+            Some(Action::Details) => state.open_item(details.unwrap_or_default()),
+            None => {}
+        }
+        self.order_book.dialog(ui, state, backend);
     }
 }
 
@@ -373,4 +384,34 @@ fn attribute_value(attr: &str, value: f64) -> String {
     let sign = if value >= 0.0 { "+" } else { "" };
     let unit = if matches!(attr, "punch_through" | "range" | "combo_duration") { "" } else { "%" };
     format!("{sign}{v}{unit}")
+}
+
+/// A catalog match in the Browse list: thumbnail, name, and what kind of item it is.
+fn lookup_row(ui: &mut Ui, state: &AppState, item: &CatalogItem, selected: bool) -> egui::Response {
+    let fill = if selected { alpha(ACCENT(), 0.10) } else { BG_WELL() };
+    let stroke = if selected { alpha(ACCENT(), 0.6) } else { egui::Color32::TRANSPARENT };
+    let frame = egui::Frame::new().fill(fill).stroke(Stroke::new(1.0, stroke)).corner_radius(RADIUS_SM()).inner_margin(Margin::same(6)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.set_height(LOOKUP_ROW_H - 12.0);
+        ui.horizontal(|ui| {
+            kit::remote_image(ui, item.thumb_url().as_deref(), vec2(32.0, 32.0));
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.add(egui::Label::new(RichText::new(&item.name).family(theme::body_strong()).size(13.0)).truncate());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    if let Some(p) = state.price(&item.slug, item.default_variant()) {
+                        kit::plat(ui, Some(p), 11.0);
+                    }
+                    if item.ducats.is_some() {
+                        kit::ducats(ui, item.ducats, 11.0);
+                    }
+                    if let Some(max) = item.max_rank.filter(|m| *m > 0) {
+                        ui.label(RichText::new(trf("Max rank {}", &[&max])).size(11.0).color(TEXT_MUTED()));
+                    }
+                });
+            });
+        });
+    });
+    ui.interact(frame.response.rect, ui.scope_id().with(("lookup", &item.slug)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand)
 }

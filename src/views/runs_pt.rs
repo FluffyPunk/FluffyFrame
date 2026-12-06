@@ -6,7 +6,7 @@ use egui::{RichText, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
 use fluffyframe_core::services::pt_run::{PhaseKind, PtPhase, PtRecord};
 
-use super::runs::{clicked_away, outcome, stats};
+use super::runs::{detail_window, outcome, stats};
 use crate::pt_overlay::{element, limb};
 use crate::components::{format, ui as kit};
 use format::{precise, precise_opt as opt};
@@ -24,13 +24,12 @@ pub fn ui(ui: &mut Ui, runs: &[PtRecord], selected: &mut Option<DateTime<Utc>>) 
     }
     summary(ui, runs);
     ui.add_space(10.0);
-    if let Some(run) = selected.and_then(|at| runs.iter().find(|r| r.ended_at == at)) {
-        if clicked_away(ui, |ui| detail(ui, run)) {
-            *selected = None;
-        }
-        ui.add_space(10.0);
-    }
     history(ui, runs, selected);
+    if let Some(run) = selected.and_then(|at| runs.iter().find(|r| r.ended_at == at))
+        && !detail_window(ui.ctx(), |ui| detail(ui, run))
+    {
+        *selected = None;
+    }
 }
 
 /// Totals over the saved fights; times count only fights that killed it.

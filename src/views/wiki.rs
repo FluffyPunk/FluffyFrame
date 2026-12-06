@@ -215,6 +215,7 @@ impl WikiView {
             }
             if !relics.is_empty() {
                 let ui = &mut cols[0];
+                let owned = state.owned_relic_counts();
                 kit::card(ui, |ui| {
                     ui.set_width(ui.available_width());
                     kit::card_title(ui, tr("Relics"));
@@ -225,6 +226,9 @@ impl WikiView {
                             kit::pill(ui, tr(rarity.label()), TEXT_SECONDARY());
                             if state.relic_vaulted(&relic.family) == Some(true) {
                                 kit::pill(ui, tr("Vaulted"), NEGATIVE());
+                            }
+                            if state.inventory.is_some() {
+                                kit::relic_owned(ui, owned.get(&relic.family).copied().unwrap_or_default());
                             }
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(

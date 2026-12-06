@@ -7,7 +7,7 @@ use egui::{RichText, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
 use fluffyframe_core::services::eidolon_run::{Eidolon, EidolonRecord};
 
-use super::runs::{clicked_away, stats};
+use super::runs::{detail_window, stats};
 use crate::eidolon_overlay::kind_name;
 use crate::components::{format, ui as kit};
 use crate::i18n::{tr, trf};
@@ -21,13 +21,12 @@ pub fn ui(ui: &mut Ui, hunts: &[EidolonRecord], selected: &mut Option<DateTime<U
     }
     summary(ui, hunts);
     ui.add_space(10.0);
-    if let Some(hunt) = selected.and_then(|at| hunts.iter().find(|h| h.ended_at == at)) {
-        if clicked_away(ui, |ui| detail(ui, hunt)) {
-            *selected = None;
-        }
-        ui.add_space(10.0);
-    }
     history(ui, hunts, selected);
+    if let Some(hunt) = selected.and_then(|at| hunts.iter().find(|h| h.ended_at == at))
+        && !detail_window(ui.ctx(), |ui| detail(ui, hunt))
+    {
+        *selected = None;
+    }
 }
 
 /// A hunt's result: a Tridolon, or how many were captured.

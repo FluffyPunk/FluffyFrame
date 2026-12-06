@@ -283,6 +283,11 @@ impl PtRun {
         false
     }
 
+    /// Worth saving: the boss died, or the fight got as far as a phase.
+    pub fn progressed(&self) -> bool {
+        self.killed.is_some() || !self.phases.is_empty()
+    }
+
     /// The run as kept once it ended.
     pub fn record(&self, ended_at: DateTime<Utc>) -> PtRecord {
         PtRecord {

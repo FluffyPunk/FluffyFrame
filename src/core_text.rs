@@ -27,11 +27,14 @@ const CORE_TEXT: &[&str] = &[
     // WfmStatus
     tkey("Online"), tkey("In game"), tkey("Invisible"),
     // InventoryGroup
-    tkey("Everything"), tkey("All Parts"), tkey("Full Sets"), tkey("Loadouts"), tkey("Relics"), tkey("Mods"), tkey("Arcanes"),
+    tkey("Everything"), tkey("All Parts"), tkey("Full Sets"), tkey("Relics"), tkey("Mods"), tkey("Arcanes"),
     tkey("Equipment"), tkey("Resources"), tkey("Misc"),
     // LoadoutSlot, SlotRole, loadouts::focus_label
     tkey("Archgun"), tkey("Exalted weapon"), tkey("Companion"), tkey("Companion weapon"), tkey("Mod"), tkey("Aura"), tkey("Stance"), tkey("Exilus"), tkey("Arcane"),
     tkey("Madurai"), tkey("Vazarin"), tkey("Naramon"), tkey("Zenurik"), tkey("Unairu"),
+    // syndicate_offers::TradeInKind and its quality levels
+    tkey("Medallions"), tkey("Gems"), tkey("Fish"), tkey("Conservation"), tkey("Debt bonds"),
+    tkey("Small"), tkey("Medium"), tkey("Large"), tkey("Basic"), tkey("Adorned"), tkey("Magnificent"), tkey("Perfect"),
     // ShardColor
     tkey("Crimson"), tkey("Amber"), tkey("Azure"), tkey("Emerald"), tkey("Topaz"), tkey("Violet"),
     // Mission types (game_tables::mission_type_label)

@@ -9,11 +9,11 @@ use std::time::{Duration, Instant};
 use fluffyframe_core::config::settings::OverlayKind;
 use fluffyframe_core::services::ee_log_monitor::RelicRewards;
 use fluffyframe_core::services::relic_rewards::{self, FORMA_BLUEPRINT};
-use fluffyframe_overlay::overlay::{Card, Line, Panel, Rgba};
+use fluffyframe_overlay::overlay::{Badge, Card, Line, Panel, Rgba};
 
 use crate::i18n::{tr, trf};
 use crate::ipc::Backend;
-use crate::stores::AppState;
+use crate::stores::{AppState, Marker};
 
 /// Hidden after this even if the log missed the screen closing (it stays
 /// 8–15 s).
@@ -93,6 +93,7 @@ fn panel(state: &AppState, screen: &RelicScreen) -> Option<Panel> {
             // Forma isn't sold: no price to show.
             plat: (unique != FORMA_BLUEPRINT).then(|| state.price_of_unique(unique)),
             ducats: db.get(unique).and_then(|i| i.ducats),
+            markers: state.part_markers(unique),
         })
         .collect();
     let unread = (screen.cards.len() < screen.rewards.players).then(|| {
@@ -125,19 +126,20 @@ fn build(rewards: &[Reward], note: Option<String>) -> Panel {
 /// A made-up four-player screen, every card read, for placing and
 /// previewing the panel at its widest.
 pub fn sample() -> Panel {
-    let reward = |label: String, name: &str, plat: Option<f64>, ducats: Option<u32>| Reward {
+    let reward = |label: String, name: &str, plat: Option<f64>, ducats: Option<u32>, markers: Vec<Marker>| Reward {
         label,
         name: name.into(),
         plat: plat.map(Some),
         ducats,
+        markers,
     };
     let slot = |i: usize| trf("Slot {}", &[&i]);
     build(
         &[
-            reward(slot(1), "Xaku Prime Chassis Blueprint", Some(12.0), Some(45)),
-            reward(tr("Yours").to_string(), "Bronco Prime Receiver", Some(3.0), Some(15)),
-            reward(slot(3), "Paris Prime Lower Limb", Some(21.0), Some(45)),
-            reward(slot(4), "Forma Blueprint", None, None),
+            reward(slot(1), "Xaku Prime Chassis Blueprint", Some(12.0), Some(45), vec![Marker::Vaulted]),
+            reward(tr("Yours").to_string(), "Bronco Prime Receiver", Some(3.0), Some(15), vec![Marker::Mastered, Marker::Crafted]),
+            reward(slot(3), "Paris Prime Lower Limb", Some(21.0), Some(45), vec![Marker::Vaulted, Marker::Mastered, Marker::Crafted]),
+            reward(slot(4), "Forma Blueprint", None, None, vec![]),
         ],
         None,
     )
@@ -149,6 +151,7 @@ struct Reward {
     /// `None`: not sold, so no price shown; `Some(None)`: no price yet.
     plat: Option<Option<f64>>,
     ducats: Option<u32>,
+    markers: Vec<Marker>,
 }
 
 /// Platinum (WFHelper's bright gold), ducats (a paler gold), and a price
@@ -156,6 +159,10 @@ struct Reward {
 const PLAT: Rgba = [240, 201, 92, 255];
 const DUCATS: Rgba = [226, 196, 128, 255];
 const PENDING: Rgba = [140, 152, 172, 255];
+/// Marker badges: red vaulted, green mastered, blue crafted.
+const VAULTED: Rgba = [255, 90, 90, 255];
+const MASTERED: Rgba = [72, 199, 116, 255];
+const CRAFTED: Rgba = [92, 164, 236, 255];
 
 /// The rewards as cards ("12p", "45d"). With more than one, the most
 /// platinum is the best (the most ducats when nothing has a price).
@@ -179,7 +186,19 @@ fn cards(rewards: &[Reward]) -> Vec<Card> {
                     Some(best) => r.plat == Some(Some(best)),
                     None => best_ducats.is_some() && r.ducats == best_ducats,
                 };
-            Card { label: r.label.clone(), name: r.name.clone(), values, best }
+            let markers = r
+                .markers
+                .iter()
+                .map(|m| {
+                    let color = match m {
+                        Marker::Vaulted => VAULTED,
+                        Marker::Mastered => MASTERED,
+                        Marker::Crafted => CRAFTED,
+                    };
+                    Badge { text: m.letter().to_string(), color }
+                })
+                .collect();
+            Card { label: r.label.clone(), name: r.name.clone(), values, markers, best }
         })
         .collect()
 }
@@ -189,7 +208,7 @@ mod tests {
     use super::*;
 
     fn reward(name: &str, plat: Option<f64>, ducats: Option<u32>) -> Reward {
-        Reward { label: String::new(), name: name.into(), plat: Some(plat), ducats }
+        Reward { label: String::new(), name: name.into(), plat: Some(plat), ducats, markers: Vec::new() }
     }
 
     fn texts(card: &Card) -> Vec<&str> {
@@ -199,7 +218,7 @@ mod tests {
     #[test]
     fn the_most_valuable_card_is_the_best() {
         let cards = cards(&[
-            Reward { label: String::new(), name: "Forma Blueprint".into(), plat: None, ducats: None },
+            Reward { label: String::new(), name: "Forma Blueprint".into(), plat: None, ducats: None, markers: Vec::new() },
             reward("Rubico Prime Blueprint", Some(14.4), Some(45)),
             reward("Braton Prime Barrel", Some(2.0), Some(15)),
         ]);

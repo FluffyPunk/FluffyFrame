@@ -14,9 +14,9 @@ mod arbi_overlay;
 mod assets;
 mod components;
 mod console;
+mod core_text;
 mod eidolon_overlay;
 mod hotkey;
-mod core_text;
 mod i18n;
 mod image_loader;
 mod ipc;
@@ -28,6 +28,8 @@ mod stores;
 mod theme;
 mod theme_presets;
 mod views;
+#[cfg(windows)]
+mod windows_graphics;
 
 use fluffyframe_core::config::app_meta;
 
@@ -55,5 +57,20 @@ fn main() -> eframe::Result<()> {
             .with_decorations(false),
         ..Default::default()
     };
-    eframe::run_native(app_meta::APP_NAME, options, Box::new(|cc| Ok(Box::new(app::FluffyFrameApp::new(cc)))))
+    #[cfg(windows)]
+    return windows_graphics::run(options);
+
+    #[cfg(not(windows))]
+    run_gui(options, || {})
+}
+
+fn run_gui(options: eframe::NativeOptions, on_start: impl FnOnce()) -> eframe::Result<()> {
+    eframe::run_native(
+        app_meta::APP_NAME,
+        options,
+        Box::new(|cc| {
+            on_start();
+            Ok(Box::new(app::FluffyFrameApp::new(cc)))
+        }),
+    )
 }

@@ -15,7 +15,7 @@ members = ["crates/wf-api", "crates/fluffyframe-core", "crates/fluffyframe-overl
 # The app and fluffyframe-core share one version: core reports it as APP_VERSION
 # (User-Agent).
 [workspace.package]
-version = "0.6.2"
+version = "0.7.0"
 
 [workspace.dependencies]
 wf-api = { path = "crates/wf-api" }
@@ -68,6 +68,7 @@ assets = [
     ["assets/brand/icon-256.png", "usr/share/icons/hicolor/256x256/apps/fyi.fluffypunk.fluffyframe.png", "644"],
     ["assets/brand/icon-dark.svg", "usr/share/icons/hicolor/scalable/apps/fyi.fluffypunk.fluffyframe.svg", "644"],
     ["README.md", "usr/share/doc/fluffyframe/", "644"],
+    ["LICENSE", "usr/share/doc/fluffyframe/", "644"],
 ]
 
 [package.metadata.generate-rpm]
@@ -78,6 +79,7 @@ assets = [
     { source = "assets/brand/icon-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/fyi.fluffypunk.fluffyframe.png", mode = "644" },
     { source = "assets/brand/icon-dark.svg", dest = "/usr/share/icons/hicolor/scalable/apps/fyi.fluffypunk.fluffyframe.svg", mode = "644" },
     { source = "README.md", dest = "/usr/share/doc/fluffyframe/README.md", mode = "644", doc = true },
+    { source = "LICENSE", dest = "/usr/share/licenses/fluffyframe/LICENSE", mode = "644", doc = true },
 ]
 
 [package.metadata.generate-rpm.requires]

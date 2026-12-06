@@ -13,6 +13,7 @@ pub mod drop_data;
 pub mod item_database;
 pub mod market_blueprints;
 pub mod public_export;
+pub mod store_names;
 pub mod region_mastery;
 pub mod riven_data;
 pub mod riven_good_rolls;
@@ -49,7 +50,9 @@ pub mod wfm_stats_price;
 
 // World
 pub mod arbi_schedule;
+pub mod syndicate_offers;
 pub mod bounty_cycle;
+pub mod weekly;
 pub mod world_state;
 
 // EE.log and trackers

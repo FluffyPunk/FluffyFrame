@@ -5,12 +5,13 @@ use egui::{Align, Layout, Margin, RichText, Ui, vec2};
 use fluffyframe_core::services::foundry::{self, FoundryRow};
 use fluffyframe_core::services::inventory::level_from_xp;
 use fluffyframe_core::services::item_database::ItemKind;
+use fluffyframe_core::services::relic_service;
 
 use super::need_inventory;
 use crate::components::{format, ui as kit};
 use crate::stores::AppState;
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, trf, trn};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
@@ -89,6 +90,12 @@ impl FoundryView {
         let pending = foundry::pending(&inv, &db);
         let rows = foundry::rows(&inv, &db);
         let counts = inv.count_map();
+        let relic_sources = relic_service::owned_relics_by_reward(&inv, &db);
+        // Relics drop a Warframe part's blueprint, not the part, so look up both.
+        let owned_relics_for = |unique: &str| {
+            relic_sources.get(unique).copied().unwrap_or(0)
+                + db.recipe_by_result.get(unique).and_then(|bp| relic_sources.get(bp)).copied().unwrap_or(0)
+        };
 
         kit::page_title(ui, tr("Foundry"), None);
         ui.add_space(6.0);
@@ -209,6 +216,11 @@ impl FoundryView {
                             ui.horizontal(|ui| {
                                 kit::remote_image(ui, db.image_url(&ing.unique_name).as_deref(), vec2(26.0, 26.0)).on_hover_text(&ing.name);
                                 kit::have_need(ui, ing.have, ing.need);
+                                let relics = owned_relics_for(&ing.unique_name);
+                                if ing.have < ing.need && relics > 0 {
+                                    kit::void_marker(ui, 18.0)
+                                        .on_hover_text(trn("In {} owned relic", "In {} owned relics", relics, &[&relics]));
+                                }
                             });
                             if n % 2 == 1 {
                                 ui.end_row();

@@ -13,14 +13,13 @@ use crate::components::{format, ui as kit};
 use crate::ipc::{Backend, DataCmd};
 use crate::stores::{self, AppState};
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf, trn};
+use crate::i18n::{tr, trf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
     #[default]
     World,
     Arbitrations,
-    Dailies,
     Bounties,
     Baro,
 }
@@ -42,11 +41,15 @@ pub struct WorldView {
     baro_search: String,
     baro_unowned: bool,
     arbi: ArbiView,
-    dailies_view: super::dailies::DailiesView,
 }
 
 
 impl WorldView {
+    /// Opens on the Baro tab (the Dashboard's Baro banner).
+    pub fn show_baro(&mut self) {
+        self.tab = Tab::Baro;
+    }
+
     pub fn ui(&mut self, ui: &mut Ui, state: &mut AppState, backend: &Backend) {
         if need_game_data(ui, state) {
             return;
@@ -76,7 +79,6 @@ impl WorldView {
             &[
                 (Tab::World, tr(tr("World")).into()),
                 (Tab::Arbitrations, tr(tr("Arbitrations")).into()),
-                (Tab::Dailies, tr(tr("Dailies/Weeklies")).into()),
                 (Tab::Bounties, tr(tr("Bounties")).into()),
                 (Tab::Baro, tr(tr("Baro")).into()),
             ],
@@ -92,7 +94,6 @@ impl WorldView {
         };
         match self.tab {
             Tab::World => self.world(ui, state, backend, &ws),
-            Tab::Dailies => self.dailies_view.ui(ui, state, backend, &ws),
             Tab::Bounties => self.bounties.ui(ui, state, backend, &ws),
             Tab::Baro => self.baro(ui, state, backend, &ws),
             Tab::Arbitrations => {}
@@ -100,39 +101,8 @@ impl WorldView {
     }
 
     fn world(&mut self, ui: &mut Ui, state: &mut AppState, backend: &Backend, ws: &WorldState) {
-        let settings = crate::stores::settings(backend);
-        let counter = |id: &str, period: Option<chrono::DateTime<Utc>>| super::dailies::progress(&settings, id, period);
-        let mut open: Option<String> = None;
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            // This week.
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(tr("This week")).font(FontId::new(18.0, theme::display_bold())));
-                ui.label(RichText::new(trf("Daily reset: {}   Weekly resets: {}", &[&format::until(ws.daily_reset), &format::until(ws.weekly_reset)])).size(11.5).color(TEXT_MUTED()));
-            });
-            ui.add_space(4.0);
-            let week = ws.weekly_reset;
-            let mut cards: Vec<WeekCard> = Vec::new();
-            if let Some(a) = &ws.archon_hunt {
-                let shard = fluffyframe_core::services::world_state::archon_shard(&a.boss);
-                cards.push((tr("Archon Hunt"), counter("archonHunt", a.expiry), 1, trf("Boss: {} - {} Archon Shard this week", &[&a.boss, &shard]), a.expiry));
-            }
-            if let Some(c) = &ws.circuit {
-                cards.push((tr("The Circuit (Steel Path)"), counter("circuitSteelPath", week), 1, c.steel_path.join(" - "), c.expiry));
-            }
-            cards.push((tr("Netracells"), counter("netracells", week), 5, String::new(), week));
-            if let Some(sp) = &ws.steel_path {
-                cards.push((tr("Steel Path Honors (Teshin)"), counter("steelPathHonors", week), 1, trf("{} - {} Steel Essence", &[&sp.reward, &sp.cost]), Some(sp.expiry)));
-            }
-            let per_row = kit::balanced(kit::fit_columns(ui, 220.0, cards.len()), cards.len());
-            for row in cards.chunks(per_row) {
-                ui.columns(per_row, |cols| {
-                    for (col, (title, done, target, detail, resets)) in cols.iter_mut().zip(row) {
-                        week_card(col, title, *done, *target, detail, *resets);
-                    }
-                });
-            }
-            ui.add_space(10.0);
 
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             // Two columns, stacked on narrow windows.
             kit::responsive_columns(ui, 420.0, 2, |ui, col| {
                 if col == 0 {
@@ -184,54 +154,6 @@ impl WorldView {
                         }
                     });
                 });
-                section(ui, tr("Reset Timers"), |ui| {
-                    let rows = [
-                        (tr("Daily sortie"), ws.sortie.as_ref().and_then(|s| s.expiry)),
-                        (tr("Daily reset"), ws.daily_reset),
-                        (tr("Weekly resets"), ws.weekly_reset),
-                        (tr("Steel Path Honors"), ws.steel_path.as_ref().map(|s| s.expiry)),
-                    ];
-                    for (l, t) in rows {
-                        kit::split_row(
-                            ui,
-                            |ui| {
-                                ui.label(RichText::new(l).color(TEXT_SECONDARY()));
-                            },
-                            |ui| {
-                                ui.label(format::until(t));
-                            },
-                        );
-                    }
-                });
-                if let Some(pr) = &ws.prime_resurgence {
-                    section(ui, tr("Prime Resurgence"), |ui| {
-                        ui.label(RichText::new(trn("Rotation ends in {} · {} offer", "Rotation ends in {} · {} offers", (pr.total_offers) as u64, &[&format::until(pr.expiry), &pr.total_offers])).size(12.0).color(TEXT_SECONDARY()));
-                        ui.horizontal_wrapped(|ui| {
-                            for it in &pr.featured {
-                                let have = state.owned(&it.unique_name) > 0 || state.mastered.contains(&it.unique_name);
-                                if image_tile(ui, state, &it.unique_name, &it.name, have).on_hover_text(trf("{} Aya", &[&it.aya])).clicked() {
-                                    open = Some(it.unique_name.clone());
-                                }
-                            }
-                        });
-                    });
-                }
-                if let Some(c) = &ws.circuit {
-                    section(ui, tr("The Circuit"), |ui| {
-                        kit::caption(ui, tr("Normal rotation"));
-                        ui.horizontal_wrapped(|ui| {
-                            for name in &c.normal {
-                                ui.label(RichText::new(name).family(theme::body_strong()));
-                            }
-                        });
-                        kit::caption(ui, tr("Steel Path rotation"));
-                        ui.horizontal_wrapped(|ui| {
-                            for name in &c.steel_path {
-                                ui.label(RichText::new(name).family(theme::body_strong()));
-                            }
-                        });
-                    });
-                }
                 section(ui, tr("Void Fissures"), |ui| {
                     ui.horizontal_wrapped(|ui| {
                         for (f, l) in [(FissureFilter::Normal, tr("Normal")), (FissureFilter::SteelPath, tr("Steel Path")), (FissureFilter::Storms, tr("Void Storms"))] {
@@ -300,31 +222,6 @@ impl WorldView {
                         ui.add_space(6.0);
                     }
                 });
-                let vendors = [(tr("Coda weapon rotation (Eleanor)"), &ws.eleanor), (tr("Tenet melee rotation (Ergo Glast)"), &ws.ergo_glast)];
-                if vendors.iter().any(|(_, v)| v.is_some()) {
-                    section(ui, tr("Vendor rotations"), |ui| {
-                        for (title, stock) in vendors {
-                            let Some(stock) = stock else { continue };
-                            ui.horizontal(|ui| {
-                                kit::caption(ui, title);
-                                if let Some(batch) = stock.batch {
-                                    kit::pill(ui, &trf("Batch {}", &[&batch]), ACCENT());
-                                }
-                            });
-                            ui.horizontal_wrapped(|ui| {
-                                for it in &stock.items {
-                                    let unique = it.unique_name.as_deref().unwrap_or("");
-                                    let have = !unique.is_empty() && (state.owned(unique) > 0 || state.mastered.contains(unique));
-                                    if image_tile(ui, state, unique, it.name, have).clicked() && !unique.is_empty() {
-                                        open = Some(unique.to_string());
-                                    }
-                                }
-                            });
-                            ui.label(RichText::new(trf("Rotates in {}", &[&format::until(Some(stock.rotates_at))])).size(12.0).color(TEXT_MUTED()));
-                            ui.add_space(6.0);
-                        }
-                    });
-                }
                 if !ws.alerts.is_empty() {
                     section(ui, tr("Alerts"), |ui| {
                         for a in &ws.alerts {
@@ -332,13 +229,9 @@ impl WorldView {
                         }
                     });
                 }
-                section(ui, tr("Helminth invigorations"), |ui| invigorations(ui, state, backend));
                 }
             });
         });
-        if let Some(u) = open {
-            state.open_item(u);
-        }
     }
 
     fn baro(&mut self, ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState) {
@@ -437,87 +330,6 @@ impl WorldView {
 }
 
 /// Collapsible titled block (original: `CollapsibleSection.svelte`).
-/// How many weeks the invigorations section shows.
-const INVIGORATION_WEEKS: usize = 4;
-
-/// This week's Helminth invigorations and the next few (browse.wf's oracle,
-/// computed locally): seeded with the player's name, chained from the
-/// offerings the account last rolled.
-fn invigorations(ui: &mut Ui, state: &AppState, backend: &Backend) {
-    use fluffyframe_core::services::invigorations;
-    let Some(db) = state.db.as_deref() else { return };
-    let saved = stores::settings(backend).player_name;
-    let Some(name) = saved.or_else(|| state.session.as_ref().and_then(|s| s.ingame_name.clone())) else {
-        kit::empty(ui, tr("Player name unknown"), tr("Log in to Warframe with the game log found, or sign in to warframe.market."));
-        return;
-    };
-    // Cross-platform names carry a "#1234" suffix the seed leaves out.
-    let name = name.split('#').next().unwrap_or(&name).to_string();
-    let last_seen = state.inventory.as_ref().and_then(|i| i.invigoration_week.as_ref()).map(|(w, s)| (*w, s.as_slice()));
-    let now = Utc::now();
-    let weeks = invigorations::plan(&name, &db.invigoration_suits, last_seen, now, INVIGORATION_WEEKS);
-    let current = invigorations::week_index(now);
-    kit::caption(ui, &trf("For {} · resets in {}", &[&name, &format::until(Some(invigorations::week_start(current + 1)))]));
-    for (i, w) in weeks.iter().enumerate() {
-        ui.add_space(6.0);
-        let start = invigorations::week_start(w.index).with_timezone(&chrono::Local);
-        let title = match i {
-            0 => tr("This week").to_string(),
-            1 => tr("Next week").to_string(),
-            _ => trf("Week of {} {}", &[&format::month(chrono::Datelike::month(&start)), &chrono::Datelike::day(&start)]),
-        };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(title).family(theme::body_strong()));
-            let (text, color, tip) = if w.from_inventory {
-                (tr("from your account"), POSITIVE(), tr("The warframes your account rolled this week."))
-            } else if i == 0 && last_seen.is_some() {
-                (tr("calculated"), INFO(), tr("Calculated from the offerings your account last rolled."))
-            } else if i == 0 {
-                (tr("estimated"), WARNING(), tr("No offerings in the inventory: last week's warframes are unknown, so this week's may differ."))
-            } else {
-                (tr("forecast"), TEXT_MUTED(), tr("Assumes you open the Helminth every week: each week leaves out the previous week's warframes."))
-            };
-            kit::pill(ui, text, color).on_hover_text(tip);
-        });
-        egui::Grid::new(("invigorations", w.index)).num_columns(3).spacing([16.0, 4.0]).show(ui, |ui| {
-            for ((suit, off), util) in w.offerings.suits.iter().zip(&w.offerings.offensive).zip(&w.offerings.utility) {
-                let name = db.suit_names.get(suit).cloned().unwrap_or_else(|| suit.rsplit('/').next().unwrap_or(suit).trim_end_matches("BaseSuit").to_string());
-                ui.label(RichText::new(name).family(theme::body_strong()));
-                ui.label(RichText::new(invigoration_text(off)).size(12.5).color(TEXT_SECONDARY()));
-                ui.label(RichText::new(invigoration_text(util)).size(12.5).color(TEXT_SECONDARY()));
-                ui.end_row();
-            }
-        });
-    }
-}
-
-/// An invigoration as the Helminth shows it.
-fn invigoration_text(name: &str) -> &'static str {
-    match name {
-        "PowerStrength" => tr("+200% Ability Strength"),
-        "PowerRange" => tr("+100% Ability Range"),
-        "PowerDuration" => tr("+100% Ability Duration"),
-        "MeleeDamage" => tr("+250% Melee Damage"),
-        "PrimaryDamage" => tr("+250% Primary Damage"),
-        "SecondaryDamage" => tr("+250% Secondary Damage"),
-        "PrimaryCritChance" => tr("+200% Primary Critical Chance"),
-        "SecondaryCritChance" => tr("+200% Secondary Critical Chance"),
-        "MeleeCritChance" => tr("+200% Melee Critical Chance"),
-        "PowerEfficiency" => tr("+75% Ability Efficiency"),
-        "MovementSpeed" => tr("+75% Sprint Speed"),
-        "ParkourSpeed" => tr("+75% Parkour Velocity"),
-        "Health" => tr("+1000 Health"),
-        "Energy" => tr("+200% Energy Max"),
-        "StatusResistance" => tr("Status Immunity"),
-        "ReloadSpeed" => tr("+75% Reload Speed"),
-        "HealthRegen" => tr("+25 Health Regen/s"),
-        "Armor" => tr("+1000 Armor"),
-        "Jumps" => tr("5 Jump Resets"),
-        "EnergyRegen" => tr("+2 Energy Regen"),
-        _ => "?",
-    }
-}
-
 /// One alert: reward icon, mission, and what it pays.
 fn alert_row(ui: &mut Ui, state: &AppState, a: &Alert) {
     egui::Frame::new().fill(BG_WELL()).corner_radius(RADIUS_MD()).inner_margin(Margin::same(8)).show(ui, |ui| {
@@ -567,48 +379,6 @@ fn section(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
             add(ui);
         });
     ui.add_space(8.0);
-}
-
-/// (title, done, target, detail, resets) for [`week_card`].
-type WeekCard<'a> = (&'a str, u32, u32, String, Option<chrono::DateTime<Utc>>);
-
-fn week_card(ui: &mut Ui, title: &str, done: u32, target: u32, detail: &str, resets: Option<chrono::DateTime<Utc>>) {
-    kit::card(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.set_min_height(72.0);
-        kit::split_row(
-            ui,
-            |ui| {
-                ui.label(RichText::new(title).family(theme::body_strong()));
-            },
-            |ui| {
-                let color = if done >= target { POSITIVE() } else { TEXT_MUTED() };
-                ui.label(RichText::new(format!("{done}/{target}")).size(12.0).color(color));
-            },
-        );
-        if !detail.is_empty() {
-            ui.label(RichText::new(detail).size(12.0).color(TEXT_SECONDARY()));
-        }
-        ui.label(RichText::new(trf("Resets in {}", &[&format::until(resets)])).size(11.5).color(TEXT_MUTED()));
-    });
-}
-
-fn image_tile(ui: &mut Ui, state: &AppState, unique: &str, name: &str, highlight: bool) -> egui::Response {
-    let resp = ui
-        .vertical(|ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(96.0, 96.0), egui::Sense::hover());
-            let stroke = if highlight { egui::Stroke::new(2.0, POSITIVE()) } else { egui::Stroke::new(1.0, BORDER_STRONG()) };
-            ui.painter().rect(rect, RADIUS_MD(), BG_RAISED(), stroke, egui::StrokeKind::Inside);
-            if let Some(url) = state.db.as_ref().and_then(|db| db.image_url(unique)) {
-                kit::paint_image_fit(ui, &url, rect.shrink(6.0));
-            }
-            ui.allocate_ui(vec2(96.0, 16.0), |ui| {
-                ui.set_width(96.0);
-                ui.vertical_centered(|ui| ui.add(egui::Label::new(RichText::new(name).size(11.5).color(TEXT_SECONDARY())).truncate()));
-            });
-        })
-        .response;
-    resp.interact(egui::Sense::click())
 }
 
 fn cycle_color(state: &str) -> egui::Color32 {

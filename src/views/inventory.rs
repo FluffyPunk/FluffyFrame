@@ -13,9 +13,11 @@ use fluffyframe_core::services::wfm_orders::{NewOrder, OrderType};
 use fluffyframe_core::services::wfm_stats_price::{Variant, price_key};
 
 use super::need_inventory;
+use crate::components::order_book::{Action, BookItem, OrderBook, plat_text};
 use crate::components::{archon, format, ui as kit};
-use crate::ipc::{Backend, MarketCmd, PriceCmd};
-use crate::stores::{self, AppState};
+use crate::ipc::{Backend, PriceCmd};
+use crate::stores::derived::{DataKey, Derived};
+use crate::stores::{self, AppState, Marker};
 use crate::theme::{self, *};
 use crate::i18n::{tr, trf, trn};
 
@@ -44,15 +46,6 @@ impl Sort {
     }
 }
 
-struct SellDraft {
-    order_type: OrderType,
-    item_id: String,
-    name: String,
-    variant: Variant,
-    platinum: u32,
-    quantity: u32,
-}
-
 struct BulkLine {
     item_id: String,
     name: String,
@@ -67,32 +60,27 @@ pub struct InventoryView {
     search: String,
     sort: Sort,
     descending: bool,
-    online_only: bool,
     /// Item to open in the detail modal on the next frame.
     pending_open: Option<String>,
-    rank_view: Option<u32>,
-    sort_by_reputation: (bool, bool),
-    /// Sell and buy orders listed in the panel ("Show more" adds [`ORDERS_STEP`]),
-    /// for the order book under `orders_key`.
-    orders_shown: (usize, usize),
-    orders_key: String,
+    /// The selected item's order book, docked on the right.
+    order_book: OrderBook,
     filters_open: bool,
     vaulted_only: bool,
     tradable_only: bool,
+    mastered_only: bool,
     include: HashSet<InventoryGroup>,
     show_incomplete_sets: bool,
+    /// Full sets from the owned parts: rebuilt when the inventory, game data,
+    /// catalog or the "incomplete" filter change, not every frame.
+    sets: Derived<Vec<full_sets::FullSet>>,
     /// Set slugs already sent to the price worker.
     sets_requested: HashSet<String>,
-    /// Full order books (offline users included) already asked for, by key.
-    all_orders_requested: HashSet<String>,
     /// Full set shown in the market panel (sets are not inventory rows).
     selected_set: Option<InventoryRow>,
     selected: Option<String>,
     bulk_mode: bool,
     bulk_selected: HashSet<String>,
     bulk_dialog: Option<Vec<BulkLine>>,
-    sell: Option<SellDraft>,
-    loadouts: super::inventory_loadouts::LoadoutsTab,
 }
 
 impl Default for InventoryView {
@@ -102,15 +90,12 @@ impl Default for InventoryView {
             search: String::new(),
             sort: Sort::Name,
             descending: false,
-            online_only: true,
             pending_open: None,
-            rank_view: None,
-            sort_by_reputation: (false, false),
-            orders_shown: (ORDERS_STEP, ORDERS_STEP),
-            orders_key: String::new(),
+            order_book: OrderBook::default(),
             filters_open: false,
             vaulted_only: false,
             tradable_only: false,
+            mastered_only: false,
             include: [
                 InventoryGroup::Parts,
                 InventoryGroup::Relics,
@@ -122,15 +107,13 @@ impl Default for InventoryView {
             ]
             .into(),
             show_incomplete_sets: false,
+            sets: Default::default(),
             sets_requested: HashSet::new(),
-            all_orders_requested: HashSet::new(),
             selected_set: None,
             selected: None,
             bulk_mode: false,
             bulk_selected: HashSet::new(),
             bulk_dialog: None,
-            sell: None,
-            loadouts: Default::default(),
         }
     }
 }
@@ -157,14 +140,42 @@ fn set_row(set: &full_sets::FullSet, db: &fluffyframe_core::services::item_datab
     }
 }
 
-/// A lettered circle on a card's image: "M" mastered, "V" vaulted.
+/// A lettered circle on a card's image: "M" mastered, "V" vaulted, "C" crafted.
 fn badge(ui: &Ui, center: egui::Pos2, letter: &str, color: egui::Color32) {
     ui.painter().circle(center, 8.0, alpha(color, 0.15), Stroke::new(1.0, color));
     ui.painter().text(center, egui::Align2::CENTER_CENTER, letter, FontId::new(9.5, theme::body_strong()), color);
 }
 
-/// Orders the market panel lists per side at first, and adds per "Show more".
-const ORDERS_STEP: usize = 30;
+/// A row's status markers: for a part, those of [`AppState::part_markers`];
+/// otherwise vaulted (relics) and, for owned equipment, mastered at level 30.
+fn markers(state: &AppState, r: &InventoryRow) -> Vec<Marker> {
+    if r.group == InventoryGroup::Parts {
+        return state.part_markers(&r.unique_name);
+    }
+    let mut out = Vec::new();
+    if r.vaulted {
+        out.push(Marker::Vaulted);
+    }
+    if r.level.is_some_and(|l| l >= 30) {
+        out.push(Marker::Mastered);
+    }
+    out
+}
+
+/// [`badge`]s in a row from `start` (the first one's center), each naming its marker on hover.
+fn badges(ui: &Ui, start: egui::Pos2, markers: &[Marker]) {
+    for (i, m) in markers.iter().enumerate() {
+        let center = start + vec2(i as f32 * 20.0, 0.0);
+        let color = match m {
+            Marker::Vaulted => NEGATIVE(),
+            Marker::Mastered => POSITIVE(),
+            Marker::Crafted => INFO(),
+        };
+        badge(ui, center, m.letter(), color);
+        let rect = egui::Rect::from_center_size(center, vec2(16.0, 16.0));
+        ui.interact(rect, ui.next_auto_id().with(("marker", i)), Sense::hover()).on_hover_text(m.label());
+    }
+}
 
 /// Selection key of a full set, apart from the built item's own row.
 fn set_key(result: &str) -> String {
@@ -182,15 +193,6 @@ fn ducats_per_plat(r: &InventoryRow, price: Option<f64>) -> Option<f64> {
     }
 }
 
-/// "12p", "0.5p", "0.83p": whole numbers plain, fractions to two decimals.
-fn plat_text(p: f64) -> String {
-    if p.fract() == 0.0 || p >= 10.0 {
-        format!("{p:.0}p")
-    } else {
-        format!("{}p", format!("{p:.2}").trim_end_matches('0').trim_end_matches('.'))
-    }
-}
-
 const LIST_ROW_H: f32 = 42.0;
 const LIST_PAD: f32 = 6.0;
 
@@ -205,21 +207,6 @@ fn list_cell(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
     ui.allocate_ui_with_layout(vec2(width, ui.available_height()), Layout::left_to_right(Align::Center), |ui| {
         ui.set_width(width);
         add(ui);
-    });
-}
-
-/// Header of the Rows layout, aligned with [`InventoryView::list_row`] inside
-/// `kit::grid_sections` (which reserves 14px for the scrollbar).
-fn list_header(ui: &mut Ui) {
-    let width = ui.available_width() - 14.0 - LIST_PAD * 2.0;
-    let widths = list_widths(width, ui.spacing().item_spacing.x);
-    ui.horizontal(|ui| {
-        ui.add_space(LIST_PAD - ui.spacing().item_spacing.x);
-        for (t, w) in ["", tr("Item"), tr("Owned"), tr("Price"), tr("Total"), tr("Ducats")].into_iter().zip(widths) {
-            list_cell(ui, w, |ui| {
-                kit::caption(ui, t);
-            });
-        }
     });
 }
 
@@ -261,16 +248,6 @@ fn resource_tile(ui: &mut Ui, r: &InventoryRow) -> bool {
     .clicked()
 }
 
-/// A seller's status in the order list: a small outlined capsule, lighter than
-/// `kit::pill` so the user name keeps its room (original: `.order-vis`).
-fn status_pill(ui: &mut Ui, text: &str, color: egui::Color32) {
-    egui::Frame::new()
-        .stroke(Stroke::new(1.0, alpha(color, 0.6)))
-        .corner_radius(8)
-        .inner_margin(Margin::symmetric(5, 0))
-        .show(ui, |ui| ui.label(RichText::new(text).size(9.0).color(color)));
-}
-
 impl InventoryView {
     /// Market items in view. Resources get their own tile section ([`Self::resources`]).
     fn filtered<'a>(&self, state: &'a AppState) -> Vec<&'a InventoryRow> {
@@ -282,6 +259,7 @@ impl InventoryView {
             .filter(|r| q.is_empty() || r.name.to_lowercase().contains(&q))
             .filter(|r| !self.vaulted_only || r.vaulted)
             .filter(|r| !self.tradable_only || r.wfm_slug.is_some())
+            .filter(|r| !self.mastered_only || markers(state, r).contains(&Marker::Mastered))
             .collect();
         let price = |r: &InventoryRow| state.row_price(r).unwrap_or(-1.0);
         rows.sort_by(|a, b| {
@@ -349,15 +327,11 @@ impl InventoryView {
             self.selected_set = None;
         }
 
-        if self.tab == InventoryGroup::Loadouts {
-            self.loadouts.ui(ui, state, backend);
-            return;
-        }
         if self.tab == InventoryGroup::Sets {
             self.market_side_panel(ui, state, backend, settings.keep_spare_copies);
             self.sets_ui(ui, state, backend);
             // Post WTS/WTB from a set's panel opens this dialog.
-            self.sell_dialog(ui, state, backend);
+            self.order_book.dialog(ui, state, backend);
             return;
         }
 
@@ -398,6 +372,7 @@ impl InventoryView {
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut self.vaulted_only, tr("Vaulted only"));
                 ui.checkbox(&mut self.tradable_only, tr("Tradable only"));
+                ui.checkbox(&mut self.mastered_only, tr("Mastered only"));
             });
         }
 
@@ -410,7 +385,7 @@ impl InventoryView {
         if self.tab == InventoryGroup::Everything {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(tr("Include")).size(11.5).color(TEXT_MUTED()));
-                for g in InventoryGroup::TABS.iter().filter(|g| !matches!(g, InventoryGroup::Everything | InventoryGroup::Sets | InventoryGroup::Loadouts)) {
+                for g in InventoryGroup::TABS.iter().filter(|g| !matches!(g, InventoryGroup::Everything | InventoryGroup::Sets)) {
                     let on = self.include.contains(g);
                     if kit::chip(ui, on, tr(g.label())).clicked() {
                         if on {
@@ -459,7 +434,7 @@ impl InventoryView {
         let reveal = self.selected.as_deref().and_then(|k| rows.iter().position(|r| row_key(r) == k));
         if settings.inventory_rows {
             if !rows.is_empty() {
-                list_header(ui);
+                self.list_header(ui);
             }
             sections.push(
                 kit::GridSection::new(f32::MAX, LIST_ROW_H, rows.len(), |ui, i| {
@@ -505,10 +480,7 @@ impl InventoryView {
             } else if let Some(slug) = &r.wfm_slug {
                 // Tradable: the market listings panel.
                 self.selected = Some(key);
-                self.rank_view = None;
-                let variant = r.variant();
-                backend.prices(PriceCmd::Request(vec![(slug.clone(), variant)]));
-                backend.market(MarketCmd::TopOrders { slug: slug.clone(), variant });
+                self.order_book.select(backend, slug, r.variant());
             } else {
                 // Nothing to trade: just the item details, no empty market panel.
                 self.selected = None;
@@ -516,7 +488,7 @@ impl InventoryView {
             }
         }
 
-        self.sell_dialog(ui, state, backend);
+        self.order_book.dialog(ui, state, backend);
         self.bulk_dialog_ui(ui, state, backend);
     }
 
@@ -546,10 +518,7 @@ impl InventoryView {
                 FontId::new(14.0, theme::body_strong()),
                 POSITIVE(),
             );
-            if r.vaulted || mastered {
-                let (letter, color) = if r.vaulted { ("V", NEGATIVE()) } else { ("M", POSITIVE()) };
-                badge(ui, well.left_top() + vec2(16.0, 16.0), letter, color);
-            }
+            badges(ui, well.left_top() + vec2(16.0, 16.0), &markers(state, r));
             if bulk_on {
                 ui.painter().text(well.right_top() + vec2(-10.0, 8.0), egui::Align2::RIGHT_TOP, "✔", FontId::proportional(14.0), ACCENT());
             }
@@ -602,6 +571,45 @@ impl InventoryView {
         resp.clicked()
     }
 
+    /// Header of the Rows layout, aligned with [`Self::list_row`] inside
+    /// `kit::grid_sections` (which reserves 14px for the scrollbar). Clicking a
+    /// column sorts by it; clicking the sorted column again flips the direction.
+    fn list_header(&mut self, ui: &mut Ui) {
+        let width = ui.available_width() - 14.0 - LIST_PAD * 2.0;
+        let widths = list_widths(width, ui.spacing().item_spacing.x);
+        let columns = [
+            ("", None),
+            (tr("Item"), Some(Sort::Name)),
+            (tr("Owned"), Some(Sort::Count)),
+            (tr("Price"), Some(Sort::Price)),
+            (tr("Total"), Some(Sort::Total)),
+            (tr("Ducats"), Some(Sort::Ducats)),
+        ];
+        ui.horizontal(|ui| {
+            ui.add_space(LIST_PAD - ui.spacing().item_spacing.x);
+            for ((t, sort), w) in columns.into_iter().zip(widths) {
+                list_cell(ui, w, |ui| {
+                    let Some(sort) = sort else {
+                        kit::caption(ui, t);
+                        return;
+                    };
+                    let active = self.sort == sort;
+                    let text = if active { format!("{t} {}", if self.descending { "⬇" } else { "⬆" }) } else { t.to_owned() };
+                    let resp = kit::caption(ui, &text).interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if resp.clicked() {
+                        if active {
+                            self.descending = !self.descending;
+                        } else {
+                            // Names read A-Z; numbers are most useful biggest first.
+                            self.sort = sort;
+                            self.descending = sort != Sort::Name;
+                        }
+                    }
+                });
+            }
+        });
+    }
+
     /// One row of the Rows layout; returns true when clicked.
     fn list_row(&self, ui: &mut Ui, state: &AppState, r: &InventoryRow, i: usize) -> bool {
         let rect = ui.max_rect();
@@ -627,7 +635,15 @@ impl InventoryView {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.add(egui::Label::new(RichText::new(&r.name).family(theme::body_strong())).truncate());
-                    ui.label(RichText::new(tr(r.kind.label())).size(11.5).color(TEXT_MUTED()));
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(tr(r.kind.label())).size(11.5).color(TEXT_MUTED()));
+                        let markers = markers(state, r);
+                        if !markers.is_empty() {
+                            // Painted badges (as on cards) don't take layout space; reserve it.
+                            let (rect, _) = ui.allocate_exact_size(vec2(markers.len() as f32 * 20.0, 16.0), Sense::hover());
+                            badges(ui, rect.left_center() + vec2(8.0, 0.0), &markers);
+                        }
+                    });
                 });
             });
             list_cell(ui, widths[2], |ui| {
@@ -725,322 +741,46 @@ impl InventoryView {
             self.selected = None;
             return;
         };
-        kit::card(ui, |ui| {
-            ui.set_width(ui.available_width());
-            // Compact controls, as the original's panel (its buttons are ~12px).
-            {
-                let style = ui.style_mut();
-                style.text_styles.insert(egui::TextStyle::Button, FontId::new(12.5, theme::display()));
-                style.spacing.button_padding = vec2(8.0, 3.0);
-                style.spacing.interact_size.y = 22.0;
-                style.spacing.item_spacing = vec2(6.0, 5.0);
+        // Safe to sell (original: inventory safety rules, simplified), in the
+        // header's subtitle rather than a row of its own.
+        let safe = match (&state.inventory, &state.db) {
+            (Some(inv), Some(db)) => {
+                let needed: u64 = inv
+                    .items
+                    .iter()
+                    .filter(|i| i.collection == "Recipes")
+                    .filter_map(|i| db.recipes.get(&i.unique_name).map(|r| (r, i.count)))
+                    .flat_map(|(r, n)| r.ingredients.iter().filter(|g| g.item_type == row.unique_name).map(move |g| g.count as u64 * n))
+                    .sum();
+                let reserved = needed + keep_spare as u64;
+                Some((row.count.saturating_sub(reserved), reserved, needed))
             }
-            ui.label(RichText::new(tr("Market Listings")).font(FontId::new(17.0, theme::display())));
-            let slug = row.wfm_slug.clone();
-            // The rank toggle overrides a ranked item's default pool.
-            let variant = self.rank_view.map_or(row.variant(), Variant::Rank);
-            ui.horizontal_wrapped(|ui| {
-                if let Some(slug) = &slug {
-                    if kit::ghost_button(ui, tr("Refresh")).clicked() {
-                        backend.prices(PriceCmd::Refresh(vec![(slug.clone(), variant)]));
-                        backend.market(MarketCmd::TopOrders { slug: slug.clone(), variant });
-                        // The full book is fetched again when next shown.
-                        self.all_orders_requested.clear();
-                    }
-                    if kit::ghost_button(ui, tr("Statistics")).clicked() {
-                        ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://warframe.market/items/{slug}/statistics")));
-                    }
-                    if kit::ghost_button(ui, tr("Open WFM")).clicked() {
-                        ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://warframe.market/items/{slug}")));
-                    }
+            _ => None,
+        };
+        let subtitle = |ui: &mut Ui, variant: Variant| {
+            let label = variant.label();
+            let view = if label.is_empty() { label } else { trf(" · Viewing {}", &[&label]) };
+            ui.label(RichText::new(format!("x{} · {}{view}", row.count, tr(row.kind.label()))).size(11.5).color(TEXT_MUTED()));
+            if let Some((safe, reserved, needed)) = safe {
+                ui.label(RichText::new(" · ").size(11.5).color(TEXT_MUTED()));
+                let resp = ui.label(RichText::new(trf("{} safe to sell", &[&safe])).size(11.5).color(if safe > 0 { POSITIVE() } else { WARNING() }));
+                if reserved > 0 {
+                    resp.on_hover_text(trf("{} reserved: owned blueprints need {}; {} spare copies kept", &[&reserved, &needed, &keep_spare]));
                 }
-                if kit::ghost_button(ui, tr("Details")).clicked() {
-                    self.pending_open = Some(row.unique_name.clone());
-                }
-                if kit::ghost_button(ui, "×").clicked() {
-                    self.selected = None;
-                }
-            });
-            ui.add_space(2.0);
-
-            // Safe to sell (original: inventory safety rules, simplified), in the
-            // header's subtitle rather than a row of its own.
-            let safe = match (&state.inventory, &state.db) {
-                (Some(inv), Some(db)) => {
-                    let needed: u64 = inv
-                        .items
-                        .iter()
-                        .filter(|i| i.collection == "Recipes")
-                        .filter_map(|i| db.recipes.get(&i.unique_name).map(|r| (r, i.count)))
-                        .flat_map(|(r, n)| r.ingredients.iter().filter(|g| g.item_type == row.unique_name).map(move |g| g.count as u64 * n))
-                        .sum();
-                    let reserved = needed + keep_spare as u64;
-                    Some((row.count.saturating_sub(reserved), reserved, needed))
-                }
-                _ => None,
-            };
-            ui.horizontal(|ui| {
-                egui::Frame::new().fill(BG_WELL()).corner_radius(RADIUS_SM()).inner_margin(Margin::same(3)).show(ui, |ui| {
-                    kit::remote_image(ui, row.image_url.as_deref(), vec2(40.0, 40.0));
-                });
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add(egui::Label::new(RichText::new(&row.name).family(theme::body_strong()).size(14.0)).truncate());
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        let label = variant.label();
-                        let view = if label.is_empty() { label } else { trf(" · Viewing {}", &[&label]) };
-                        ui.label(RichText::new(format!("x{} · {}{view}", row.count, tr(row.kind.label()))).size(11.5).color(TEXT_MUTED()));
-                        if let Some((safe, reserved, needed)) = safe {
-                            ui.label(RichText::new(" · ").size(11.5).color(TEXT_MUTED()));
-                            let resp = ui.label(RichText::new(trf("{} safe to sell", &[&safe])).size(11.5).color(if safe > 0 { POSITIVE() } else { WARNING() }));
-                            if reserved > 0 {
-                                resp.on_hover_text(trf("{} reserved: owned blueprints need {}; {} spare copies kept", &[&reserved, &needed, &keep_spare]));
-                            }
-                        }
-                    });
-                });
-            });
-
-            let Some(slug) = slug else {
-                ui.label(RichText::new(tr("Not tradable on warframe.market.")).color(TEXT_MUTED()));
-                return;
-            };
-            // Every order, as on warframe.market's item page; the filter hides
-            // offline users (`/top` would have online users only).
-            let key = crate::ipc::all_orders_key(&slug, variant);
-            if self.all_orders_requested.insert(key.clone()) {
-                backend.market(MarketCmd::AllOrders { slug: slug.clone(), variant });
             }
-            if self.orders_key != key {
-                self.orders_shown = (ORDERS_STEP, ORDERS_STEP);
-                self.orders_key = key.clone();
-            }
-            let book = state.top_orders.get(&key).cloned();
-            let online = |o: &&fluffyframe_core::services::wfm_orders::Order| !self.online_only || o.user_status.as_deref().is_some_and(|s| s != "offline");
-            let mut sells: Vec<_> = book.as_ref().map(|b| b.sell.iter().filter(online).cloned().collect()).unwrap_or_default();
-            let mut buys: Vec<_> = book.as_ref().map(|b| b.buy.iter().filter(online).cloned().collect()).unwrap_or_default();
-            // Status first (the book's order), then reputation instead of price.
-            let by_reputation = |o: &fluffyframe_core::services::wfm_orders::Order| {
-                (fluffyframe_core::services::wfm_orders::status_rank(o), std::cmp::Reverse(o.reputation.unwrap_or(0)))
-            };
-            if self.sort_by_reputation.0 {
-                sells.sort_by_key(by_reputation);
-            }
-            if self.sort_by_reputation.1 {
-                buys.sort_by_key(by_reputation);
-            }
-            // Per unit: a bulk order's platinum buys a whole batch.
-            let best_wts = book.as_ref().and_then(|b| b.sell.iter().filter(online).map(|o| o.unit_price()).min_by(f64::total_cmp));
-            let best_wtb = book.as_ref().and_then(|b| b.buy.iter().filter(online).map(|o| o.unit_price()).max_by(f64::total_cmp));
-            ui.add_space(2.0);
-            ui.columns(3, |cols| {
-                let tile = |ui: &mut Ui, label: &str, v: Option<String>, color: egui::Color32| {
-                    egui::Frame::new().fill(BG_RAISED()).stroke(Stroke::new(1.0, BORDER())).corner_radius(RADIUS_SM()).inner_margin(Margin::symmetric(8, 5)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(RichText::new(label.to_uppercase()).size(10.5).color(TEXT_MUTED()));
-                        ui.label(RichText::new(v.unwrap_or("-".into())).family(theme::body_strong()).size(13.0).color(color));
-                    });
-                };
-                tile(&mut cols[0], tr("Best WTS"), best_wts.map(plat_text), POSITIVE());
-                tile(&mut cols[1], tr("Best WTB"), best_wtb.map(plat_text), NEGATIVE());
-                let spread = best_wts.zip(best_wtb).map(|(s, b)| plat_text(s - b));
-                tile(&mut cols[2], tr("Spread"), spread, TEXT());
-            });
-
-            // Filters in one box (original: online toggle, rank view, two sorts).
-            egui::Frame::new().stroke(Stroke::new(1.0, BORDER())).corner_radius(RADIUS_SM()).inner_margin(Margin::same(8)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.checkbox(&mut self.online_only, RichText::new(tr("Online/In-game only")).size(12.0));
-                let caption = |ui: &mut Ui, t: &str| {
-                    ui.label(RichText::new(t).size(10.5).color(TEXT_MUTED()));
-                };
-                if let Some(max) = row.max_rank.filter(|m| *m > 0) {
-                    caption(ui, tr("RANK VIEW"));
-                    let mut r = if let Variant::Rank(r) = variant { r } else { 0 };
-                    let before = r;
-                    egui::ComboBox::from_id_salt("rank-view").width(ui.available_width()).selected_text(RichText::new(format!("R{r}")).size(12.0)).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut r, 0, "R0");
-                        ui.selectable_value(&mut r, max, format!("R{max}"));
-                    });
-                    if r != before {
-                        self.rank_view = Some(r);
-                        backend.market(MarketCmd::TopOrders { slug: slug.clone(), variant: Variant::Rank(r) });
-                        backend.prices(PriceCmd::Request(vec![(slug.clone(), Variant::Rank(r))]));
-                    }
-                }
-                ui.columns(2, |cols| {
-                    for (i, (title, id, best)) in [(tr("WTS SORT"), "wts-sort", tr("Best price")), (tr("WTB SORT"), "wtb-sort", tr("Best offer"))].into_iter().enumerate() {
-                        let ui = &mut cols[i];
-                        caption(ui, title);
-                        let by_rep = if i == 0 { &mut self.sort_by_reputation.0 } else { &mut self.sort_by_reputation.1 };
-                        egui::ComboBox::from_id_salt(id).width(ui.available_width()).selected_text(RichText::new(if *by_rep { tr("Reputation") } else { best }).size(12.0)).show_ui(ui, |ui| {
-                            ui.selectable_value(by_rep, false, best);
-                            ui.selectable_value(by_rep, true, tr("Reputation"));
-                        });
-                    }
-                });
-            });
-
-            ui.columns(2, |cols| {
-                for (i, (label, color, kind)) in [(tr("Post WTS"), POSITIVE(), OrderType::Sell), (tr("Post WTB"), NEGATIVE(), OrderType::Buy)].into_iter().enumerate() {
-                    let btn = egui::Button::new(RichText::new(label).size(12.5).color(color))
-                        .fill(alpha(color, 0.12))
-                        .stroke(Stroke::new(1.0, color));
-                    // add_sized centers the label (min_size alone leaves it left).
-                    let w = cols[i].available_width();
-                    if cols[i].add_sized([w, 26.0], btn).clicked()
-                        && let Some(item) = state.catalog.as_ref().and_then(|c| c.by_slug(&slug))
-                    {
-                        let suggested = match kind {
-                            OrderType::Sell => best_wts.or_else(|| state.row_price(&row)),
-                            OrderType::Buy => best_wtb.or_else(|| state.row_price(&row).map(|p| p * 0.8)),
-                        };
-                        self.sell = Some(SellDraft {
-                            order_type: kind,
-                            item_id: item.id.clone(),
-                            name: row.name.clone(),
-                            variant,
-                            platinum: (suggested.unwrap_or(1.0).round() as u32).max(1),
-                            quantity: 1,
-                        });
-                    }
-                }
-            });
-            if book.is_none() {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(RichText::new(tr("Loading order book…")).color(TEXT_MUTED()));
-                });
-                return;
-            }
-            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                ui.columns(2, |cols| {
-                    for (ui, (title, list, total, color)) in cols.iter_mut().zip([
-                        ("WTS", &sells, book.as_ref().map(|b| b.sell.len()).unwrap_or(0), POSITIVE()),
-                        ("WTB", &buys, book.as_ref().map(|b| b.buy.len()).unwrap_or(0), NEGATIVE()),
-                    ]) {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        egui::Frame::new().fill(alpha(color, 0.10)).stroke(Stroke::new(1.0, alpha(color, 0.4))).corner_radius(RADIUS_SM()).inner_margin(Margin::same(4)).show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.vertical_centered(|ui| ui.label(RichText::new(title).family(theme::body_strong()).size(12.5).color(color)));
-                        });
-                        if list.is_empty() {
-                            let hidden = total.saturating_sub(list.len());
-                            ui.add_space(6.0);
-                            ui.label(RichText::new(if title == "WTS" { tr("No sell orders") } else { tr("No buy orders") }).size(11.5).color(TEXT_MUTED()));
-                            if hidden > 0 {
-                                ui.label(RichText::new(trf("{} offline, hidden by the filter", &[&hidden])).size(11.0).color(TEXT_MUTED()));
-                            }
-                        }
-                        let shown = if title == "WTS" { &mut self.orders_shown.0 } else { &mut self.orders_shown.1 };
-                        for o in list.iter().take(*shown) {
-                            egui::Frame::new().stroke(Stroke::new(1.0, BORDER())).inner_margin(Margin::symmetric(6, 5)).show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.spacing_mut().item_spacing.y = 3.0;
-                                // Name, then status, quantity and price on one line.
-                                kit::split_row(
-                                    ui,
-                                    |ui| {
-                                        ui.label(RichText::new(o.user_name.as_deref().unwrap_or("?")).size(12.0));
-                                    },
-                                    |ui| {
-                                        ui.spacing_mut().item_spacing.x = 4.0;
-                                        ui.label(RichText::new(o.price_text()).family(theme::body_strong()).size(12.0).color(ACCENT_BRIGHT()))
-                                            .on_hover_text(if o.per_trade > 1 { format!("{}p per {} ({:.2}p each)", o.platinum, o.per_trade, o.unit_price()) } else { String::new() });
-                                        ui.label(RichText::new(format!("x{}", o.quantity)).size(11.0).color(TEXT_MUTED()));
-                                        let (st, sc) = match o.user_status.as_deref() {
-                                            Some("ingame") => (tr("IN GAME"), POSITIVE()),
-                                            Some("online") => (tr("ONLINE"), INFO()),
-                                            _ => (tr("OFFLINE"), TEXT_MUTED()),
-                                        };
-                                        status_pill(ui, st, sc);
-                                    },
-                                );
-                                if let Some(r) = o.rank {
-                                    ui.label(RichText::new(format!("R{r}")).size(10.5).color(TEXT_MUTED()));
-                                }
-                                ui.columns(2, |c| {
-                                    if let Some(w) = o.whisper(&row.name)
-                                        && c[0].add_sized([c[0].available_width(), 20.0], egui::Button::new(RichText::new(tr("Whisper")).size(11.5))).on_hover_text(&w).clicked()
-                                    {
-                                        c[0].ctx().copy_text(w);
-                                    }
-                                    if let Some(url) = o.profile_url()
-                                        && c[1].add_sized([c[1].available_width(), 20.0], egui::Button::new(RichText::new(tr("Profile")).size(11.5))).clicked()
-                                    {
-                                        c[1].ctx().open_url(egui::OpenUrl::new_tab(url));
-                                    }
-                                });
-                            });
-                        }
-                        let more = list.len().saturating_sub(*shown);
-                        if more > 0 {
-                            ui.add_space(4.0);
-                            let step = more.min(ORDERS_STEP);
-                            if ui.add_sized([ui.available_width(), 22.0], egui::Button::new(RichText::new(trf("Show {} more ({} left)", &[&step, &more])).size(11.5))).clicked() {
-                                *shown += ORDERS_STEP;
-                            }
-                        }
-                    }
-                });
-            });
-        });
-    }
-
-    fn sell_dialog(&mut self, ui: &mut Ui, state: &AppState, backend: &Backend) {
-        let Some(draft) = &mut self.sell else { return };
-        let mut submit = false;
-        let mut cancel = false;
-        egui::Modal::new(egui::Id::unique("sell")).show(ui.ctx(), |ui| {
-            ui.set_width(360.0);
-            let verb = if draft.order_type == OrderType::Sell { tr("Sell") } else { tr("Buy") };
-            ui.label(RichText::new(format!("{verb} {}", draft.name)).font(FontId::new(22.0, theme::display_bold())));
-            if state.session.is_none() {
-                ui.label(tr("Sign in to warframe.market in the Market view first."));
-                cancel = ui.button(tr("Close")).clicked();
-                return;
-            }
-            egui::Grid::new("sell-grid").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-                ui.label(tr("Price"));
-                ui.add(egui::DragValue::new(&mut draft.platinum).range(1..=100_000).suffix(" p"));
-                ui.end_row();
-                ui.label(tr("Quantity"));
-                ui.add(egui::DragValue::new(&mut draft.quantity).range(1..=999));
-                ui.end_row();
-                match draft.variant {
-                    Variant::Rank(r) => {
-                        ui.label(tr("Rank"));
-                        ui.label(r.to_string());
-                        ui.end_row();
-                    }
-                    Variant::Subtype(_) => {
-                        ui.label(tr("Refinement"));
-                        ui.label(draft.variant.label());
-                        ui.end_row();
-                    }
-                    Variant::Base => {}
-                }
-            });
-            ui.label(RichText::new(tr("The listing is created when you confirm. Finish the trade in game.")).size(12.0).color(TEXT_MUTED()));
-            ui.horizontal(|ui| {
-                submit = kit::primary_button(ui, tr("  Create listing  ")).clicked();
-                cancel = kit::ghost_button(ui, tr("Cancel")).clicked();
-            });
-        });
-        if submit {
-            backend.create_orders(vec![NewOrder {
-                item_id: draft.item_id.clone(),
-                order_type: draft.order_type,
-                platinum: draft.platinum,
-                quantity: draft.quantity,
-                variant: draft.variant,
-                visible: true,
-            }]);
-        }
-        if submit || cancel {
-            self.sell = None;
+        };
+        let item = BookItem {
+            slug: row.wfm_slug.as_deref(),
+            name: &row.name,
+            image: row.image_url.as_deref(),
+            variant: row.variant(),
+            max_rank: row.max_rank,
+            details: true,
+        };
+        match self.order_book.show(ui, state, backend, item, subtitle) {
+            Some(Action::Close) => self.selected = None,
+            Some(Action::Details) => self.pending_open = Some(row.unique_name.clone()),
+            None => {}
         }
     }
 
@@ -1133,10 +873,9 @@ impl InventoryView {
         });
         ui.add_space(6.0);
         let q = self.search.trim().to_lowercase();
-        let sets: Vec<_> = full_sets::compute(inv, db, catalog, self.show_incomplete_sets)
-            .into_iter()
-            .filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q))
-            .collect();
+        let incomplete = self.show_incomplete_sets;
+        let all = self.sets.get(DataKey::of(state).with(u64::from(incomplete)), || full_sets::compute(inv, db, catalog, incomplete));
+        let sets: Vec<&full_sets::FullSet> = all.iter().filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q)).collect();
         if sets.is_empty() {
             kit::empty(ui, tr("No sets"), tr("No complete sets can be put together from the parts you own."));
             return;
@@ -1227,9 +966,7 @@ impl InventoryView {
         let row = set_row(set, db);
         self.selected = Some(set_key(&row.unique_name));
         self.selected_set = Some(row);
-        self.rank_view = None;
-        backend.prices(PriceCmd::Request(vec![(slug.clone(), Variant::Base)]));
-        backend.market(MarketCmd::TopOrders { slug, variant: Variant::Base });
+        self.order_book.select(backend, &slug, Variant::Base);
     }
 }
 

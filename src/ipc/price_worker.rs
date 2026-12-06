@@ -7,7 +7,7 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, TryRecvError};
-use fluffyframe_core::services::wfm_stats_price::{self, price_key};
+use fluffyframe_core::services::wfm_stats_price::{self, parse_price_key, price_key};
 use fluffyframe_core::services::wfm_stats_price::Variant;
 
 use super::{Emitter, Event, Shared};
@@ -17,6 +17,8 @@ pub enum PriceCmd {
     Request(Vec<(String, Variant)>),
     /// Drop cached values and refetch these.
     Refresh(Vec<(String, Variant)>),
+    /// Drop the whole cache and refetch every item it held.
+    RefreshAll,
 }
 
 const BATCH: usize = 8;
@@ -66,6 +68,16 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<PriceCmd>) {
             match cmd {
                 PriceCmd::Request(items) => enqueue(items, false, &mut queue, &mut queued, &mut failed),
                 PriceCmd::Refresh(items) => enqueue(items, true, &mut queue, &mut queued, &mut failed),
+                PriceCmd::RefreshAll => {
+                    // Everything priced so far is what the app has asked for: the
+                    // cache keys double as the list to refetch.
+                    let items = shared.prices.clear().iter().filter_map(|k| parse_price_key(k)).collect();
+                    failed.clear();
+                    batch.clear();
+                    since_save = 0;
+                    emitter.emit(Event::PricesCleared);
+                    enqueue(items, true, &mut queue, &mut queued, &mut failed);
+                }
             }
             emitter.emit(Event::PriceQueue(queue.len()));
             continue;

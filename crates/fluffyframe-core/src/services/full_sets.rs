@@ -180,6 +180,7 @@ mod tests {
             max_rank: None,
             rarity: None,
             polarity: None,
+            base_drain: None,
             mod_type: None,
             compat_name: None,
             masterable: true,

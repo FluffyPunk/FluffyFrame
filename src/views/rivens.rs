@@ -10,7 +10,7 @@ use fluffyframe_core::services::rivens::{self, DecodedRiven, MAX_RANK, OwnedRive
 use fluffyframe_core::services::wfm_riven_search as rivens_wfm;
 
 use crate::assets;
-use crate::components::{format, ui as kit};
+use crate::components::{format, riven_rolls, ui as kit};
 use crate::ipc::{Backend, MarketCmd};
 use crate::stores::AppState;
 use crate::theme::{self, *};
@@ -29,16 +29,14 @@ enum Tab {
 enum Sort {
     #[default]
     Name,
-    Disposition,
     Rerolls,
     Grade,
     AttrGrade,
 }
 
 impl Sort {
-    const ALL: [(Sort, &'static str); 5] = [
+    const ALL: [(Sort, &'static str); 4] = [
         (Sort::Name, tkey("Name")),
-        (Sort::Disposition, tkey("Disposition")),
         (Sort::Rerolls, tkey("Rerolls")),
         (Sort::Grade, tkey("Grade")),
         (Sort::AttrGrade, tkey("Attribute grade")),
@@ -246,7 +244,6 @@ impl RivensView {
         list.sort_by(|(_, (ra, a)), (_, (rb, b))| {
             let ord = match self.sort {
                 Sort::Name => a.weapon_name.to_lowercase().cmp(&b.weapon_name.to_lowercase()).then(a.suffix.cmp(&b.suffix)),
-                Sort::Disposition => a.disposition.total_cmp(&b.disposition),
                 Sort::Rerolls => ra.rerolls.cmp(&rb.rerolls),
                 Sort::Grade => grade_rank(a.grade).cmp(&grade_rank(b.grade)),
                 Sort::AttrGrade => a.attr_grade.cmp(&b.attr_grade),
@@ -352,17 +349,6 @@ impl RivensView {
     }
 }
 
-/// "●●●●○" (original: `dispoStars`).
-fn dispo_stars(d: f64) -> &'static str {
-    match d {
-        d if d >= 1.3 => "●●●●●",
-        d if d >= 1.1 => "●●●●○",
-        d if d >= 0.9 => "●●●○○",
-        d if d >= 0.7 => "●●○○○",
-        _ => "●○○○○",
-    }
-}
-
 impl RivensView {
     /// "Sell on warframe.market": direct sale or auction for the open riven,
     /// at its current rank and card values.
@@ -449,14 +435,6 @@ fn summary_tile(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {
         });
 }
 
-fn tag_chip(ui: &mut Ui, text: &str, matched: bool) {
-    let (fill, color) = if matched { (alpha(POSITIVE(), 0.15), POSITIVE()) } else { (Color32::TRANSPARENT, TEXT_MUTED()) };
-    egui::Frame::new().fill(fill).corner_radius(RADIUS_SM()).inner_margin(Margin::symmetric(6, 2)).show(ui, |ui| {
-        let text = RichText::new(text).size(12.0).color(color);
-        ui.label(if matched { text.family(theme::body_strong()) } else { text });
-    });
-}
-
 impl RivensView {
     /// Riven details (original: `RivenDetailModal.svelte`). Listing a riven on
     /// warframe.market from here is not ported.
@@ -496,8 +474,6 @@ impl RivensView {
             });
             ui.horizontal_wrapped(|ui| {
                 kit::pill(ui, &trf("{} Riven", &[&riven.riven_type]), TEXT_SECONDARY());
-                ui.label(RichText::new(format!("{} {:.2}", dispo_stars(d.disposition), d.disposition)).color(ACCENT()))
-                    .on_hover_text(trf("Disposition {}", &[&format!("{:.3}", d.disposition)]));
                 ui.label(RichText::new(trf("Rerolls {}", &[&riven.rerolls])).color(REROLL));
                 ui.label(RichText::new(trf("Rank {}/{}", &[&riven.rank, &MAX_RANK])).color(TEXT_SECONDARY()));
                 if riven.mastery_req > 0 {
@@ -534,7 +510,7 @@ impl RivensView {
                     });
                 });
 
-                // Stats with roll bars.
+                // Stats with their roll as a multiplier (x0.90 to x1.10, as the overlay shows it).
                 section_title(ui, tr("Attributes"));
                 for stat in &d.stats {
                     let color = if stat.positive { POSITIVE() } else { NEGATIVE() };
@@ -548,13 +524,8 @@ impl RivensView {
                             ui.label(RichText::new(&stat.name).size(14.5).color(TEXT()));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(RichText::new(stat.grade).family(theme::body_strong()).color(grade_color(stat.grade)));
-                                let quality = if stat.positive { stat.roll } else { 1.0 - stat.roll };
-                                ui.allocate_ui(vec2(140.0, 10.0), |ui| {
-                                    ui.set_width(140.0);
-                                    kit::progress(ui, quality as f32, color, 5.0);
-                                })
-                                .response
-                                .on_hover_text(trf("{}% of the roll range", &[&format!("{:.0}", quality * 100.0)]));
+                                ui.label(RichText::new(stat.roll_ratio_text()).family(theme::body_strong()).color(TEXT_SECONDARY()))
+                                    .on_hover_text(tr("The roll on the stat's base value: x0.90 (lowest) to x1.10 (highest)."));
                             });
                         });
                     });
@@ -568,23 +539,10 @@ impl RivensView {
                     Some((data, db)) => {
                         use fluffyframe_core::services::riven_good_rolls::sheet_tag;
                         let label = |tag: &str| db.rivens.entry(&riven.item_type, tag).map(|e| e.name.clone()).unwrap_or_else(|| tag.to_string());
-                        let buffs: Vec<String> = riven.buffs.iter().map(|b| sheet_tag(&b.tag)).collect();
-                        let curses: Vec<String> = riven.curses.iter().map(|c| sheet_tag(&c.tag)).collect();
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(tr("Wanted:")).size(12.5).color(TEXT_SECONDARY()));
-                            for tag in data.wanted() {
-                                tag_chip(ui, &label(tag), buffs.iter().any(|b| b == tag));
-                            }
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(tr("Accepted curses:")).size(12.5).color(TEXT_SECONDARY()));
-                            if data.accepted_bad.is_empty() {
-                                ui.label(RichText::new(tr("none")).size(12.0).color(TEXT_MUTED()));
-                            }
-                            for tag in &data.accepted_bad {
-                                tag_chip(ui, &label(tag), curses.iter().any(|c| c == tag));
-                            }
-                        });
+                        let has = |tag: &str, positive: bool| {
+                            (if positive { &riven.buffs } else { &riven.curses }).iter().any(|s| sheet_tag(&s.tag) == tag)
+                        };
+                        riven_rolls::good_rolls(ui, data, &label, &has);
                     }
                     None => {
                         ui.label(RichText::new(tr("No good-roll data for this weapon.")).color(TEXT_MUTED()));

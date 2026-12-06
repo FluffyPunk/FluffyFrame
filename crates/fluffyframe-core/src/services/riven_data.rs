@@ -148,7 +148,11 @@ impl RivenTables {
         let find = |t: &str| entries.iter().find(|e| e.tag == t);
         find(tag)
             .or_else(|| find(&tag.replace("WeaponFaction", "WeaponMeleeFaction")))
-            .or_else(|| if tag == "WeaponDamageAmountMod" { find("WeaponMeleeDamageMod") } else { None })
+            .or_else(|| match tag {
+                "WeaponDamageAmountMod" => find("WeaponMeleeDamageMod"),
+                "WeaponAmmoEfficiency" => find("WeaponMeleeComboEfficiencyMod"),
+                _ => None,
+            })
     }
 
     /// Generated riven name ("Crita-visicron"): buffs by descending roll, prefixes

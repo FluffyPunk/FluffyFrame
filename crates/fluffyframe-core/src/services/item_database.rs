@@ -107,6 +107,9 @@ pub struct ItemInfo {
     pub max_rank: Option<u32>,
     pub rarity: Option<String>,
     pub polarity: Option<String>,
+    /// A mod's capacity cost at rank 0 (negative for auras, which add capacity).
+    #[serde(default)]
+    pub base_drain: Option<i32>,
     pub mod_type: Option<String>,
     pub compat_name: Option<String>,
     pub masterable: bool,
@@ -318,6 +321,11 @@ pub struct ItemDb {
     pub invigoration_suits: Vec<String>,
     /// Base suit → the warframe's name ("Frost").
     pub suit_names: HashMap<String, String>,
+    /// Ability uniqueName → its name, for every Warframe ability.
+    pub ability_names: HashMap<String, String>,
+    /// Warframe uniqueName → its abilities in order (what a Helminth subsume
+    /// replaces is named by index).
+    pub suit_abilities: HashMap<String, Vec<String>>,
     /// Sigil uniqueName → texture. Sigils aren't items here (ExportFlavour isn't
     /// downloaded), but syndicate emblems are sigils.
     sigil_textures: HashMap<String, String>,
@@ -361,10 +369,43 @@ pub fn is_modular_component(unique: &str, name: &str) -> bool {
 }
 
 /// Readable fallback from a Lotus path tail.
+/// A beast companion's claws (Venari's included). DE's export lists none of
+/// them; the game calls them all "Claws" and gives them one icon.
+pub fn is_beast_claws(unique: &str) -> bool {
+    unique.contains("PetWeapon")
+}
+
+/// Item art that is a white symbol rather than a picture: beast claws and the
+/// exalted weapons DE draws with their ability's icon. A light theme has to tint it.
+pub fn is_glyph_icon(url: &str) -> bool {
+    url == crate::config::constants::BEAST_CLAWS_ICON || url.contains("/Interface/Icons/Abilities/")
+}
+
 pub fn fallback_name(unique: &str) -> String {
+    if is_beast_claws(unique) {
+        return "Claws".to_string();
+    }
     let tail = unique.rsplit('/').next().unwrap_or(unique);
     split_camel(tail)
 }
+
+/// The Helminth's own abilities (warframe-public-export-plus `ExportAbilities`),
+/// by the tail of their path under `/Lotus/Powersuits/PowersuitAbilities/`.
+const HELMINTH_ABILITIES: [(&str, &str); 13] = [
+    ("/HelminthEfficiencyAbility", "Energized Munitions"),
+    ("/HelminthCompanionAbility", "Master's Summons"),
+    ("/HelminthEnergyShareAbility", "Voracious Metastasis"),
+    ("/HelminthHackAbility", "Perspicacity"),
+    ("/HelminthMaxStatusAbility", "Sickening Pulse"),
+    ("/HelminthProcBlockAbility", "Hideous Resistance"),
+    ("/HelminthShieldArmorAbility", "Parasitic Armor"),
+    ("/HelminthShieldsAbility", "Rebuild Shields"),
+    ("/HelminthSpeedAbility", "Infested Mobility"),
+    ("/HelminthStatusAbility", "Expedite Suffering"),
+    ("/HelminthStrengthAbility", "Empower"),
+    ("/HelminthStunAbility", "Marked for Death"),
+    ("/HelminthTreasureAbility", "Golden Instinct"),
+];
 
 /// `/Lotus/StoreItems/Types/…` → `/Lotus/Types/…`
 pub fn store_item_path(path: &str) -> String {
@@ -426,7 +467,13 @@ impl ItemDb {
                     .filter_map(Value::as_str)
                     .collect::<Vec<_>>()
                     .join("\n"),
-                _ => String::new(),
+                // Mods carry their text per rank: the max rank's describes the mod.
+                _ => v
+                    .get("levelStats")
+                    .and_then(Value::as_array)
+                    .and_then(|l| l.last()?.get("stats")?.as_array().cloned())
+                    .map(|stats| stats.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n"))
+                    .unwrap_or_default(),
             };
             let category = str_field(v, "productCategory");
             let max_rank = match kind {
@@ -454,6 +501,7 @@ impl ItemDb {
                 mastery_req: u64_field(v, "masteryReq").unwrap_or(0) as u32,
                 rarity: str_field(v, "rarity"),
                 polarity: str_field(v, "polarity"),
+                base_drain: v.get("baseDrain").and_then(Value::as_i64).map(|d| d as i32),
                 mod_type: str_field(v, "type"),
                 compat_name: str_field(v, "compatName"),
                 vaulted: v.get("vaulted").and_then(Value::as_bool).unwrap_or(false),
@@ -482,6 +530,24 @@ impl ItemDb {
             // The base warframe's name: not a Prime or Umbra variant.
             if *category == "Suits" && !name.is_empty() && !name.contains("Prime") && !name.contains("Umbra") {
                 db.suit_names.entry(parent.to_string()).or_insert_with(|| sanitize_name(name));
+            }
+        }
+
+        for v in exports.array("ExportWarframes", "ExportWarframes") {
+            let Some(suit) = v.get("uniqueName").and_then(Value::as_str) else { continue };
+            let abilities: Vec<String> = v
+                .get("abilities")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|a| {
+                    let unique = a.get("abilityUniqueName")?.as_str()?;
+                    db.ability_names.insert(unique.to_string(), sanitize_name(a.get("abilityName")?.as_str()?));
+                    Some(unique.to_string())
+                })
+                .collect();
+            if !abilities.is_empty() {
+                db.suit_abilities.insert(suit.to_string(), abilities);
             }
         }
 
@@ -625,6 +691,7 @@ impl ItemDb {
                     max_rank: None,
                     rarity: None,
                     polarity: None,
+                    base_drain: None,
                     mod_type: None,
                     compat_name: None,
                     masterable: false,
@@ -693,10 +760,23 @@ impl ItemDb {
     /// Framed wiki card for mods/arcanes (and a few overrides), else DE's texture.
     pub fn image_url(&self, unique: &str) -> Option<String> {
         let info = self.items.get(unique);
+        if info.is_none() && is_beast_claws(unique) {
+            return Some(crate::config::constants::BEAST_CLAWS_ICON.to_string());
+        }
         let card = matches!(info.map(|i| i.kind), Some(ItemKind::Mod | ItemKind::Arcane));
         super::wiki_art::card_art_url(unique, info.map(|i| i.name.as_str()).unwrap_or(""), card).or_else(|| {
             info.and_then(|i| i.texture.as_deref()).map(|t| format!("{PUBLIC_EXPORT_IMAGE_BASE}{t}"))
         })
+    }
+
+    /// An ability's name: a Warframe's from the export, the Helminth's own
+    /// from [`HELMINTH_ABILITIES`] (DE's export has no Helminth suit).
+    pub fn ability_name(&self, unique: &str) -> String {
+        self.ability_names
+            .get(unique)
+            .cloned()
+            .or_else(|| HELMINTH_ABILITIES.iter().find(|(u, _)| unique.ends_with(u)).map(|(_, n)| n.to_string()))
+            .unwrap_or_else(|| fallback_name(unique).trim_end_matches(" Ability").to_string())
     }
 
     /// Emblem image for a syndicate (see [`game_tables::syndicate_emblem`]).
@@ -763,6 +843,24 @@ impl ItemDb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn beast_claws_share_a_name_and_icon() {
+        let db = ItemDb::default();
+        for claws in ["/Lotus/Types/Friendly/Pets/BeastWeapons/SmeetaPetWeapon", "/Lotus/Types/Friendly/Pets/CatbrowPetWeapons/VenariPrimePetWeapon"] {
+            assert_eq!(db.name(claws), "Claws");
+            assert_eq!(db.image_url(claws).as_deref(), Some(crate::config::constants::BEAST_CLAWS_ICON));
+        }
+        assert_eq!(db.name("/Lotus/Types/Sentinels/SentinelWeapons/Gremlin"), "Gremlin");
+    }
+
+    #[test]
+    fn ability_names() {
+        let mut db = ItemDb::default();
+        db.ability_names.insert("/Lotus/Powersuits/Trinity/Abilities/WellOfLifeAbility".into(), "Well of Life".into());
+        assert_eq!(db.ability_name("/Lotus/Powersuits/Trinity/Abilities/WellOfLifeAbility"), "Well of Life");
+        assert_eq!(db.ability_name("/Lotus/Powersuits/PowersuitAbilities/HelminthStunAbility"), "Marked for Death");
+    }
 
     #[test]
     fn names() {

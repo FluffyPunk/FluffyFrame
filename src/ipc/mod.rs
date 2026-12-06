@@ -63,10 +63,13 @@ pub enum Event {
     Bounties(Arc<fluffyframe_core::services::bounty_cycle::BountyBook>),
     /// Underframe's site data for loadout share links; `None` when it failed to load.
     Underframe(Option<Arc<fluffyframe_core::services::underframe::UnderframeData>>),
+    SyndicateOffers(Option<Arc<fluffyframe_core::services::syndicate_offers::SyndicateOffers>>),
     /// Community riven good-rolls sheet (attribute grades).
     GoodRolls(Arc<fluffyframe_core::services::riven_good_rolls::GoodRolls>),
     Prices(Vec<(String, Price)>),
     PriceQueue(usize),
+    /// The price cache was emptied; fresh prices follow as `Prices`.
+    PricesCleared,
     TopOrders { key: String, orders: TopOrders },
     MyOrders(Vec<Order>),
     Session(Option<Session>),
@@ -80,6 +83,10 @@ pub enum Event {
     ArbiRun(fluffyframe_core::services::arbi_run::ArbiRun),
     /// A finished arbitration, saved to the run log.
     ArbiRunSaved(fluffyframe_core::services::arbi_run::ArbiRecord),
+    /// Arbitrations read from a saved EE.log that weren't saved yet.
+    ArbiRunsImported(Vec<fluffyframe_core::services::arbi_run::ArbiRecord>),
+    /// A saved arbitration changed (the Vitus the player got from it).
+    ArbiRunUpdated(fluffyframe_core::services::arbi_run::ArbiRecord),
     /// The Profit-Taker run in play, as it changes (the kill included);
     /// `None` once it was aborted.
     ProfitTaker(Option<fluffyframe_core::services::pt_run::PtRecord>),
