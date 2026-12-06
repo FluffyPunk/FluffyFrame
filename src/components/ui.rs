@@ -107,6 +107,26 @@ pub fn pill(ui: &mut Ui, text: &str, color: Color32) -> Response {
         .response
 }
 
+/// Copies of a relic family in the inventory as a "×N" pill, gold when any are
+/// owned; hover breaks the total down by refinement. `counts` is indexed like
+/// [`Refinement::ALL`](fluffyframe_core::services::item_database::Refinement::ALL).
+pub fn relic_owned(ui: &mut Ui, counts: [u64; 4]) -> Response {
+    use fluffyframe_core::services::item_database::Refinement;
+    let total: u64 = counts.iter().sum();
+    let color = if total > 0 { ACCENT_BRIGHT() } else { TEXT_MUTED() };
+    let resp = pill(ui, &format!("×{total}"), color);
+    if total == 0 {
+        return resp.on_hover_text(crate::i18n::tr("None in inventory"));
+    }
+    let breakdown: Vec<String> = Refinement::ALL
+        .iter()
+        .zip(counts)
+        .filter(|(_, n)| *n > 0)
+        .map(|(r, n)| format!("{}: {n}", crate::i18n::tr(r.label())))
+        .collect();
+    resp.on_hover_text(breakdown.join("\n"))
+}
+
 /// Gold-outlined toggle chip (original: `.chip` buttons).
 pub fn chip(ui: &mut Ui, selected: bool, text: &str) -> Response {
     icon_chip(ui, selected, None, text)

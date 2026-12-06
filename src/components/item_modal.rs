@@ -31,6 +31,7 @@ fn drops_section(ui: &mut Ui, state: &AppState, db: &ItemDb, unique: &str) {
     }
     let relics: Vec<_> = targets.iter().flat_map(|u| db.relics_dropping(u)).collect();
     if !relics.is_empty() {
+        let owned = state.owned_relic_counts();
         ui.label(RichText::new(tr("Relics")).font(FontId::new(15.0, theme::display_bold())));
         for (relic, rarity) in relics.iter().take(12) {
             ui.horizontal(|ui| {
@@ -39,6 +40,9 @@ fn drops_section(ui: &mut Ui, state: &AppState, db: &ItemDb, unique: &str) {
                 kit::pill(ui, tr(rarity.label()), TEXT_SECONDARY());
                 if state.relic_vaulted(&relic.family) == Some(true) {
                     kit::pill(ui, tr("Vaulted"), NEGATIVE());
+                }
+                if state.inventory.is_some() {
+                    kit::relic_owned(ui, owned.get(&relic.family).copied().unwrap_or_default());
                 }
             });
         }

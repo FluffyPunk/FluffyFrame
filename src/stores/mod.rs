@@ -16,6 +16,7 @@ use fluffyframe_core::services::drop_data::DropIndex;
 use fluffyframe_core::services::ee_log_monitor::LogEvent;
 use fluffyframe_core::services::inventory::{self, Inventory, InventoryGroup, InventoryRow, relic_refinement};
 use fluffyframe_core::services::item_database::ItemDb;
+use fluffyframe_core::services::relic_service;
 use fluffyframe_core::services::stats_tracker::StatsHistory;
 use fluffyframe_core::services::trade_tracker::TradeLog;
 use fluffyframe_core::services::wfm_catalog::Catalog;
@@ -351,6 +352,12 @@ impl AppState {
     /// Whether a relic family is vaulted; `None` while drop tables load.
     pub fn relic_vaulted(&self, family: &str) -> Option<bool> {
         self.vaulted_relics.as_ref().map(|v| v.contains(family))
+    }
+
+    /// Owned copies per relic family, indexed like `Refinement::ALL`; empty without an inventory.
+    pub fn owned_relic_counts(&self) -> HashMap<String, [u64; 4]> {
+        let (Some(inv), Some(db)) = (&self.inventory, &self.db) else { return HashMap::new() };
+        relic_service::owned_relics(inv, db).into_iter().map(|o| (o.family, o.counts)).collect()
     }
 
     fn rebuild_rows(&mut self, backend: &Backend) {
