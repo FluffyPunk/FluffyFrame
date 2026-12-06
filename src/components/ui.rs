@@ -18,6 +18,23 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         .inner
 }
 
+/// A `card` that works as one big button. The frame's click sense is registered
+/// below its contents, so buttons inside still take their own clicks; the border
+/// lights up on hover like `grid_card`'s.
+pub fn clickable_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Response {
+    ui.scope_builder(egui::UiBuilder::new().sense(Sense::click()), |ui| {
+        let border = if ui.response().hovered() { ACCENT_DIM() } else { BORDER_STRONG() };
+        Frame::new()
+            .fill(BG_SURFACE())
+            .stroke(Stroke::new(1.0, border))
+            .corner_radius(RADIUS_LG())
+            .inner_margin(Margin::same(14))
+            .show(ui, add);
+    })
+    .response
+    .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// Inner card on a raised surface.
 pub fn raised<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     Frame::new()

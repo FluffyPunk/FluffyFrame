@@ -1,18 +1,20 @@
 //! Syndicates (original: `src/views/SyndicatesView.svelte`, `src/lib/syndicates/*`).
 //!
-//! A card's "Offerings" opens a window with what the syndicate sells for
-//! standing (see `syndicate_offers`).
+//! Clicking a card opens a window with what the syndicate sells for standing,
+//! grouped by trader, beside how its standing and ranks work (see
+//! `syndicate_offers`).
 
-use egui::{FontId, RichText, Ui, vec2};
+use egui::{FontId, Margin, RichText, Ui, vec2};
 use fluffyframe_core::config::game_tables;
 use fluffyframe_core::services::inventory::Affiliation;
+use fluffyframe_core::services::syndicate_offers::{SyndicateInfo, SyndicateOffer, TradeIn, TradeInKind};
 
 use super::need_inventory;
 use crate::components::{format, ui as kit, widgets};
 use crate::ipc::{Backend, DataCmd};
 use crate::stores::AppState;
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, tr_any, trf};
 
 const ALIGNED: &[&str] = &[
     "ArbitersSyndicate",
@@ -155,9 +157,8 @@ fn standing_text(standing: i64) -> String {
 }
 
 /// `daily_left`: the syndicate's own daily standing cap, if it has one.
-/// Returns true when its offerings were asked for.
+/// Returns true when the card was clicked, which asks for its offerings.
 fn syndicate_card(ui: &mut Ui, a: &Affiliation, emblem_src: Option<egui::ImageSource<'static>>, daily_left: Option<i64>) -> bool {
-    let mut offers = false;
     let name = crate::i18n::tr_any(&game_tables::syndicate_label(&a.tag)).to_string();
     let top = max_rank(&a.tag);
     let simaris = is_simaris(&a.tag);
@@ -178,7 +179,7 @@ fn syndicate_card(ui: &mut Ui, a: &Affiliation, emblem_src: Option<egui::ImageSo
     } else {
         (ACCENT(), trf("Rank {}", &[&a.title]))
     };
-    kit::card(ui, |ui| {
+    kit::clickable_card(ui, |ui| {
         ui.set_width(ui.available_width());
         kit::split_row(
             ui,
@@ -192,7 +193,6 @@ fn syndicate_card(ui: &mut Ui, a: &Affiliation, emblem_src: Option<egui::ImageSo
             },
             |ui| {
                 widgets::wiki_button(ui, &name);
-                offers = ui.small_button(tr("Offerings")).clicked();
             },
         );
         ui.add_space(10.0);
@@ -231,8 +231,230 @@ fn syndicate_card(ui: &mut Ui, a: &Affiliation, emblem_src: Option<egui::ImageSo
         kit::progress(ui, frac.clamp(0.0, 1.0), if a.title < 0 { NEGATIVE() } else { ACCENT() }, 6.0);
         ui.add_space(2.0);
         ui.label(RichText::new(note).size(12.0).color(TEXT_MUTED()));
+    })
+    .clicked()
+}
+
+/// Width of the details column on the left of the offerings window.
+const DETAILS_WIDTH: f32 = 320.0;
+
+/// Where a non-aligned syndicate's standing (or rank) comes from. `true` marks
+/// the ones that don't follow the usual standing ladder.
+fn earning_note(tag: &str) -> Option<(&'static str, bool)> {
+    Some(match tag {
+        "CetusSyndicate" => (tr("Plains of Eidolon bounties; trade refined gems to Old Man Suumbaat, fish to Fisher Hai-Luk and conservation tags to Master Teasonai."), false),
+        "QuillsSyndicate" => (tr("Trade Sentient cores from Eidolon hunts to Onkko."), false),
+        "KahlSyndicate" => (
+            tr("No standing. Each week's Break Narmer missions with Kahl raise the rank by one, so rank 5 takes four weeks. Their bonus challenges pay Stock, spent at Chipper's shop."),
+            true,
+        ),
+        "SolarisSyndicate" => (tr("Orb Vallis bounties; trade refined gems to Smokefinger, and fish and conservation tags to The Business."), false),
+        "VoxSyndicate" => (tr("Trade Toroids from the Orb Vallis to Little Duck."), false),
+        "VentKidsSyndicate" => (tr("K-Drive races and tricks."), false),
+        "NightcapJournalSyndicate" => (
+            tr("No standing. The rank follows mushrooms fully analyzed in the Field Guide (three analyses each): 1, 2, 6, 12 and 16 mushrooms reach ranks 1 to 5. Mushrooms come from Deepmines bounties and patches."),
+            true,
+        ),
+        "EntratiSyndicate" => (tr("Cambion Drift bounties and Isolation Vaults; trade family tokens to Mother."), false),
+        "NecraloidSyndicate" => (tr("Trade Orokin matrices from Isolation Vaults to Loid."), false),
+        "EntratiLabSyndicate" => (tr("Sanctum Anatomica bounties; trade Voca to Loid."), false),
+        "ZarimanSyndicate" => (tr("Zariman bounties; trade Voidplumes to Archimedean Yonta."), false),
+        "HexSyndicate" => (tr("Höllvania bounties and Hex treasures."), false),
+        "ConclaveSyndicate" => (tr("Conclave matches and their daily and weekly challenges."), false),
+        t if is_simaris(t) => (
+            tr("No ranks: standing is a balance, capped at 125,000, spent on offerings. Scan targets with the Synthesis Scanner (more for higher-level enemies and while unseen), and turn in the daily synthesis target, which pays outside the daily cap."),
+            true,
+        ),
+        _ => return None,
+    })
+}
+
+fn guide_text(ui: &mut Ui, text: &str) {
+    ui.add(egui::Label::new(RichText::new(text).size(12.5).color(TEXT_SECONDARY())).wrap());
+}
+
+fn bullet(ui: &mut Ui, text: &str) {
+    ui.horizontal_top(|ui| {
+        ui.label(RichText::new("•").color(ACCENT()));
+        guide_text(ui, text);
     });
-    offers
+}
+
+fn section(ui: &mut Ui, title: &str) {
+    ui.add_space(12.0);
+    kit::caption(ui, title);
+}
+
+/// The left column of the offerings window: the player's rank, how the
+/// syndicate's standing and ranks work, and what its standing spills onto.
+fn syndicate_details(ui: &mut Ui, tag: &str, info: Option<&SyndicateInfo>, current: Option<&Affiliation>) {
+    let ranks = info.map_or(&[][..], |i| i.ranks.as_slice());
+    if let Some(a) = current
+        && !is_simaris(tag)
+    {
+        let text = match ranks.iter().find(|r| i64::from(r.level) == a.title) {
+            Some(r) => trf("Your rank: {} · {}", &[&a.title, &r.title]),
+            None => trf("Your rank: {}", &[&a.title]),
+        };
+        kit::pill(ui, &text, if a.title < 0 { NEGATIVE() } else { ACCENT() });
+    }
+
+    section(ui, tr("Earning standing"));
+    if ALIGNED.contains(&tag) {
+        for text in [
+            tr("Wear a syndicate's sigil to turn 15% of the affinity you earn into its standing."),
+            tr("From rank 1, each syndicate offers three missions a day. They pay standing outside the daily cap and hold medallions to pick up."),
+            tr("The daily cap is 16,000 plus 500 per Mastery Rank, shared by all six."),
+        ] {
+            bullet(ui, text);
+        }
+    } else if let Some((text, special)) = earning_note(tag) {
+        if special {
+            // Kahl, the Nightcap and Simaris don't climb the usual ladder: say so loudly.
+            egui::Frame::new()
+                .fill(BG_RAISED())
+                .stroke(egui::Stroke::new(1.0, ACCENT()))
+                .corner_radius(RADIUS_MD())
+                .inner_margin(Margin::same(10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    kit::pill(ui, tr("Own rules"), ACCENT());
+                    ui.add_space(4.0);
+                    guide_text(ui, text);
+                });
+        } else {
+            guide_text(ui, text);
+        }
+    }
+    let Some(info) = info else { return };
+
+    if !info.alignments.is_empty() {
+        section(ui, tr("Allies and enemies"));
+        guide_text(ui, tr("Standing gained here also changes these syndicates by a share of it:"));
+        for (other, share) in &info.alignments {
+            let color = if *share > 0.0 { POSITIVE() } else if *share > -1.0 { WARNING() } else { NEGATIVE() };
+            let percent = format!("{:+}%", (share * 100.0).round() as i32).replace('-', "−");
+            ui.horizontal(|ui| {
+                ui.add_sized(vec2(44.0, 16.0), egui::Label::new(RichText::new(percent).family(theme::body_strong()).color(color)));
+                ui.label(RichText::new(crate::i18n::tr_any(&game_tables::syndicate_label(other))).size(12.5));
+            });
+        }
+    }
+
+    if !info.trade_ins.is_empty() {
+        section(ui, tr("Trade-ins"));
+        // Only the Ostrons and Solaris United trade enough (fish and
+        // conservation tags by quality) to need a closed group per kind.
+        let all: Vec<&TradeIn> = info.trade_ins.iter().collect();
+        if info.trade_ins.iter().all(|t| t.kind.levels(tag).is_none()) {
+            trade_in_table(ui, None, &all);
+        } else {
+            let mut kinds: Vec<TradeInKind> = all.iter().map(|t| t.kind).collect();
+            kinds.dedup();
+            for kind in kinds {
+                let items: Vec<&TradeIn> = all.iter().copied().filter(|t| t.kind == kind).collect();
+                egui::CollapsingHeader::new(RichText::new(format!("{} · {}", tr_any(kind.label()), items.len())).family(theme::body_strong()))
+                    .id_salt(("syndicate-trade-ins", tag, kind))
+                    .default_open(false)
+                    .show(ui, |ui| trade_in_table(ui, kind.levels(tag), &items));
+            }
+        }
+        let cap = if info.trade_ins_capped { tr("These count toward the daily standing cap.") } else { tr("These don't count toward the daily standing cap.") };
+        ui.label(RichText::new(cap).size(11.5).color(TEXT_MUTED()));
+    }
+
+    if !ranks.is_empty() {
+        section(ui, tr("Ranks"));
+        if ranks.iter().any(|r| !r.items.is_empty() || r.credits > 0) {
+            ui.label(RichText::new(tr("Ranking up also costs the items and credits listed.")).size(11.5).color(TEXT_MUTED()));
+        }
+        let reached = current.map_or(i64::MIN, |a| a.title);
+        for r in ranks {
+            ui.horizontal(|ui| {
+                let color = if i64::from(r.level) <= reached { POSITIVE() } else { TEXT_MUTED() };
+                ui.add_sized(vec2(18.0, 16.0), egui::Label::new(RichText::new(r.level.to_string()).family(theme::body_strong()).color(color)));
+                ui.label(RichText::new(&r.title).size(12.5));
+            });
+            let mut cost: Vec<String> = r.items.iter().map(|(name, n)| format!("{n} × {name}")).collect();
+            if r.credits > 0 {
+                cost.push(trf("{} credits", &[&format::int(u64::from(r.credits))]));
+            }
+            if !cost.is_empty() {
+                ui.horizontal_top(|ui| {
+                    ui.add_space(18.0 + ui.spacing().item_spacing.x);
+                    ui.add(egui::Label::new(RichText::new(cost.join(", ")).size(11.5).color(TEXT_MUTED())).wrap());
+                });
+            }
+        }
+    }
+}
+
+/// Trade-ins: name and standing, or one standing column per quality level.
+/// The columns have fixed widths and the name takes what's left (truncated,
+/// full on hover), so rows never run past the details column.
+fn trade_in_table(ui: &mut Ui, levels: Option<[&str; 3]>, items: &[&TradeIn]) {
+    const ROW: f32 = 18.0;
+    let gap = ui.spacing().item_spacing.x;
+    let columns = if levels.is_some() { 3.0 } else { 1.0 };
+    let col = if levels.is_some() { (ui.available_width() * 0.2).clamp(44.0, 64.0) } else { 56.0 };
+    let name_w = (ui.available_width() - columns * (col + gap)).max(60.0);
+    let cell = |ui: &mut Ui, width: f32, text: RichText, right: bool| {
+        let layout = if right { egui::Layout::right_to_left(egui::Align::Center) } else { egui::Layout::left_to_right(egui::Align::Center) };
+        ui.allocate_ui_with_layout(vec2(width, ROW), layout, |ui| {
+            ui.set_width(width);
+            ui.add(egui::Label::new(text).truncate());
+        });
+    };
+    if let Some(levels) = levels {
+        ui.horizontal(|ui| {
+            cell(ui, name_w, RichText::new(""), false);
+            for level in levels {
+                cell(ui, col, RichText::new(tr_any(level)).size(11.0).color(TEXT_MUTED()), true);
+            }
+        });
+    }
+    for t in items {
+        ui.horizontal(|ui| {
+            cell(ui, name_w, RichText::new(&t.name).size(12.5), false);
+            for v in &t.standing {
+                cell(ui, col, RichText::new(format::int(u64::from(*v))).size(12.5).family(theme::body_strong()), true);
+            }
+        });
+    }
+}
+
+/// Offers grouped under "Rank N" captions, in the order given.
+fn offer_rows(ui: &mut Ui, state: &AppState, offers: &[&SyndicateOffer], clicked: &mut Option<String>) {
+    let mut rank = None;
+    for o in offers {
+        if rank != Some(o.rank) {
+            rank = Some(o.rank);
+            ui.add_space(6.0);
+            kit::caption(ui, &trf("Rank {}", &[&o.rank]));
+        }
+        let row = kit::split_row_response(
+            ui,
+            |ui| {
+                widgets::item_icon(ui, state, Some(&o.unique_name), 30.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let owned = state.owned(&o.unique_name) > 0 || state.mastered.contains(&o.unique_name);
+                    ui.label(RichText::new(&o.name).family(theme::body_strong()).color(if owned { POSITIVE() } else { TEXT() }));
+                    if let Some((frame, ability)) = &o.augment {
+                        ui.label(RichText::new(trf("{} augment · {}", &[frame, ability])).size(11.5).color(ACCENT()));
+                    }
+                });
+            },
+            |ui| {
+                let currency = o.currency.as_deref().unwrap_or(tr("standing"));
+                ui.label(RichText::new(currency).size(11.5).color(TEXT_MUTED()));
+                ui.label(RichText::new(format::int(u64::from(o.cost))).family(theme::body_strong()));
+            },
+        );
+        if row.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            *clicked = Some(o.unique_name.clone());
+        }
+    }
 }
 
 impl SyndicatesView {
@@ -275,10 +497,11 @@ impl SyndicatesView {
             Tab::Other => &other,
         };
         let db = state.db.clone();
-
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        let tab = self.tab;
+        let cards = |ui: &mut Ui| -> Option<String> {
+            let mut clicked = None;
             // The daily cap is shared by all aligned syndicates, not per card.
-            if self.tab == Tab::Aligned
+            if tab == Tab::Aligned
                 && let Some(d) = inv.daily_standing
             {
                 ui.horizontal(|ui| {
@@ -296,17 +519,23 @@ impl SyndicatesView {
                         });
                         let daily = inv.daily_standing_by_syndicate.get(&a.tag).copied();
                         if syndicate_card(col, a, emblem, daily) {
-                            self.offers_for = Some(a.tag.clone());
+                            clicked = Some(a.tag.clone());
                         }
                     }
                 });
                 ui.add_space(8.0);
             }
-        });
+            clicked
+        };
+
+        if let Some(tag) = egui::ScrollArea::vertical().auto_shrink(false).show(ui, cards).inner {
+            self.offers_for = Some(tag);
+        }
         self.offers_window(ui.ctx(), state, backend);
     }
 
-    /// What the chosen syndicate sells, by rank.
+    /// The chosen syndicate: how it works on the left, what it sells on the
+    /// right (by trader when it has several, then by rank).
     fn offers_window(&mut self, ctx: &egui::Context, state: &mut AppState, backend: &Backend) {
         let Some(tag) = self.offers_for.clone() else { return };
         if state.syndicate_offers.is_none() && !state.syndicate_offers_requested {
@@ -316,52 +545,59 @@ impl SyndicatesView {
         let name = crate::i18n::tr_any(&game_tables::syndicate_label(&tag)).to_string();
         let mut clicked = None;
         let open = kit::popup(ctx, "syndicate-offers", &trf("{} offerings", &[&name]), |ui| {
-                let Some(all) = state.syndicate_offers.clone() else {
-                    ui.spinner();
-                    return;
-                };
-                kit::search(ui, &mut self.offers_search, tr("Search..."), 240.0);
-                let q = self.offers_search.trim().to_lowercase();
-                let offers: Vec<_> = all
-                    .for_tag(&tag)
-                    .iter()
-                    .filter(|o| q.is_empty() || o.name.to_lowercase().contains(&q) || o.augment.as_ref().is_some_and(|(w, a)| format!("{w} {a}").to_lowercase().contains(&q)))
-                    .collect();
-                if offers.is_empty() {
-                    kit::empty(ui, tr("Nothing to show"), tr("No offerings match."));
+            let Some(all) = state.syndicate_offers.clone() else {
+                ui.spinner();
+                return;
+            };
+            let current = state.inventory.as_ref().and_then(|inv| inv.affiliations.iter().find(|a| a.tag == tag).cloned());
+            egui::Panel::left("syndicate-details")
+                .resizable(false)
+                .exact_size(DETAILS_WIDTH)
+                .frame(egui::Frame::new().inner_margin(Margin { left: 0, right: 16, top: 6, bottom: 0 }))
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical().id_salt("syndicate-details").auto_shrink(false).show(ui, |ui| {
+                        syndicate_details(ui, &tag, all.info(&tag), current.as_ref());
+                    });
+                });
+
+            ui.add_space(6.0);
+            kit::search(ui, &mut self.offers_search, tr("Search..."), 240.0);
+            let q = self.offers_search.trim().to_lowercase();
+            let offers: Vec<&SyndicateOffer> = all
+                .for_tag(&tag)
+                .iter()
+                .filter(|o| q.is_empty() || o.name.to_lowercase().contains(&q) || o.augment.as_ref().is_some_and(|(w, a)| format!("{w} {a}").to_lowercase().contains(&q)))
+                .collect();
+            if offers.is_empty() {
+                kit::empty(ui, tr("Nothing to show"), tr("No offerings match."));
+                return;
+            }
+            // Traders in the order their first offer appears; offers no rule
+            // places go last.
+            let mut groups: Vec<(Option<&str>, Vec<&SyndicateOffer>)> = Vec::new();
+            for o in offers {
+                match groups.iter_mut().find(|(t, _)| *t == o.trader) {
+                    Some((_, list)) => list.push(o),
+                    None => groups.push((o.trader, vec![o])),
+                }
+            }
+            groups.sort_by_key(|(t, _)| t.is_none());
+            egui::ScrollArea::vertical().id_salt("syndicate-offers").auto_shrink(false).show(ui, |ui| {
+                if let [(None, list)] = groups.as_slice() {
+                    offer_rows(ui, state, list, &mut clicked);
                     return;
                 }
-                egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                    let mut rank = None;
-                    for o in offers {
-                        if rank != Some(o.rank) {
-                            rank = Some(o.rank);
-                            ui.add_space(6.0);
-                            kit::caption(ui, &trf("Rank {}", &[&o.rank]));
-                        }
-                        let row = kit::split_row_response(
-                            ui,
-                            |ui| {
-                                widgets::item_icon(ui, state, Some(&o.unique_name), 30.0);
-                                ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 0.0;
-                                    let owned = state.owned(&o.unique_name) > 0 || state.mastered.contains(&o.unique_name);
-                                    ui.label(RichText::new(&o.name).family(theme::body_strong()).color(if owned { POSITIVE() } else { TEXT() }));
-                                    if let Some((frame, ability)) = &o.augment {
-                                        ui.label(RichText::new(trf("{} augment · {}", &[frame, ability])).size(11.5).color(ACCENT()));
-                                    }
-                                });
-                            },
-                            |ui| {
-                                ui.label(RichText::new(tr("standing")).size(11.5).color(TEXT_MUTED()));
-                                ui.label(RichText::new(format::int(o.standing as u64)).family(theme::body_strong()));
-                            },
-                        );
-                        if row.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                            clicked = Some(o.unique_name.clone());
-                        }
-                    }
-                });
+                for (trader, list) in &groups {
+                    let title = format!("{} · {}", trader.unwrap_or(tr("Other")), list.len());
+                    egui::CollapsingHeader::new(RichText::new(title).font(FontId::new(15.0, theme::display_bold())))
+                        .id_salt(("syndicate-trader", &tag, trader))
+                        .default_open(false)
+                        // A search shows every match without hunting for it.
+                        .open((!q.is_empty()).then_some(true))
+                        .show(ui, |ui| offer_rows(ui, state, list, &mut clicked));
+                    ui.add_space(4.0);
+                }
+            });
         });
         if !open {
             self.offers_for = None;
