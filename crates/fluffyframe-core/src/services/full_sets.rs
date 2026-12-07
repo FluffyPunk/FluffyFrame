@@ -199,6 +199,7 @@ mod tests {
             max_rank: None,
             tags: vec![],
             thumb: None,
+            bulk_tradable: false,
         }
     }
 

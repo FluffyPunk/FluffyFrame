@@ -31,6 +31,8 @@ pub struct MarketView {
     search: String,
     looked_up: Option<String>,
     edits: std::collections::HashMap<String, u32>,
+    /// Pending batch sizes of the user's bulk orders, by order id.
+    per_trade_edits: std::collections::HashMap<String, u32>,
     requested_orders: bool,
     /// The looked-up item's order book (Browse).
     order_book: OrderBook,
@@ -180,13 +182,22 @@ impl MarketView {
                             if kit::ghost_button(ui, tr("Remove")).clicked() {
                                 backend.market(MarketCmd::DeleteOrder(o.id.clone()));
                             }
+                            // Bulk orders name their batch size on every update.
+                            let bulk = item.is_some_and(|i| i.bulk_tradable);
                             let vis_label = if o.visible { tr("Hide") } else { tr("Show") };
                             if kit::ghost_button(ui, vis_label).clicked() {
-                                backend.market(MarketCmd::UpdateOrder { id: o.id.clone(), platinum: o.platinum, quantity: o.quantity, visible: !o.visible });
+                                let per_trade = bulk.then_some(o.per_trade);
+                                backend.market(MarketCmd::UpdateOrder { id: o.id.clone(), platinum: o.platinum, quantity: o.quantity, per_trade, visible: !o.visible });
                             }
                             let price = self.edits.entry(o.id.clone()).or_insert(o.platinum);
-                            if *price != o.platinum && kit::primary_button(ui, tr(" Save ")).clicked() {
-                                backend.market(MarketCmd::UpdateOrder { id: o.id.clone(), platinum: *price, quantity: o.quantity, visible: o.visible });
+                            let batch = self.per_trade_edits.entry(o.id.clone()).or_insert(o.per_trade);
+                            if (*price != o.platinum || *batch != o.per_trade) && kit::primary_button(ui, tr(" Save ")).clicked() {
+                                let per_trade = bulk.then_some(*batch);
+                                backend.market(MarketCmd::UpdateOrder { id: o.id.clone(), platinum: *price, quantity: o.quantity, per_trade, visible: o.visible });
+                            }
+                            // Right to left: reads "18 p / 6", the price of one batch.
+                            if bulk {
+                                ui.add(egui::DragValue::new(batch).range(1..=o.quantity.max(1)).prefix("/ ")).on_hover_text(tr("Units per trade"));
                             }
                             ui.add(egui::DragValue::new(price).range(1..=100_000).suffix(" p"));
                         });

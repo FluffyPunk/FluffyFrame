@@ -322,6 +322,12 @@ pub struct LineParser {
     dialog_open: bool,
     dialog_sealed: bool,
     last_dialog: Option<Vec<String>>,
+    /// The live log cut the last trade dialog short: its items come only
+    /// with EE.log's whole copy, read seconds later.
+    trade_dialog_cut: bool,
+    /// The trade went through before that copy came: it's recorded when the
+    /// dialog does (EE.log's copy of the success line is skipped as seen).
+    trade_awaits_dialog: bool,
     /// When the riven cycle screen last opened (log time).
     reroll_screen_at: Option<f64>,
     /// Whether the last confirm dialog showed a number (a cycle's cost);
@@ -423,6 +429,13 @@ impl LineParser {
             self.dialog_numbered = None;
             self.dialog_at = line_time(start).unwrap_or(self.dialog_at);
         }
+        if start.contains(OFFERING) {
+            // An older dialog (one declined) mustn't stand in for this one.
+            self.dialog.clear();
+            self.dialog_open = false;
+            self.last_dialog = None;
+            self.trade_dialog_cut = true;
+        }
     }
 
     pub fn handle(&mut self, line: &str, out: &mut Vec<LogEvent>) {
@@ -491,18 +504,19 @@ impl LineParser {
         if line.contains(TRADE_SUCCESS) {
             let lines = if self.dialog_open { Some(std::mem::take(&mut self.dialog)) } else { self.last_dialog.take() };
             self.dialog_open = false;
-            if let Some(trade) = lines.as_deref().and_then(parse_trade_dialog) {
-                out.push(LogEvent::TradeCompleted(trade));
+            match lines {
+                Some(lines) => self.trade_completed(&lines, out),
+                None => self.trade_awaits_dialog = std::mem::take(&mut self.trade_dialog_cut),
             }
             return;
         }
         if line.contains(OFFERING) {
+            self.trade_dialog_cut = false;
             self.dialog = vec![line.to_string()];
             self.dialog_open = true;
             self.dialog_sealed = has_dialog_tail(line);
             if self.dialog_sealed {
-                self.last_dialog = Some(std::mem::take(&mut self.dialog));
-                self.dialog_open = false;
+                self.dialog_complete(out);
             }
             return;
         }
@@ -523,9 +537,27 @@ impl LineParser {
                 }
             }
             if self.dialog_sealed {
-                self.last_dialog = Some(std::mem::take(&mut self.dialog));
-                self.dialog_open = false;
+                self.dialog_complete(out);
             }
+        }
+    }
+
+    /// A trade dialog read to its end: kept for the success line, or the
+    /// trade a success already confirmed.
+    fn dialog_complete(&mut self, out: &mut Vec<LogEvent>) {
+        let lines = std::mem::take(&mut self.dialog);
+        self.dialog_open = false;
+        if std::mem::take(&mut self.trade_awaits_dialog) {
+            self.trade_completed(&lines, out);
+        } else {
+            self.last_dialog = Some(lines);
+        }
+    }
+
+    fn trade_completed(&mut self, lines: &[String], out: &mut Vec<LogEvent>) {
+        self.trade_dialog_cut = false;
+        if let Some(trade) = parse_trade_dialog(lines) {
+            out.push(LogEvent::TradeCompleted(trade));
         }
     }
 }
@@ -880,6 +912,28 @@ mod tests {
         assert_eq!(trade.platinum, 45);
         assert_eq!(trade.items.len(), 2);
         assert_eq!(trade.items[1].count, 2);
+    }
+
+    /// The live log cut the dialog (a name with a platform glyph made it too
+    /// long) and the success came live before EE.log's whole copy.
+    #[test]
+    fn trade_whose_dialog_the_live_log_cut() {
+        let mut p = LineParser::default();
+        let mut ev = Vec::new();
+        p.cut("9315.810 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Are you sure you want to accept this trade? You are offering:\n\rPlatinum x 12");
+        p.handle("9320.175 Script [Info]: Dialog.lua: Dialog::CreateOk(description=The trade was successful!, title= leftItem=/Menu/Confirm_Item_Ok)", &mut ev);
+        assert!(ev.is_empty());
+        for line in [
+            "9315.810 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Are you sure you want to accept this trade? You are offering:",
+            "\rPlatinum x 12\r",
+            "and will receive from therminator435\u{e000} the following:",
+            "\rBallistica Prime Lower Limb, title= leftItem=/Menu/Confirm_Item_Ok, rightItem=/Menu/Confirm_Item_Cancel)",
+        ] {
+            p.handle(line, &mut ev);
+        }
+        let [LogEvent::TradeCompleted(trade)] = ev.as_slice() else { panic!("one trade: {ev:?}") };
+        assert_eq!((trade.partner.as_str(), trade.kind, trade.platinum), ("therminator435", TradeKind::Purchase, 12));
+        assert_eq!(trade.items[0].name, "Ballistica Prime Lower Limb");
     }
 
     #[test]

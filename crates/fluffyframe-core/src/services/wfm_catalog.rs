@@ -24,6 +24,9 @@ pub struct CatalogItem {
     pub max_rank: Option<u32>,
     pub tags: Vec<String>,
     pub thumb: Option<String>,
+    /// Traded in batches: a listing must say how many units one trade moves (`perTrade`).
+    #[serde(default)]
+    pub bulk_tradable: bool,
 }
 
 impl CatalogItem {
@@ -112,6 +115,7 @@ fn normalise(v: &Value) -> Option<CatalogItem> {
             .map(|t| t.iter().filter_map(Value::as_str).map(str::to_string).collect())
             .unwrap_or_default(),
         thumb: en.and_then(|e| e.get("thumb")).and_then(Value::as_str).map(str::to_string),
+        bulk_tradable: v.get("bulkTradable").and_then(Value::as_bool).unwrap_or(false),
     })
 }
 
@@ -165,6 +169,16 @@ fn names_in(items: &Value, language: &str) -> HashMap<String, String> {
 #[cfg(test)]
 mod localized_tests {
     use super::*;
+
+    #[test]
+    fn reads_bulk_tradable() {
+        let item = |extra: &str| {
+            let v: Value = serde_json::from_str(&format!(r#"{{"id":"1","slug":"a","i18n":{{"en":{{"name":"A"}}}}{extra}}}"#)).unwrap();
+            normalise(&v).unwrap().bulk_tradable
+        };
+        assert!(item(r#","bulkTradable":true"#));
+        assert!(!item(""));
+    }
 
     #[test]
     fn names_by_game_ref() {

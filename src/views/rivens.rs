@@ -610,6 +610,11 @@ impl RivensView {
                                         if ui.small_button(tr("WFM ↗")).clicked() {
                                             ui.ctx().open_url(egui::OpenUrl::new_tab(a.url()));
                                         }
+                                        if let Some(w) = a.whisper(&d.weapon_name)
+                                            && ui.small_button(tr("Whisper")).on_hover_text(&w).clicked()
+                                        {
+                                            ui.ctx().copy_text(w);
+                                        }
                                         ui.label(RichText::new(&a.owner).size(12.0).color(TEXT_MUTED()));
                                     });
                                 });

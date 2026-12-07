@@ -292,6 +292,8 @@ impl FinderView {
 
     fn results(&self, ui: &mut Ui, state: &AppState) {
         let Some(slug) = &self.searched else { return };
+        // Picking another weapon clears `searched`, so this names the listed one.
+        let weapon = self.selected.as_ref().map_or("", |(_, n, _)| n.as_str());
         let Some(auctions) = state.riven_auctions.get(slug) else {
             ui.vertical_centered(|ui| {
                 ui.add_space(20.0);
@@ -314,7 +316,7 @@ impl FinderView {
         });
         ui.add_space(4.0);
         let tallest = ranked.iter().map(|(_, a)| a.attributes.len()).max().unwrap_or(3) as f32;
-        // Header, status line, one row per stat, then the rolls/Open footer.
+        // Header, status line, one row per stat, then the Whisper/Open footer.
         kit::card_grid(ui, 180.0, 92.0 + tallest * 17.0, ranked.len(), |ui, i| {
             let (sim, a) = ranked[i];
             kit::grid_card(ui, None, |ui| {
@@ -334,7 +336,13 @@ impl FinderView {
                         "invisible" => tr("Invisible"),
                         _ => tr("Unknown"),
                     };
-                    ui.label(RichText::new(status.to_uppercase()).size(10.5).color(if is_active(&a.owner_status) { POSITIVE() } else { TEXT_MUTED() }));
+                    // Status and rerolls share a line, leaving the footer to the buttons.
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(status.to_uppercase()).size(10.5).color(if is_active(&a.owner_status) { POSITIVE() } else { TEXT_MUTED() }));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(RichText::new(trn("{} roll", "{} rolls", (a.rerolls) as u64, &[&a.rerolls])).size(11.0).color(TEXT_MUTED()));
+                        });
+                    });
                     for (name, _, positive) in &a.attributes {
                         let color = if *positive { POSITIVE() } else { NEGATIVE() };
                         let sign = if *positive { "+" } else { "−" };
@@ -342,10 +350,16 @@ impl FinderView {
                     }
                     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(trn("{} roll", "{} rolls", (a.rerolls) as u64, &[&a.rerolls])).size(12.0).color(TEXT_MUTED()));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if ui.add(egui::Button::new(RichText::new(tr("OPEN ON WFM ↗")).size(11.0).family(theme::body_strong()).color(ACCENT_BRIGHT()))).clicked() {
                                     ui.ctx().open_url(egui::OpenUrl::new_tab(a.url()));
+                                }
+                                if let Some(w) = a.whisper(weapon)
+                                    && ui.add(egui::Button::new(RichText::new(tr("WHISPER")).size(11.0).family(theme::body_strong()).color(TEXT_SECONDARY())))
+                                        .on_hover_text(&w)
+                                        .clicked()
+                                {
+                                    ui.ctx().copy_text(w);
                                 }
                             });
                         });

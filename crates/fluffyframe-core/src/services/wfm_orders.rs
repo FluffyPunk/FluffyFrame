@@ -76,7 +76,7 @@ impl Order {
         // A bulk order's price covers the whole batch, so say how many.
         let batch = if self.per_trade > 1 { format!(" x{}", self.per_trade) } else { String::new() };
         Some(format!(
-            "/w {name} Hi! I want to {verb}: \"{item_name}\"{batch} for {} platinum. (warframe.market)",
+            "/w {name} Hi! I want to {verb}: \"{item_name}\"{batch} for {} platinum. (warframe.market via FluffyFrame)",
             self.platinum
         ))
     }
@@ -165,6 +165,9 @@ pub struct NewOrder {
     pub quantity: u32,
     pub variant: Variant,
     pub visible: bool,
+    /// Units per trade. warframe.market rejects (400) a listing of a bulk-tradable item
+    /// without it, so set it for those (`CatalogItem::bulk_tradable`) and only those.
+    pub per_trade: Option<u32>,
 }
 
 pub fn create_order(order: &NewOrder) -> crate::Result<Order> {
@@ -180,12 +183,19 @@ pub fn create_order(order: &NewOrder) -> crate::Result<Order> {
         Variant::Rank(rank) => body["rank"] = json!(rank),
         Variant::Subtype(subtype) => body["subtype"] = json!(subtype),
     }
+    if let Some(per_trade) = order.per_trade {
+        body["perTrade"] = json!(per_trade.max(1));
+    }
     let data = wfm_client::unwrap_v2(wfm_client::request(Api::V2, Method::POST, "/order", Some(&body), true)?)?;
     parse_order(&data).ok_or_else(|| anyhow::anyhow!("unexpected order response"))
 }
 
-pub fn update_order(id: &str, platinum: u32, quantity: u32, visible: bool) -> crate::Result<()> {
-    let body = json!({ "platinum": platinum, "quantity": quantity.max(1), "visible": visible });
+/// `per_trade` as in [`NewOrder::per_trade`]: `Some` for bulk-tradable items only.
+pub fn update_order(id: &str, platinum: u32, quantity: u32, per_trade: Option<u32>, visible: bool) -> crate::Result<()> {
+    let mut body = json!({ "platinum": platinum, "quantity": quantity.max(1), "visible": visible });
+    if let Some(per_trade) = per_trade {
+        body["perTrade"] = json!(per_trade.max(1));
+    }
     wfm_client::request(Api::V2, Method::PATCH, &format!("/order/{id}"), Some(&body), true)?;
     Ok(())
 }

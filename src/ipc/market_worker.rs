@@ -26,7 +26,8 @@ pub enum MarketCmd {
     SignOut,
     MyOrders,
     CreateOrders(Vec<NewOrder>),
-    UpdateOrder { id: String, platinum: u32, quantity: u32, visible: bool },
+    /// `per_trade`: `Some` for bulk-tradable items only.
+    UpdateOrder { id: String, platinum: u32, quantity: u32, per_trade: Option<u32>, visible: bool },
     DeleteOrder(String),
     RivenWeapons,
     RivenAuctions(String),
@@ -109,8 +110,8 @@ pub fn run(emitter: Emitter, rx: Receiver<MarketCmd>) {
                 }
                 refresh_orders(&emitter);
             }
-            MarketCmd::UpdateOrder { id, platinum, quantity, visible } => {
-                match wfm_orders::update_order(&id, platinum, quantity, visible) {
+            MarketCmd::UpdateOrder { id, platinum, quantity, per_trade, visible } => {
+                match wfm_orders::update_order(&id, platinum, quantity, per_trade, visible) {
                     Ok(()) => emitter.toast(ToastKind::Success, tr("Order updated")),
                     Err(e) => emitter.toast(ToastKind::Error, trf("Update failed: {}", &[&e])),
                 }

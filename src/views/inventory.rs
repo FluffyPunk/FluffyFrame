@@ -13,7 +13,7 @@ use fluffyframe_core::services::wfm_orders::{NewOrder, OrderType};
 use fluffyframe_core::services::wfm_stats_price::{Variant, price_key};
 
 use super::need_inventory;
-use crate::components::order_book::{Action, BookItem, OrderBook, plat_text};
+use crate::components::order_book::{Action, BookItem, OrderBook, per_trade_field, plat_text, unit_price_hint};
 use crate::components::{archon, format, ui as kit};
 use crate::ipc::{Backend, PriceCmd};
 use crate::stores::derived::{DataKey, Derived};
@@ -52,6 +52,7 @@ struct BulkLine {
     variant: Variant,
     platinum: u32,
     quantity: u32,
+    per_trade: Option<u32>,
     include: bool,
 }
 
@@ -800,6 +801,7 @@ impl InventoryView {
                     variant: r.variant(),
                     platinum: state.row_price(r).map(|p| p.round().max(1.0) as u32).unwrap_or(1),
                     quantity: r.count.min(999) as u32,
+                    per_trade: item.bulk_tradable.then_some(1),
                     include: true,
                 })
             })
@@ -820,8 +822,8 @@ impl InventoryView {
             }
             ui.label(RichText::new(tr("Check quantities, ranks and prices. Prices default to the 48h average.")).color(TEXT_SECONDARY()));
             egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
-                egui::Grid::new("bulk-grid").striped(true).num_columns(4).show(ui, |ui| {
-                    for h in ["", tr("Item"), tr("Qty"), tr("Price")] {
+                egui::Grid::new("bulk-grid").striped(true).num_columns(5).show(ui, |ui| {
+                    for h in ["", tr("Item"), tr("Qty"), tr("Per trade"), tr("Price")] {
                         kit::caption(ui, h);
                     }
                     ui.end_row();
@@ -832,7 +834,18 @@ impl InventoryView {
                             v => format!("{} ({})", l.name, v.label()),
                         });
                         ui.add(egui::DragValue::new(&mut l.quantity).range(1..=999));
-                        ui.add(egui::DragValue::new(&mut l.platinum).range(1..=100_000).suffix(" p"));
+                        match &mut l.per_trade {
+                            Some(per_trade) => per_trade_field(ui, per_trade, l.quantity),
+                            None => {
+                                ui.label(RichText::new("—").color(TEXT_MUTED()));
+                            }
+                        }
+                        ui.horizontal(|ui| {
+                            ui.add(egui::DragValue::new(&mut l.platinum).range(1..=100_000).suffix(" p"));
+                            if let Some(per_trade) = l.per_trade {
+                                unit_price_hint(ui, l.platinum, per_trade);
+                            }
+                        });
                         ui.end_row();
                     }
                 });
@@ -854,6 +867,7 @@ impl InventoryView {
                     quantity: l.quantity,
                     variant: l.variant,
                     visible: true,
+                    per_trade: l.per_trade,
                 })
                 .collect();
             backend.create_orders(orders);

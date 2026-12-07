@@ -178,6 +178,19 @@ impl RivenAuction {
     pub fn price(&self) -> Option<u32> {
         self.buyout.or(self.starting)
     }
+
+    /// `/w <owner> Hi! I want to buy: "<Weapon> <Riven>" riven for <plat> platinum. (warframe.market)`,
+    /// in the words of an item order's whisper (`Order::whisper`). Only for a
+    /// direct sale: an auction's price is settled by bidding on the site.
+    pub fn whisper(&self, weapon_name: &str) -> Option<String> {
+        if !self.direct_sell || self.owner == "?" {
+            return None;
+        }
+        let price = self.price()?;
+        let mut name = self.name.chars();
+        let name: String = name.next().map(|f| f.to_uppercase().chain(name).collect()).unwrap_or_default();
+        Some(format!("/w {} Hi! I want to buy: \"{weapon_name} {name}\" riven for {price} platinum. (warframe.market via FluffyFrame)", self.owner))
+    }
 }
 
 /// Cheapest live auctions for a weapon.
@@ -413,6 +426,15 @@ mod listing_tests {
         assert_eq!((b["starting_price"].as_u64(), b["buyout_price"].as_u64(), b["visible"].as_bool()), (Some(300), Some(300), Some(true)));
         let auction = RivenAuction { direct_sell: false, buyout: None, ..a.clone() };
         assert!(auction.update_body(90, false)["buyout_price"].is_null());
+
+        let sale = RivenAuction { owner: "Seller".into(), ..a.clone() };
+        assert_eq!(
+            sale.whisper("Soma").as_deref(),
+            Some("/w Seller Hi! I want to buy: \"Soma Crita-visicron\" riven for 250 platinum. (warframe.market)")
+        );
+        // Bidding auctions and listings without a known owner have no whisper.
+        assert!(auction.whisper("Soma").is_none());
+        assert!(a.whisper("Soma").is_none());
     }
 
     #[test]

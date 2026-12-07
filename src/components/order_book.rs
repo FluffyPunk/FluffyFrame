@@ -55,6 +55,7 @@ struct OrderDraft {
     max_rank: Option<u32>,
     platinum: u32,
     quantity: u32,
+    per_trade: Option<u32>,
 }
 
 pub struct OrderBook {
@@ -299,6 +300,7 @@ impl OrderBook {
                             max_rank: item.max_rank.filter(|m| *m > 0),
                             platinum: (suggested.unwrap_or(1.0).round() as u32).max(1),
                             quantity: 1,
+                            per_trade: catalog_item.bulk_tradable.then_some(1),
                         });
                     }
                 }
@@ -411,6 +413,14 @@ impl OrderBook {
                 ui.label(tr("Quantity"));
                 ui.add(egui::DragValue::new(&mut draft.quantity).range(1..=999));
                 ui.end_row();
+                if let Some(per_trade) = &mut draft.per_trade {
+                    ui.label(tr("Per trade"));
+                    ui.horizontal(|ui| {
+                        per_trade_field(ui, per_trade, draft.quantity);
+                        unit_price_hint(ui, draft.platinum, *per_trade);
+                    });
+                    ui.end_row();
+                }
                 match draft.variant {
                     // Any rank can be listed, whatever the filter shows.
                     Variant::Rank(mut r) => {
@@ -447,10 +457,25 @@ impl OrderBook {
                 quantity: draft.quantity,
                 variant: draft.variant,
                 visible: true,
+                per_trade: draft.per_trade,
             }]);
         }
         if submit || cancel {
             self.draft = None;
         }
+    }
+}
+
+/// Batch size of a bulk listing: the price buys this many units, at most the listing's quantity.
+pub fn per_trade_field(ui: &mut Ui, per_trade: &mut u32, quantity: u32) {
+    *per_trade = (*per_trade).clamp(1, quantity.max(1));
+    ui.add(egui::DragValue::new(per_trade).range(1..=quantity.max(1))).on_hover_text(tr("Units per trade"));
+}
+
+/// "0.50 p each", once a batch holds more than one unit.
+pub fn unit_price_hint(ui: &mut Ui, platinum: u32, per_trade: u32) {
+    if per_trade > 1 {
+        let each = format!("{:.2}", platinum as f64 / per_trade as f64);
+        ui.label(RichText::new(trf("{} p each", &[&each])).size(12.0).color(TEXT_MUTED()));
     }
 }
