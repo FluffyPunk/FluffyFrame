@@ -3,7 +3,8 @@
 //!
 //! Colors come from the active [`Palette`] (one of the original's 16 presets) and
 //! are read through the accessor functions below, so switching preset restyles
-//! every view on the next frame. Fonts are the bundled Rajdhani and Barlow (OFL).
+//! every view on the next frame. Fonts are the bundled Rajdhani and Barlow (OFL),
+//! with Latin Extended, Cyrillic and CJK fallbacks for the translations.
 #![allow(non_snake_case)]
 
 use std::sync::{Arc, RwLock};
@@ -226,14 +227,40 @@ fn luminance(c: Color32) -> f32 {
 }
 
 const BARLOW_600: &[u8] = include_bytes!("../assets/fonts/barlow-latin-600-normal.ttf");
+const BARLOW_EXT_600: &[u8] = include_bytes!("../assets/fonts/barlow-latin-ext-600.ttf");
 const GOLOS_600: &[u8] = include_bytes!("../assets/fonts/golos-cyrillic-600.ttf");
 
-/// The overlay's fonts, tried in order per character (Latin, then Cyrillic).
-pub fn overlay_fonts() -> Vec<&'static [u8]> {
-    vec![BARLOW_600, GOLOS_600]
+/// One Noto Sans per CJK locale, cut down to the characters its locale file uses
+/// (`assets/fonts/subset_fonts.py`), in a single weight to keep the binary small.
+const CJK: [(&str, &[u8]); 4] = [
+    ("ja", include_bytes!("../assets/fonts/noto-sans-ja-400.ttf")),
+    ("ko", include_bytes!("../assets/fonts/noto-sans-ko-400.ttf")),
+    ("zh-Hans", include_bytes!("../assets/fonts/noto-sans-zh-hans-400.ttf")),
+    ("zh-Hant", include_bytes!("../assets/fonts/noto-sans-zh-hant-400.ttf")),
+];
+
+/// The CJK fonts with `locale`'s own first: the Chinese and Japanese ones share
+/// many Han characters, drawn the way each region writes them.
+fn cjk_fonts(locale: &str) -> impl Iterator<Item = (&'static str, &'static [u8])> {
+    let own = CJK.iter().filter(move |(code, _)| *code == locale);
+    own.chain(CJK.iter().filter(move |(code, _)| *code != locale)).copied()
 }
 
-fn fonts() -> FontDefinitions {
+/// Switches the interface language: its strings and the order of its fonts.
+pub fn apply_language(ctx: &Context, locale: &str) {
+    crate::i18n::set_locale(locale);
+    ctx.set_fonts(fonts(locale));
+}
+
+/// The overlay's fonts, tried in order per character (Latin, Cyrillic, then the
+/// current language's CJK font first).
+pub fn overlay_fonts() -> Vec<&'static [u8]> {
+    let mut v = vec![BARLOW_600, BARLOW_EXT_600, GOLOS_600];
+    v.extend(cjk_fonts(crate::i18n::current_code()).map(|(_, bytes)| bytes));
+    v
+}
+
+fn fonts(locale: &str) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let add = |fonts: &mut FontDefinitions, name: &str, bytes: &'static [u8]| {
         fonts.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
@@ -245,6 +272,13 @@ fn fonts() -> FontDefinitions {
     add(&mut fonts, "rajdhani-400", include_bytes!("../assets/fonts/rajdhani-latin-400-normal.ttf"));
     add(&mut fonts, "rajdhani-500", include_bytes!("../assets/fonts/rajdhani-latin-500-normal.ttf"));
     add(&mut fonts, "rajdhani-600", include_bytes!("../assets/fonts/rajdhani-latin-600-normal.ttf"));
+    // Latin Extended (Polish, Turkish…), which the Latin files above lack: the same
+    // families, cut down to that block, Rajdhani with the same letter spacing.
+    add(&mut fonts, "barlow-ext-400", include_bytes!("../assets/fonts/barlow-latin-ext-400.ttf"));
+    add(&mut fonts, "barlow-ext-600", BARLOW_EXT_600);
+    add(&mut fonts, "rajdhani-ext-400", include_bytes!("../assets/fonts/rajdhani-latin-ext-400.ttf"));
+    add(&mut fonts, "rajdhani-ext-500", include_bytes!("../assets/fonts/rajdhani-latin-ext-500.ttf"));
+    add(&mut fonts, "rajdhani-ext-600", include_bytes!("../assets/fonts/rajdhani-latin-ext-600.ttf"));
     // Cyrillic, which Barlow and Rajdhani lack (Ukrainian UI): Golos Text behind
     // Barlow, Exo 2 behind Rajdhani, cut down to the Cyrillic block.
     add(&mut fonts, "golos-400", include_bytes!("../assets/fonts/golos-cyrillic-400.ttf"));
@@ -252,19 +286,29 @@ fn fonts() -> FontDefinitions {
     add(&mut fonts, "exo2-400", include_bytes!("../assets/fonts/exo2-cyrillic-400.ttf"));
     add(&mut fonts, "exo2-500", include_bytes!("../assets/fonts/exo2-cyrillic-500.ttf"));
     add(&mut fonts, "exo2-600", include_bytes!("../assets/fonts/exo2-cyrillic-600.ttf"));
+    let cjk: Vec<String> = cjk_fonts(locale)
+        .map(|(code, bytes)| {
+            let name = format!("noto-{code}");
+            add(&mut fonts, &name, bytes);
+            name
+        })
+        .collect();
 
     // Keep egui's defaults behind ours for symbols and emoji.
     let fallbacks = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-    let with_fallbacks = |first: &str, cyrillic: &str| {
-        let mut v = vec![first.to_string(), cyrillic.to_string()];
+    let with_fallbacks = |first: &str, ext: &str, cyrillic: &str| {
+        let mut v = vec![first.to_string(), ext.to_string(), cyrillic.to_string()];
+        v.extend(cjk.iter().cloned());
         v.extend(fallbacks.iter().cloned());
         v
     };
-    fonts.families.insert(FontFamily::Proportional, with_fallbacks("barlow-400", "golos-400"));
-    fonts.families.insert(body_strong(), with_fallbacks("barlow-600", "golos-600"));
-    fonts.families.insert(display_light(), with_fallbacks("rajdhani-400", "exo2-400"));
-    fonts.families.insert(display(), with_fallbacks("rajdhani-500", "exo2-500"));
-    fonts.families.insert(display_bold(), with_fallbacks("rajdhani-600", "exo2-600"));
+    fonts.families.insert(FontFamily::Proportional, with_fallbacks("barlow-400", "barlow-ext-400", "golos-400"));
+    fonts.families.insert(body_strong(), with_fallbacks("barlow-600", "barlow-ext-600", "golos-600"));
+    fonts.families.insert(display_light(), with_fallbacks("rajdhani-400", "rajdhani-ext-400", "exo2-400"));
+    fonts.families.insert(display(), with_fallbacks("rajdhani-500", "rajdhani-ext-500", "exo2-500"));
+    fonts.families.insert(display_bold(), with_fallbacks("rajdhani-600", "rajdhani-ext-600", "exo2-600"));
+    // egui's monospace font has Latin and Cyrillic but no CJK.
+    fonts.families.entry(FontFamily::Monospace).or_default().extend(cjk);
     fonts
 }
 
@@ -309,9 +353,8 @@ fn visuals(light: bool) -> Visuals {
     v
 }
 
-/// One-time setup: fonts and text styles.
+/// One-time setup: text styles. Fonts follow the language ([`apply_language`]).
 pub fn install(ctx: &Context) {
-    ctx.set_fonts(fonts());
     ctx.all_styles_mut(|style| {
         style.text_styles = [
             (TextStyle::Heading, FontId::new(25.0, display_bold())),
@@ -345,4 +388,51 @@ pub fn apply(ctx: &Context, preset: &str, corners: Corners, scale: f32) {
 /// (id, label) of every preset, for pickers.
 pub fn preset_list() -> Vec<(&'static str, &'static str, Palette)> {
     theme_presets::presets().into_iter().map(|(id, label, p, _)| (id, label, p)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ab_glyph::Font;
+
+    /// Appends the translations to `text` and the English keys to `english`.
+    fn strings(value: &serde_json::Value, text: &mut String, english: &mut String) {
+        match value {
+            serde_json::Value::String(s) => text.push_str(s),
+            serde_json::Value::Array(a) => a.iter().for_each(|v| strings(v, text, english)),
+            serde_json::Value::Object(m) => m.iter().for_each(|(k, v)| {
+                english.push_str(k);
+                strings(v, text, english)
+            }),
+            _ => {}
+        }
+    }
+
+    /// Every character a translation brings has a glyph in each font family's
+    /// chain, so no language shows boxes where English doesn't (rerun
+    /// `assets/fonts/subset_fonts.py` after adding text to a CJK file). Symbols
+    /// the English text already uses are its own matter.
+    #[test]
+    fn locale_text_has_glyphs() {
+        for locale in crate::i18n::LOCALES {
+            let Some(file) = locale.file else { continue };
+            let (mut text, mut english) = (String::new(), String::new());
+            strings(&serde_json::from_str(file).unwrap(), &mut text, &mut english);
+            let defs = fonts(locale.code);
+            for (family, chain) in &defs.families {
+                let faces: Vec<_> = chain
+                    .iter()
+                    .map(|name| {
+                        let data = &defs.font_data[name];
+                        ab_glyph::FontRef::try_from_slice_and_index((*data.font).as_ref(), data.index).unwrap()
+                    })
+                    .collect();
+                let mut missing: Vec<char> =
+                    text.chars().filter(|c| !c.is_control() && !english.contains(*c) && !faces.iter().any(|f| f.glyph_id(*c).0 != 0)).collect();
+                missing.sort_unstable();
+                missing.dedup();
+                assert!(missing.is_empty(), "{} / {family:?}: no glyph for {missing:?}", locale.code);
+            }
+        }
+    }
 }

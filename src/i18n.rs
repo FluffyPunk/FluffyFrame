@@ -33,14 +33,27 @@ pub struct Locale {
     /// Its own name for itself ("Українська").
     pub name: &'static str,
     /// The translation file; None for English, the source.
-    file: Option<&'static str>,
+    pub(crate) file: Option<&'static str>,
     /// Plural form index for a count.
     plural: fn(u64) -> usize,
 }
 
+/// The game's languages but Thai, in the game's order after English and Ukrainian.
 pub const LOCALES: &[Locale] = &[
     Locale { code: "en", name: "English", file: None, plural: plural_one_other },
     Locale { code: "uk", name: "Українська", file: Some(include_str!("../assets/locales/uk.json")), plural: plural_east_slavic },
+    Locale { code: "de", name: "Deutsch", file: Some(include_str!("../assets/locales/de.json")), plural: plural_one_other },
+    Locale { code: "es", name: "Español", file: Some(include_str!("../assets/locales/es.json")), plural: plural_one_other },
+    Locale { code: "fr", name: "Français", file: Some(include_str!("../assets/locales/fr.json")), plural: plural_zero_one_other },
+    Locale { code: "it", name: "Italiano", file: Some(include_str!("../assets/locales/it.json")), plural: plural_one_other },
+    Locale { code: "pl", name: "Polski", file: Some(include_str!("../assets/locales/pl.json")), plural: plural_polish },
+    Locale { code: "pt", name: "Português (Brasil)", file: Some(include_str!("../assets/locales/pt.json")), plural: plural_zero_one_other },
+    Locale { code: "ru", name: "Русский", file: Some(include_str!("../assets/locales/ru.json")), plural: plural_east_slavic },
+    Locale { code: "tr", name: "Türkçe", file: Some(include_str!("../assets/locales/tr.json")), plural: plural_none },
+    Locale { code: "ja", name: "日本語", file: Some(include_str!("../assets/locales/ja.json")), plural: plural_none },
+    Locale { code: "ko", name: "한국어", file: Some(include_str!("../assets/locales/ko.json")), plural: plural_none },
+    Locale { code: "zh-Hans", name: "简体中文", file: Some(include_str!("../assets/locales/zh-Hans.json")), plural: plural_none },
+    Locale { code: "zh-Hant", name: "繁體中文", file: Some(include_str!("../assets/locales/zh-Hant.json")), plural: plural_none },
 ];
 
 /// English and many others: one, other.
@@ -48,10 +61,30 @@ fn plural_one_other(n: u64) -> usize {
     usize::from(n != 1)
 }
 
+/// French and Brazilian Portuguese: one (0, 1), other.
+fn plural_zero_one_other(n: u64) -> usize {
+    usize::from(n > 1)
+}
+
+/// Turkish, Japanese, Korean, Chinese: a noun doesn't change with the count, so
+/// their files hold one string where English has two.
+fn plural_none(_: u64) -> usize {
+    0
+}
+
 /// Ukrainian (and Russian, Belarusian): one (1, 21…), few (2–4, 22–24…), many.
 fn plural_east_slavic(n: u64) -> usize {
     match (n % 10, n % 100) {
         (1, r) if r != 11 => 0,
+        (2..=4, r) if !(12..=14).contains(&r) => 1,
+        _ => 2,
+    }
+}
+
+/// Polish: one (1 only), few (2–4, 22–24…), many (the rest, 21 included).
+fn plural_polish(n: u64) -> usize {
+    match (n % 10, n % 100) {
+        _ if n == 1 => 0,
         (2..=4, r) if !(12..=14).contains(&r) => 1,
         _ => 2,
     }
@@ -94,9 +127,15 @@ fn tables() -> &'static [HashMap<String, Entry>] {
     TABLES.get_or_init(|| LOCALES.iter().map(|l| l.file.map(parse).unwrap_or_default()).collect())
 }
 
-/// Switches the interface language; unknown codes fall back to English.
+/// Switches the interface language; unknown codes fall back to English. The app
+/// goes through `theme::apply_language`, which also reorders the fonts.
 pub fn set_locale(code: &str) {
     CURRENT.store(LOCALES.iter().position(|l| l.code == code).unwrap_or(0), Ordering::Relaxed);
+}
+
+/// The current language's code ("en" until one is set).
+pub fn current_code() -> &'static str {
+    LOCALES[CURRENT.load(Ordering::Relaxed)].code
 }
 
 fn entry(key: &str) -> Option<(&'static Entry, &'static Locale)> {
@@ -196,6 +235,27 @@ mod tests {
     fn ukrainian_plural_forms() {
         let forms: Vec<usize> = [1, 2, 4, 5, 11, 12, 21, 22, 25, 111, 101].iter().map(|n| plural_east_slavic(*n)).collect();
         assert_eq!(forms, [0, 1, 1, 2, 2, 2, 0, 1, 2, 2, 0]);
+    }
+
+    #[test]
+    fn polish_and_french_plural_forms() {
+        let forms: Vec<usize> = [0, 1, 2, 4, 5, 11, 12, 21, 22, 25, 101, 102].iter().map(|n| plural_polish(*n)).collect();
+        assert_eq!(forms, [2, 0, 1, 1, 2, 2, 2, 2, 1, 2, 2, 1]);
+        let forms: Vec<usize> = [0, 1, 2, 21].iter().map(|n| plural_zero_one_other(*n)).collect();
+        assert_eq!(forms, [0, 0, 1, 1]);
+    }
+
+    /// Each list of forms has as many as the language's rule picks from.
+    #[test]
+    fn plural_lists_match_the_rule() {
+        for locale in LOCALES {
+            let Some(file) = locale.file else { continue };
+            let forms = (0..200).map(locale.plural).max().unwrap() + 1;
+            let mut all = Vec::new();
+            entries(serde_json::from_str(file).unwrap(), &mut all);
+            let wrong: Vec<&String> = all.iter().filter(|(_, e)| matches!(e, Entry::Forms(f) if f.len() != forms)).map(|(k, _)| k).collect();
+            assert!(wrong.is_empty(), "{}: these need {forms} forms: {wrong:#?}", locale.code);
+        }
     }
 
     /// Every `tr`/`trf`/`trn` string in the code, unescaped.

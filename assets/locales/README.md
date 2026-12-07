@@ -5,6 +5,20 @@ FluffyFrame's interface text lives in this folder, one JSON file per language. T
 | File | Language |
 |---|---|
 | `uk.json` | Українська |
+| `de.json` | Deutsch |
+| `es.json` | Español |
+| `fr.json` | Français |
+| `it.json` | Italiano |
+| `pl.json` | Polski |
+| `pt.json` | Português (Brasil) |
+| `ru.json` | Русский |
+| `tr.json` | Türkçe |
+| `ja.json` | 日本語 |
+| `ko.json` | 한국어 |
+| `zh-Hans.json` | 简体中文 |
+| `zh-Hant.json` | 繁體中文 |
+
+These are the game's languages, except Thai. Game terms in each file follow the game's own wording (its `dict.<code>.json`, see below).
 
 English is the source language and has no file: the English text in the code is the key for every entry.
 
@@ -42,8 +56,11 @@ Text with a count is either a single string or a list of plural forms. The numbe
 
 | Rule | Languages | Forms |
 |---|---|---|
-| one / other | English and most others | `["1 item", "{} items"]` |
-| one / few / many | Ukrainian (and Russian, Belarusian) | `["{} предмет", "{} предмети", "{} предметів"]` |
+| one / other | English, German, Spanish, Italian | `["1 item", "{} items"]` |
+| one (0, 1) / other | French, Brazilian Portuguese | `["{} objet", "{} objets"]` |
+| one / few / many | Ukrainian, Russian | `["{} предмет", "{} предмети", "{} предметів"]` |
+| one / few / many (1 only) | Polish | `["{} przedmiot", "{} przedmioty", "{} przedmiotów"]` |
+| none | Turkish, Japanese, Korean, Chinese | a single string: `"{} 個のアイテム"` |
 
 ```json
 "{} offers": ["{} пропозиція", "{} пропозиції", "{} пропозицій"]
@@ -55,7 +72,7 @@ Anything a locale doesn't have shows in English, so a partial translation still 
 
 ## Adding a language
 
-1. Copy `uk.json` to `<code>.json` (e.g. `pl.json`). It already lists every string, grouped by section.
+1. Copy `uk.json` to `<code>.json` (e.g. `nl.json`). It already lists every string, grouped by section.
 2. Translate the values. Keep the keys (the English text) as they are.
 3. Add your language to `LOCALES` in `src/i18n.rs`: its code, its name in that language, the file, and a plural rule (add one if none fits).
 4. Run `cargo test`. It fails if your file is missing a string from the app, has one the app no longer uses, or lists a string in two sections.
@@ -71,7 +88,11 @@ Wrap display text in the code with:
 
 Then add the new strings to every locale file, in the section of the view that shows them, and run `cargo test`.
 
-Cyrillic is covered by bundled fallback fonts (`assets/fonts/golos-*`, `exo2-*`). A script other than Latin or Cyrillic needs its own fallback font in `src/theme.rs`.
+## Fonts
+
+Each script has a bundled fallback font, set up in `src/theme.rs`: Latin Extended (`barlow-latin-ext-*`, `rajdhani-latin-ext-*`), Cyrillic (`golos-*`, `exo2-*`) and Noto Sans for Japanese, Korean and both Chinese scripts (`noto-sans-*-400.ttf`, one weight).
+
+The CJK fonts hold only the characters their locale files use. **After changing `ja.json`, `ko.json`, `zh-Hans.json` or `zh-Hant.json`, rerun `assets/fonts/subset_fonts.py`** (it says how to get the upstream fonts). `cargo test` fails if a translation uses a character no bundled font has.
 
 ## What is not translated yet
 
@@ -83,4 +104,4 @@ Most game data comes from DE's English export and stays in English:
 
 The community export the app already reads (warframe-public-export-plus) ships DE's own translations as `dict.<code>.json`, so these could follow the game's official wording later.
 
-Game terms are a choice for each language. The Ukrainian file keeps trading terms (WTS, WTB) and some proper names in English, and uses the game's official names where they exist.
+Game terms are a choice for each language. The files other than Ukrainian take them from those dictionaries. The Ukrainian file keeps trading terms (WTS, WTB) and some proper names in English, and uses the game's official names where they exist.
