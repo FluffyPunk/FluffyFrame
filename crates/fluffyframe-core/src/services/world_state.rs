@@ -675,7 +675,8 @@ pub fn parse(raw: &Value, db: &ItemDb) -> WorldState {
             arr(c, "CategoryChoices")
                 .iter()
                 .find(|x| s(x, "Category") == cat)
-                .map(|x| arr(x, "Choices").iter().filter_map(Value::as_str).map(split_camel).collect())
+                // Choices are code names: "AckAndBrunt" is the game's "Ack & Brunt".
+                .map(|x| arr(x, "Choices").iter().filter_map(Value::as_str).map(|n| split_camel(n).replace(" And ", " & ")).collect())
                 .unwrap_or_default()
         };
         ws.circuit = Some(Circuit { normal: pick("EXC_NORMAL"), steel_path: pick("EXC_HARD"), expiry: date(c, "Expiry") });
@@ -851,6 +852,20 @@ mod tests {
         let cal = ws.calendar.unwrap();
         assert_eq!((cal.season.as_str(), cal.rewards.len(), cal.rewards[0].day), ("Summer", 1, 189));
         assert_eq!(cal.rewards[0].choices[1].unique_name, "/Lotus/Types/Items/MiscItems/Kuva");
+    }
+
+    #[test]
+    fn circuit_choices_use_game_names() {
+        let far = serde_json::json!({"$date": {"$numberLong": "4102444800000"}});
+        let raw = serde_json::json!({ "EndlessXpSchedule": [{ "Activation": {"$date": {"$numberLong": "1"}}, "Expiry": far, "CategoryChoices": [
+            { "Category": "EXC_NORMAL", "Choices": ["Loki", "Mag", "Rhino"] },
+            { "Category": "EXC_HARD", "Choices": ["AckAndBrunt", "Soma", "Vasto", "NamiSolo", "Burston"] }
+        ] }] });
+        let c = parse(&raw, &ItemDb::default()).circuit.unwrap();
+        assert_eq!(c.steel_path, ["Ack & Brunt", "Soma", "Vasto", "Nami Solo", "Burston"]);
+        // This week (2026-12-07) in the fixed table, so later weeks stay browsable.
+        let week = super::super::weekly::circuit_week(Utc.with_ymd_and_hms(2026, 12, 9, 12, 0, 0).unwrap(), 0);
+        assert!(super::super::weekly::circuit_matches(&week, &c.normal, &c.steel_path));
     }
 
     #[test]
