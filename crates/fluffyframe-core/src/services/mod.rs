@@ -73,5 +73,6 @@ pub mod trade_tracker;
 
 // Desktop integration
 pub mod notifications;
+pub mod open_path;
 pub mod update_check;
 pub mod warframe_status;

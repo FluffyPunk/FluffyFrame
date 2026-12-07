@@ -224,7 +224,7 @@ impl SettingsView {
             ui.label(RichText::new(paths::data_dir().display().to_string()).size(12.0).color(TEXT_SECONDARY()));
             ui.horizontal(|ui| {
                 if kit::ghost_button(ui, tr("Open data folder")).clicked() {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(format!("file://{}", paths::data_dir().display())));
+                    fluffyframe_core::services::open_path::open(&paths::data_dir());
                 }
                 if kit::ghost_button(ui, tr("Reload game data")).clicked() {
                     backend.data(DataCmd::ReloadGameData);
