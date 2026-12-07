@@ -179,7 +179,7 @@ impl RivenAuction {
         self.buyout.or(self.starting)
     }
 
-    /// `/w <owner> Hi! I want to buy: "<Weapon> <Riven>" riven for <plat> platinum. (warframe.market)`,
+    /// `/w <owner> Hi! I want to buy: "<Weapon> <Riven>" riven for <plat> platinum. (warframe.market via FluffyFrame)`,
     /// in the words of an item order's whisper (`Order::whisper`). Only for a
     /// direct sale: an auction's price is settled by bidding on the site.
     pub fn whisper(&self, weapon_name: &str) -> Option<String> {
@@ -430,7 +430,7 @@ mod listing_tests {
         let sale = RivenAuction { owner: "Seller".into(), ..a.clone() };
         assert_eq!(
             sale.whisper("Soma").as_deref(),
-            Some("/w Seller Hi! I want to buy: \"Soma Crita-visicron\" riven for 250 platinum. (warframe.market)")
+            Some("/w Seller Hi! I want to buy: \"Soma Crita-visicron\" riven for 250 platinum. (warframe.market via FluffyFrame)")
         );
         // Bidding auctions and listings without a known owner have no whisper.
         assert!(auction.whisper("Soma").is_none());
