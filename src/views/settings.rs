@@ -165,7 +165,7 @@ impl SettingsView {
         });
 
         if s.language != before.language {
-            crate::i18n::set_locale(&s.language);
+            crate::theme::apply_language(ui.ctx(), &s.language);
         }
         if s.theme_preset != before.theme_preset || s.corner_style != before.corner_style {
             stores::apply_theme(ui.ctx(), &s);
