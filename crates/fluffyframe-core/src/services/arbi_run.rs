@@ -419,7 +419,7 @@ impl ArbiRun {
     /// what [`Vitus::expected`] gives for its drones and rotations so far over
     /// the fight's time. `None` before a minute of it, or without drones.
     pub fn vitus_per_hour(&self, at: f64) -> Option<f64> {
-        let secs = self.active_secs(at);
+        let secs = self.extracted.map_or(at, |x| x.min(at)).max(0.0);
         let mirror_defense = is_mirror_defense(&self.node);
         (secs >= 60.0 && !self.drones.is_empty())
             .then(|| Vitus::expected(&self.drones, self.rotations.len(), mirror_defense, dark_sector_bonus(self.name.as_deref())).mean * 3600.0 / secs)
