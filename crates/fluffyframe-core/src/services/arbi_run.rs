@@ -417,7 +417,8 @@ impl ArbiRun {
 
     /// The Vitus an hour the run is on pace for at `at` (seconds into it):
     /// what [`Vitus::expected`] gives for its drones and rotations so far over
-    /// the fight's time. `None` before a minute of it, or without drones.
+    /// elapsed time since level connection, including waiting and breaks.
+    /// `None` before one elapsed minute, or without drones.
     pub fn vitus_per_hour(&self, at: f64) -> Option<f64> {
         let secs = self.extracted.map_or(at, |x| x.min(at)).max(0.0);
         let mirror_defense = is_mirror_defense(&self.node);
@@ -931,17 +932,26 @@ mod tests {
     }
 
     #[test]
-    fn paces_vitus_over_the_fight_without_its_breaks() {
+    fn paces_vitus_over_elapsed_time_including_waiting_and_breaks() {
         let mut run = ArbiRun::new("SolNode17".into(), None, None, 0.0);
+        assert_eq!(run.vitus_per_hour(90.0), None, "no drones logged");
         run.mission_start = Some(60.0);
-        run.drones = vec![100.0, 200.0];
+        run.drones = vec![70.0];
+        assert_eq!(run.vitus_per_hour(59.0), None, "under one elapsed minute");
+        let mean = Vitus::expected(&run.drones, 0, false, 0.0).mean;
+        let pace = run.vitus_per_hour(90.0).unwrap();
+        assert!((pace - mean * 3600.0 / 90.0).abs() < 1e-9);
+
+        run.drones.push(200.0);
         run.pauses = vec![(400.0, 460.0)];
         assert_eq!(run.active_secs(30.0), 0.0);
         assert_eq!(run.active_secs(500.0), 380.0);
-        assert_eq!(run.vitus_per_hour(90.0), None, "under a minute in");
         let pace = run.vitus_per_hour(500.0).unwrap();
         let mean = Vitus::expected(&run.drones, 0, false, 0.0).mean;
-        assert!((pace - mean * 3600.0 / 380.0).abs() < 1e-9);
+        assert!((pace - mean * 3600.0 / 500.0).abs() < 1e-9);
+
+        run.extracted = Some(500.0);
+        assert_eq!(run.vitus_per_hour(600.0), Some(pace), "time stops at extraction");
     }
 
     #[test]
