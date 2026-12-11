@@ -1,0 +1,41 @@
+name: "Bug report"
+description: "Report a bug to help us identify and fix issues in the project."
+title: "bug: "
+type: bug
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        - Make sure that your issue is related to the project itself and not to underlying resources like WFCD, WF manifests, WFMarket etc.
+        - Make sure to check for present and closed issues, if they were already declared, please with same result, don't open new one. If your issue's outcome is different, then go ahead
+        - Dev note: sometimes it is not a bug, but a feature. If something is broken... That's definitely a bug
+
+  - type: input
+    id: app_version
+    attributes:
+      label: "App version"
+      description: "Provide either a version of a built release or link to commit, which you compiled to test"
+    validations:
+      required: true
+
+  - type: textarea
+    id: issue_description
+    attributes:
+      label: "Description of the issue"
+      description: Provide a clear and concise description of the issue.
+    validations:
+      required: true
+  
+  - type: textarea
+    id: error_output
+    attributes:
+      label: Error logs
+      description: "Paste the full error output (if available) or replace pre-filled text with a screenshot or video clip."
+      placeholder: "Include any relevant logs or error messages. Keep any sensitive info out of the presented log"
+      value: |
+        <details>
+        <summary>Click to expand</summary>
+        <!--Place your log under this tag-->
+
+        </details>

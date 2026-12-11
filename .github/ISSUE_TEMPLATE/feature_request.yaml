@@ -1,0 +1,19 @@
+name: "Feature request"
+description: "Suggest a new feature or improvement"
+type: feature
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## IMPORTANT TO KNOW
+        - Make sure that your suggestion is at least theoretically doable. I can't guarantee that I will be able to replicate your suggestion even using AI
+        - If you have a question, I suggest contacting me directly to keep issue section clear
+  
+  - type: textarea
+    id: proposed_solution
+    attributes:
+      label: Describe the solution you'd like
+      placeholder: "Provide a clear and concise description."
+    validations:
+      required: true
