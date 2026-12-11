@@ -208,7 +208,11 @@
     "Leaves in {} · {} · {} items": ["Parte tra {} · {} · {} oggetto", "Parte tra {} · {} · {} oggetti"],
     "Open Baro in World": "Apri Baro in Mondo",
     "Subsumed": "Assorbito",
-    "Already obtained": "Già ottenuto"
+    "Already obtained": "Già ottenuto",
+    "Winter": "Inverno",
+    "Spring": "Primavera",
+    "Summer": "Estate",
+    "Fall": "Autunno"
   },
   "Inventory": {
     "Tax": "Tassa",
@@ -329,7 +333,9 @@
     "{} unpriced": "{} senza prezzo",
     " · Viewing {}": " · Visualizzazione: {}",
     "{} over {}": "{} al posto di {}",
-    "Helminth: {}": "Helminth: {}"
+    "Helminth: {}": "Helminth: {}",
+    "{} Blueprint": "{} (progetto)",
+    "{} Set": "Set {}"
   },
   "Item window": {
     "Archon Shards": "Frammenti Archon",
@@ -775,7 +781,8 @@
     "Basic": "Basico",
     "Adorned": "Adornato",
     "Magnificent": "Magnifico",
-    "Perfect": "Perfetto"
+    "Perfect": "Perfetto",
+    "{} standing to rank {}": "{} di reputazione al grado {}"
   },
   "Market": {
     "48h avg": "Media 48 h",
@@ -1248,7 +1255,8 @@
     "Relic": "Reliquia",
     "Resource": "Risorsa",
     "Secondary": "Secondaria",
-    "Warframe": "Warframe"
+    "Warframe": "Warframe",
+    "Claws": "Artigli"
   },
   "Game: rarity and refinement": {
     "Common": "Comune",

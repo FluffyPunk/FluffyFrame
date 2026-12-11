@@ -208,7 +208,11 @@
     "Leaves in {} · {} · {} items": ["Part dans {} · {} · {} objet", "Part dans {} · {} · {} objets"],
     "Open Baro in World": "Ouvrir Baro dans Monde",
     "Subsumed": "Absorbé",
-    "Already obtained": "Déjà obtenu"
+    "Already obtained": "Déjà obtenu",
+    "Winter": "Hiver",
+    "Spring": "Printemps",
+    "Summer": "Été",
+    "Fall": "Automne"
   },
   "Inventory": {
     "Tax": "Taxe",
@@ -329,7 +333,9 @@
     "{} unpriced": "{} sans prix",
     " · Viewing {}": " · Affiche {}",
     "{} over {}": "{} à la place de {}",
-    "Helminth: {}": "Helminth : {}"
+    "Helminth: {}": "Helminth : {}",
+    "{} Blueprint": "Schéma : {}",
+    "{} Set": "Ensemble {}"
   },
   "Item window": {
     "Archon Shards": "Fragments d'Archonte",
@@ -775,7 +781,8 @@
     "Basic": "Banal",
     "Adorned": "Agrémenté",
     "Magnificent": "Magnifique",
-    "Perfect": "Parfait"
+    "Perfect": "Parfait",
+    "{} standing to rank {}": "{} de réputation avant le rang {}"
   },
   "Market": {
     "48h avg": "Moy. 48 h",
@@ -1214,7 +1221,7 @@
     "Necraloid": "Nécraloïde",
     "New Loka": "Le Nouveau Loka",
     "Nightwave": "Ondes Nocturnes",
-    "Ostrons": "Ostrons",
+    "Ostrons": "Ostron",
     "Red Veil": "Le Voile Rouge",
     "Solaris United": "Union Solaris",
     "Steel Meridian": "Le Méridien d'Acier",
@@ -1248,7 +1255,8 @@
     "Relic": "Relique",
     "Resource": "Ressource",
     "Secondary": "Secondaire",
-    "Warframe": "Warframe"
+    "Warframe": "Warframe",
+    "Claws": "Griffes"
   },
   "Game: rarity and refinement": {
     "Common": "Commun",
@@ -1262,7 +1270,7 @@
   "Game: archon shards": {
     "Amber": "Ambre",
     "Azure": "Azur",
-    "Crimson": "Pourpre",
+    "Crimson": "Écarlate",
     "Emerald": "Émeraude",
     "Topaz": "Topaze",
     "Violet": "Violet"

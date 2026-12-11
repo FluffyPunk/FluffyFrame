@@ -208,7 +208,11 @@
     "Leaves in {} · {} · {} items": ["Odchodzi za {} · {} · {} przedmiot", "Odchodzi za {} · {} · {} przedmioty", "Odchodzi za {} · {} · {} przedmiotów"],
     "Open Baro in World": "Otwórz Baro w Świecie",
     "Subsumed": "Wchłonięty",
-    "Already obtained": "Już zdobyte"
+    "Already obtained": "Już zdobyte",
+    "Winter": "Zima",
+    "Spring": "Wiosna",
+    "Summer": "Lato",
+    "Fall": "Jesień"
   },
   "Inventory": {
     "Tax": "Podatek",
@@ -329,7 +333,9 @@
     "{} unpriced": "{} bez ceny",
     " · Viewing {}": " · Widok: {}",
     "{} over {}": "{} zamiast {}",
-    "Helminth: {}": "Helminth: {}"
+    "Helminth: {}": "Helminth: {}",
+    "{} Blueprint": "Plan: {}",
+    "{} Set": "Zestaw {}"
   },
   "Item window": {
     "Archon Shards": "Okruchy Archonów",
@@ -775,7 +781,8 @@
     "Basic": "Naga",
     "Adorned": "Przystrojona",
     "Magnificent": "Boska",
-    "Perfect": "Idealna"
+    "Perfect": "Idealna",
+    "{} standing to rank {}": "{} reputacji do rangi {}"
   },
   "Market": {
     "48h avg": "Śr. 48 h",
@@ -1248,7 +1255,8 @@
     "Relic": "Relikt",
     "Resource": "Surowiec",
     "Secondary": "Broń pomocnicza",
-    "Warframe": "Warframe"
+    "Warframe": "Warframe",
+    "Claws": "Pazury"
   },
   "Game: rarity and refinement": {
     "Common": "Pospolity",

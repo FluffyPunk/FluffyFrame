@@ -11,7 +11,7 @@ use fluffyframe_core::services::ee_log_monitor::RelicRewards;
 use fluffyframe_core::services::relic_rewards::{self, FORMA_BLUEPRINT};
 use fluffyframe_overlay::overlay::{Badge, Card, Line, Panel, Rgba};
 
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, tr_any, trf};
 use crate::ipc::Backend;
 use crate::stores::{AppState, Marker};
 
@@ -89,7 +89,7 @@ fn panel(state: &AppState, screen: &RelicScreen) -> Option<Panel> {
         .enumerate()
         .map(|(i, unique)| Reward {
             label: if Some(unique) == own { tr("Yours").to_string() } else { trf("Slot {}", &[&(i + 1)]) },
-            name: db.name(unique),
+            name: tr_any(&db.name(unique)),
             // Forma isn't sold: no price to show.
             plat: (unique != FORMA_BLUEPRINT).then(|| state.price_of_unique(unique)),
             ducats: db.get(unique).and_then(|i| i.ducats),

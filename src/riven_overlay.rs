@@ -9,7 +9,7 @@ use fluffyframe_core::services::riven_good_rolls::{AttrGrade, GoodRoll, GoodRoll
 use fluffyframe_core::services::rivens::{self, DecodedRiven, DecodedStat, OwnedRiven};
 use fluffyframe_overlay::overlay::{Badge, Line, Panel, Rgba, StatLine};
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_any};
 use crate::ipc::Backend;
 use crate::stores::AppState;
 
@@ -59,7 +59,7 @@ fn panel(state: &AppState, riven: &OwnedRiven) -> Option<Panel> {
 /// The panel for a decoded cycle: `sheet` is the weapon's good-roll row,
 /// `label` names its stat tags.
 fn build(current: &DecodedRiven, new: &DecodedRiven, sheet: Option<&GoodRollData>, label: &dyn Fn(&str) -> String) -> Panel {
-    let title = format!("{} {}", current.weapon_name, current.suffix).trim().to_string();
+    let title = format!("{} {}", tr_any(&current.weapon_name), current.suffix).trim().to_string();
     let mut lines = roll_lines(tr("Current"), false, current, sheet);
     lines.push(Line::Gap);
     lines.extend(roll_lines(tr("New roll"), true, new, sheet));

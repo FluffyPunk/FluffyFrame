@@ -116,13 +116,31 @@ pub fn duration_secs(secs: u64) -> String {
     }
 }
 
-/// A node label ("Martialis (Mars)") with its planet in the interface language;
-/// node names themselves are proper names and stay.
+/// A node label ("Martialis (Mars)") in the interface language: WFCD's name for
+/// the whole node when it has one, else the label with its planet translated.
 pub fn node(label: &str) -> String {
+    if let Some(whole) = crate::i18n::game_text(label) {
+        return whole;
+    }
     match label.strip_suffix(')').and_then(|l| l.rsplit_once(" (")) {
         Some((name, planet)) => format!("{name} ({})", crate::i18n::tr_any(planet)),
-        None => crate::i18n::tr_any(label).to_string(),
+        None => crate::i18n::tr_any(label),
     }
+}
+
+/// Reward items ("3× Name, Name") in the interface language.
+pub fn reward_items(items: &[(u64, String)]) -> String {
+    let name = |n: u64, name: &str| {
+        let name = crate::i18n::tr_any(name);
+        if n > 1 { format!("{n}× {name}") } else { name }
+    };
+    items.iter().map(|(n, item)| name(*n, item)).collect::<Vec<_>>().join(", ")
+}
+
+/// A mission reward: its items, then its credits.
+pub fn reward(r: &fluffyframe_core::services::world_state::Reward) -> String {
+    let credits = (r.credits > 0).then(|| format!("{} cr", int(r.credits)));
+    [Some(reward_items(&r.items)).filter(|i| !i.is_empty()), credits].into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
 
 /// A drop location ("Mercury/Apollodorus (Survival)") with its planet and
@@ -164,6 +182,26 @@ pub fn cycle_text(text: &'static str) -> &'static str {
         "Anger" => tr("Anger"),
         "Envy" => tr("Envy"),
         other => other,
+    }
+}
+
+/// Whether search `q` (lowercase) finds game text by its English or its shown form.
+pub fn name_matches(q: &str, name: &str) -> bool {
+    q.is_empty() || name.to_lowercase().contains(q) || crate::i18n::tr_any(name).to_lowercase().contains(q)
+}
+
+/// A relic ("Axi A1") as the interface language names it: DE's export calls it
+/// "Axi A1 Relic" in each language, with that language's word for relic.
+pub fn relic(name: &str) -> String {
+    crate::i18n::game_text(&format!("{name} Relic")).unwrap_or_else(|| name.to_string())
+}
+
+/// A relic ("Axi A1") without the word relic, its era in the interface language
+/// (the void tiers' names, as fissures show them): for where space is short.
+pub fn relic_short(name: &str) -> String {
+    match name.split_once(' ') {
+        Some((era, code)) => format!("{} {code}", crate::i18n::tr_any(era)),
+        None => name.to_string(),
     }
 }
 

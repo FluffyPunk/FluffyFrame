@@ -19,7 +19,7 @@ use crate::ipc::{Backend, PriceCmd};
 use crate::stores::derived::{DataKey, Derived};
 use crate::stores::{self, AppState, Marker};
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf, trn};
+use crate::i18n::{tr, tr_any, trf, trn};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Sort {
@@ -237,7 +237,7 @@ fn resource_tile(ui: &mut Ui, r: &InventoryRow) -> bool {
             kit::paint_image_fit(ui, url, well.shrink(4.0));
         }
         let left = well.right() + 10.0;
-        let mut job = egui::text::LayoutJob::simple(r.name.clone(), FontId::new(14.0, theme::body_strong()), TEXT(), rect.right() - 8.0 - left);
+        let mut job = egui::text::LayoutJob::simple(tr_any(&r.name), FontId::new(14.0, theme::body_strong()), TEXT(), rect.right() - 8.0 - left);
         job.wrap.max_rows = 2;
         let name = painter.layout_job(job);
         let count = painter.layout_no_wrap(if r.count < 10_000 { format::int(r.count) } else { kit::compact_num(r.count) }, FontId::proportional(12.0), TEXT_MUTED());
@@ -249,23 +249,32 @@ fn resource_tile(ui: &mut Ui, r: &InventoryRow) -> bool {
     .clicked()
 }
 
+/// Whether search `q` (lowercase) finds an item by its English or its shown name.
+fn name_matches(q: &str, name: &str, shown: &str) -> bool {
+    q.is_empty() || name.to_lowercase().contains(q) || shown.to_lowercase().contains(q)
+}
+
+/// Rows with the names they show, so sorting by name follows the interface language.
+fn with_shown_names<'a>(rows: impl Iterator<Item = &'a InventoryRow>, q: &str) -> Vec<(&'a InventoryRow, String)> {
+    rows.map(|r| (r, tr_any(&r.name))).filter(|(r, shown)| name_matches(q, &r.name, shown)).collect()
+}
+
 impl InventoryView {
     /// Market items in view. Resources get their own tile section ([`Self::resources`]).
     fn filtered<'a>(&self, state: &'a AppState) -> Vec<&'a InventoryRow> {
         let q = self.search.trim().to_lowercase();
-        let mut rows: Vec<&InventoryRow> = state
+        let rows = state
             .rows_in(self.tab)
             .filter(|r| r.group != InventoryGroup::Resources)
             .filter(|r| self.tab != InventoryGroup::Everything || self.include.contains(&r.group))
-            .filter(|r| q.is_empty() || r.name.to_lowercase().contains(&q))
             .filter(|r| !self.vaulted_only || r.vaulted)
             .filter(|r| !self.tradable_only || r.wfm_slug.is_some())
-            .filter(|r| !self.mastered_only || markers(state, r).contains(&Marker::Mastered))
-            .collect();
+            .filter(|r| !self.mastered_only || markers(state, r).contains(&Marker::Mastered));
+        let mut rows = with_shown_names(rows, &q);
         let price = |r: &InventoryRow| state.row_price(r).unwrap_or(-1.0);
-        rows.sort_by(|a, b| {
+        rows.sort_by(|(a, a_name), (b, b_name)| {
             let ord = match self.sort {
-                Sort::Name => a.name.cmp(&b.name),
+                Sort::Name => a_name.cmp(b_name),
                 Sort::Count => a.count.cmp(&b.count),
                 Sort::Price => price(a).total_cmp(&price(b)),
                 Sort::Total => (price(a) * a.count as f64).total_cmp(&(price(b) * b.count as f64)),
@@ -276,7 +285,7 @@ impl InventoryView {
             };
             if self.descending { ord.reverse() } else { ord }
         });
-        rows
+        rows.into_iter().map(|(r, _)| r).collect()
     }
 
     /// Resources in view: search applies, sorted by count or else by name
@@ -288,15 +297,12 @@ impl InventoryView {
             return Vec::new();
         }
         let q = self.search.trim().to_lowercase();
-        let mut list: Vec<&InventoryRow> = state
-            .rows_in(InventoryGroup::Resources)
-            .filter(|r| q.is_empty() || r.name.to_lowercase().contains(&q))
-            .collect();
-        list.sort_by(|a, b| {
-            let ord = if self.sort == Sort::Count { a.count.cmp(&b.count) } else { a.name.cmp(&b.name) };
+        let mut list = with_shown_names(state.rows_in(InventoryGroup::Resources), &q);
+        list.sort_by(|(a, a_name), (b, b_name)| {
+            let ord = if self.sort == Sort::Count { a.count.cmp(&b.count) } else { a_name.cmp(b_name) };
             if self.descending { ord.reverse() } else { ord }
         });
-        list
+        list.into_iter().map(|(r, _)| r).collect()
     }
 
     pub fn ui(&mut self, ui: &mut Ui, state: &mut AppState, backend: &Backend) {
@@ -526,7 +532,7 @@ impl InventoryView {
             archon::shard_pips(ui, state, &r.shards, well.left_bottom() + vec2(8.0, -8.0));
 
             egui::Frame::new().inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
-                ui.add(egui::Label::new(RichText::new(&r.name).family(theme::body_strong()).size(14.0)).truncate());
+                ui.add(egui::Label::new(RichText::new(tr_any(&r.name)).family(theme::body_strong()).size(14.0)).truncate());
                 let mut sub = tr(r.kind.label()).to_string();
                 if let Some(level) = r.level {
                     sub = format!("{sub} · {}", trf("Lv {}", &[&level]));
@@ -635,7 +641,7 @@ impl InventoryView {
             list_cell(ui, widths[1], |ui| {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.add(egui::Label::new(RichText::new(&r.name).family(theme::body_strong())).truncate());
+                    ui.add(egui::Label::new(RichText::new(tr_any(&r.name)).family(theme::body_strong())).truncate());
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(tr(r.kind.label())).size(11.5).color(TEXT_MUTED()));
                         let markers = markers(state, r);
@@ -830,8 +836,8 @@ impl InventoryView {
                     for l in lines.iter_mut() {
                         ui.checkbox(&mut l.include, "");
                         ui.label(match l.variant {
-                            Variant::Base => l.name.clone(),
-                            v => format!("{} ({})", l.name, v.label()),
+                            Variant::Base => tr_any(&l.name),
+                            v => format!("{} ({})", tr_any(&l.name), v.label()),
                         });
                         ui.add(egui::DragValue::new(&mut l.quantity).range(1..=999));
                         match &mut l.per_trade {
@@ -891,7 +897,7 @@ impl InventoryView {
         let q = self.search.trim().to_lowercase();
         let incomplete = self.show_incomplete_sets;
         let all = self.sets.get(DataKey::of(state).with(u64::from(incomplete)), || full_sets::compute(inv, db, catalog, incomplete));
-        let sets: Vec<&full_sets::FullSet> = all.iter().filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q)).collect();
+        let sets: Vec<&full_sets::FullSet> = all.iter().filter(|s| format::name_matches(&q, &s.name)).collect();
         if sets.is_empty() {
             kit::empty(ui, tr("No sets"), tr("No complete sets can be put together from the parts you own."));
             return;
@@ -930,7 +936,7 @@ impl InventoryView {
                             image.on_hover_text(tr("Mastered"));
                         }
                         ui.vertical(|ui| {
-                            kit::card_title(ui, &set.name);
+                            kit::card_title(ui, &tr_any(&set.name));
                             ui.horizontal(|ui| {
                                 let c = if set.complete > 0 { POSITIVE() } else { WARNING() };
                                 kit::pill(ui, &trf("{} complete", &[&set.complete]), c);
@@ -943,7 +949,7 @@ impl InventoryView {
                     ui.add_space(4.0);
                     for p in &set.parts {
                         ui.horizontal(|ui| {
-                            ui.add(egui::Label::new(RichText::new(&p.name).size(12.5).color(TEXT_SECONDARY())).truncate());
+                            ui.add(egui::Label::new(RichText::new(tr_any(&p.name)).size(12.5).color(TEXT_SECONDARY())).truncate());
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let ok = p.owned >= p.needed;
                                 ui.label(RichText::new(if ok { "✔" } else { "✖" }).size(11.0).color(if ok { POSITIVE() } else { NEGATIVE() }));

@@ -10,7 +10,7 @@ use crate::components::{format, riven_rolls, ui as kit};
 use crate::ipc::{Backend, MarketCmd};
 use crate::stores::AppState;
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf, trn};
+use crate::i18n::{tr, tr_any, trf, trn};
 
 /// One attribute row: a wanted stat (by warframe.market name) and whether a
 /// listing must have it.
@@ -140,7 +140,7 @@ impl FinderView {
                 .riven_weapons
                 .iter()
                 .flat_map(|w| w.weapons.iter())
-                .filter(|w| q.is_empty() || w.name.to_lowercase().contains(&q))
+                .filter(|w| format::name_matches(&q, &w.name))
                 .take(50)
                 .collect();
             let area = egui::Area::new(ui.scope_id().with("weapon-dropdown"))
@@ -160,7 +160,7 @@ impl FinderView {
                                 for w in weapons {
                                     let row = ui.add_sized(
                                         [ui.available_width(), 26.0],
-                                        egui::Button::new(RichText::new(&w.name).size(13.5)).frame(false),
+                                        egui::Button::new(RichText::new(tr_any(&w.name)).size(13.5)).frame(false),
                                     );
                                     if row.clicked() {
                                         let melee = w.riven_type.as_deref().is_some_and(|t| t == "melee" || t == "zaw");

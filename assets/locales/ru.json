@@ -208,7 +208,11 @@
     "Leaves in {} · {} · {} items": ["Уйдёт через {} · {} · {} предмет", "Уйдёт через {} · {} · {} предмета", "Уйдёт через {} · {} · {} предметов"],
     "Open Baro in World": "Открыть Баро в разделе «Мир»",
     "Subsumed": "Поглощён",
-    "Already obtained": "Уже получено"
+    "Already obtained": "Уже получено",
+    "Winter": "Зима",
+    "Spring": "Весна",
+    "Summer": "Лето",
+    "Fall": "Осень"
   },
   "Inventory": {
     "Tax": "Налог",
@@ -329,7 +333,9 @@
     "{} unpriced": "{} без цены",
     " · Viewing {}": " · Просмотр: {}",
     "{} over {}": "{} вместо {}",
-    "Helminth: {}": "Гельминт: {}"
+    "Helminth: {}": "Гельминт: {}",
+    "{} Blueprint": "{} (чертёж)",
+    "{} Set": "Набор {}"
   },
   "Item window": {
     "Archon Shards": "Осколки Архонтов",
@@ -775,7 +781,8 @@
     "Basic": "Базовая",
     "Adorned": "Украшенная",
     "Magnificent": "Великолепная",
-    "Perfect": "Идеальная"
+    "Perfect": "Идеальная",
+    "{} standing to rank {}": "{} репутации до ранга {}"
   },
   "Market": {
     "48h avg": "Ср. 48 ч",
@@ -1210,11 +1217,11 @@
     "Cephalon Simaris": "Цефалон Симэрис",
     "Cephalon Suda": "Цефалон Суда",
     "Entrati": "Энтрати",
-    "Kahl's Garrison": "Гарнизон Кала",
+    "Kahl's Garrison": "Гарнизон Кахла",
     "Necraloid": "Некралоид",
     "New Loka": "Новая Лока",
     "Nightwave": "Ночная волна",
-    "Ostrons": "Остроны",
+    "Ostrons": "Острон",
     "Red Veil": "Красная Вуаль",
     "Solaris United": "Объединение Солярис",
     "Steel Meridian": "Стальной Меридиан",
@@ -1248,7 +1255,8 @@
     "Relic": "Реликвия",
     "Resource": "Ресурс",
     "Secondary": "Вторичное",
-    "Warframe": "Варфрейм"
+    "Warframe": "Варфрейм",
+    "Claws": "Когти"
   },
   "Game: rarity and refinement": {
     "Common": "Обычный",
@@ -1264,7 +1272,7 @@
     "Azure": "Лазурный",
     "Crimson": "Багровый",
     "Emerald": "Изумрудный",
-    "Topaz": "Топазовый",
+    "Topaz": "Яхонтовый",
     "Violet": "Фиолетовый"
   }
 }

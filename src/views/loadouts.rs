@@ -9,8 +9,8 @@ use fluffyframe_core::services::loadouts::{self, LoadoutItem, LoadoutPreset, Slo
 use fluffyframe_core::services::{rivens, underframe};
 
 use super::need_inventory;
-use crate::components::{archon, ui as kit};
-use crate::i18n::{tr, trf, trn};
+use crate::components::{archon, format, ui as kit};
+use crate::i18n::{tr, tr_any, trf, trn};
 use crate::ipc::{Backend, DataCmd, ToastKind};
 use crate::stores::AppState;
 use crate::theme::*;
@@ -62,7 +62,7 @@ impl LoadoutsView {
             .loadouts
             .iter()
             .map(|p| (preset_name(p), p))
-            .filter(|(name, p)| q.is_empty() || name.to_lowercase().contains(&q) || p.items.iter().any(|i| i.name(&db).to_lowercase().contains(&q)))
+            .filter(|(name, p)| q.is_empty() || name.to_lowercase().contains(&q) || p.items.iter().any(|i| format::name_matches(&q, &i.name(&db))))
             .collect();
         presets.sort_by_cached_key(|(name, p)| (!p.favorite, name.to_lowercase(), p.index));
         let presets: Vec<&LoadoutPreset> = presets.into_iter().map(|(_, p)| p).collect();
@@ -106,7 +106,7 @@ impl LoadoutsView {
         let open = kit::popup(ctx, "loadout-window", &preset_name(preset), |ui| {
                 self.export(ui, state, db, preset);
                 ui.add_space(4.0);
-                let tabs: Vec<(usize, String)> = preset.items.iter().enumerate().map(|(i, it)| (i, it.name(db))).collect();
+                let tabs: Vec<(usize, String)> = preset.items.iter().enumerate().map(|(i, it)| (i, tr_any(&it.name(db)))).collect();
                 self.item_tab = self.item_tab.min(preset.items.len().saturating_sub(1));
                 kit::tabs(ui, &mut self.item_tab, &tabs);
                 let Some(item) = preset.items.get(self.item_tab) else { return };
@@ -169,9 +169,9 @@ fn preset_card(ui: &mut Ui, state: &AppState, db: &ItemDb, p: &LoadoutPreset) {
             kit::remote_image(ui, db.image_url(item.image_unique()).as_deref(), vec2(28.0, 28.0));
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                ui.add(egui::Label::new(RichText::new(item.name(db)).size(13.0)).truncate());
+                ui.add(egui::Label::new(RichText::new(tr_any(&item.name(db))).size(13.0)).truncate());
                 let sub = match item.subsume.as_ref() {
-                    Some(s) => format!("{} · {}", tr(item.slot.label()), db.ability_name(&s.ability)),
+                    Some(s) => format!("{} · {}", tr(item.slot.label()), tr_any(&db.ability_name(&s.ability))),
                     None => tr(item.slot.label()).to_string(),
                 };
                 let label = ui.add(egui::Label::new(RichText::new(sub).size(11.0).color(TEXT_MUTED())).truncate());
@@ -223,7 +223,7 @@ fn item_details(ui: &mut Ui, state: &AppState, db: &ItemDb, item: &LoadoutItem, 
             for shard in &item.shards {
                 let rect = ui.allocate_space(vec2(16.0, 16.0)).1;
                 archon::paint_socket(ui, state, Some(shard), rect);
-                ui.label(RichText::new(format!("{} · {}", archon::shard_name(shard), shard.stat_label())).size(12.0));
+                ui.label(RichText::new(format!("{} · {}", archon::shard_name(shard), archon::shard_stat(shard))).size(12.0));
                 ui.add_space(8.0);
             }
         });
@@ -341,8 +341,8 @@ fn mod_card(ui: &mut Ui, rect: egui::Rect, db: &ItemDb, item: &LoadoutItem, inde
 
     // Name, centred, with a shadow so it reads over the art.
     let name = match &riven {
-        Some(r) => format!("{} {}", r.weapon_name, r.suffix),
-        None => db.name(&m.unique_name),
+        Some(r) => format!("{} {}", tr_any(&r.weapon_name), r.suffix),
+        None => tr_any(&db.name(&m.unique_name)),
     };
     let font = egui::FontId::proportional((rect.height() * 0.17).clamp(11.0, 14.5));
     let galley = painter.layout(name.clone(), font.clone(), Color32::WHITE, inner.width() - 12.0);
@@ -406,7 +406,7 @@ fn arcane_slot(ui: &mut Ui, rect: egui::Rect, db: &ItemDb, item: &LoadoutItem, i
     if let Some(url) = db.image_url(&m.unique_name) {
         kit::paint_image_fit(ui, &url, art);
     }
-    let name = db.name(&m.unique_name);
+    let name = tr_any(&db.name(&m.unique_name));
     painter.text(art.center_bottom() + vec2(0.0, 4.0), egui::Align2::CENTER_TOP, &name, egui::FontId::new(12.5, crate::theme::body_strong()), TEXT());
     painter.text(art.center_bottom() + vec2(0.0, 19.0), egui::Align2::CENTER_TOP, trf("Rank {}", &[&m.rank]), egui::FontId::proportional(11.0), TEXT_SECONDARY());
 }
@@ -414,9 +414,9 @@ fn arcane_slot(ui: &mut Ui, rect: egui::Rect, db: &ItemDb, item: &LoadoutItem, i
 /// "Marked for Death over Well of Life": a Warframe's Helminth subsume.
 fn subsume_text(db: &ItemDb, item: &LoadoutItem) -> Option<String> {
     let s = item.subsume.as_ref()?;
-    let ability = db.ability_name(&s.ability);
+    let ability = tr_any(&db.ability_name(&s.ability));
     Some(match db.suit_abilities.get(&item.unique_name).and_then(|a| a.get(s.replaces)) {
-        Some(replaced) => trf("{} over {}", &[&ability, &db.ability_name(replaced)]),
+        Some(replaced) => trf("{} over {}", &[&ability, &tr_any(&db.ability_name(replaced))]),
         None => ability,
     })
 }
@@ -425,7 +425,7 @@ fn subsume_text(db: &ItemDb, item: &LoadoutItem) -> Option<String> {
 fn item_header(ui: &mut Ui, db: &ItemDb, item: &LoadoutItem) {
     kit::remote_image(ui, db.image_url(item.image_unique()).as_deref(), vec2(40.0, 40.0));
     ui.vertical(|ui| {
-        kit::card_title(ui, &item.name(db));
+        kit::card_title(ui, &tr_any(&item.name(db)));
         let mut facts = vec![tr(item.slot.label()).to_string(), trf("Config {}", &[&config_text(item)])];
         if item.forma_count() > 0 {
             facts.push(trn("{} forma", "{} forma", item.forma_count() as u64, &[&item.forma_count()]));

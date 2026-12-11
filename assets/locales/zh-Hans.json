@@ -208,7 +208,11 @@
     "Leaves in {} · {} · {} items": "{} 后离开 · {} · {} 件物品",
     "Open Baro in World": "在世界中打开 Baro",
     "Subsumed": "已吸收",
-    "Already obtained": "已获得"
+    "Already obtained": "已获得",
+    "Winter": "冬季",
+    "Spring": "春季",
+    "Summer": "夏季",
+    "Fall": "秋季"
   },
   "Inventory": {
     "Tax": "税",
@@ -329,7 +333,9 @@
     "{} unpriced": "{} 个无价格",
     " · Viewing {}": " · 正在查看 {}",
     "{} over {}": "{0}（替换 {1}）",
-    "Helminth: {}": "Helminth：{}"
+    "Helminth: {}": "Helminth：{}",
+    "{} Blueprint": "{} 蓝图",
+    "{} Set": "{} 套装"
   },
   "Item window": {
     "Archon Shards": "执刑官源力石",
@@ -775,7 +781,8 @@
     "Basic": "基本的",
     "Adorned": "装饰的",
     "Magnificent": "华丽的",
-    "Perfect": "完美的"
+    "Perfect": "完美的",
+    "{} standing to rank {}": "距离等级 {1} 还需 {0} 声望"
   },
   "Market": {
     "48h avg": "48 小时均价",
@@ -1210,7 +1217,7 @@
     "Cephalon Simaris": "中枢 Simaris",
     "Cephalon Suda": "中枢苏达",
     "Entrati": "英择谛",
-    "Kahl's Garrison": "Kahl 的驻军",
+    "Kahl's Garrison": "卡尔驻军",
     "Necraloid": "殁世械灵",
     "New Loka": "新世间",
     "Nightwave": "午夜电波",
@@ -1248,7 +1255,8 @@
     "Relic": "虚空遗物",
     "Resource": "资源",
     "Secondary": "次要武器",
-    "Warframe": "战甲"
+    "Warframe": "战甲",
+    "Claws": "爪"
   },
   "Game: rarity and refinement": {
     "Common": "常见",
@@ -1261,10 +1269,10 @@
   },
   "Game: archon shards": {
     "Amber": "琥珀",
-    "Azure": "天蓝",
-    "Crimson": "绯红",
-    "Emerald": "翠绿",
-    "Topaz": "黄晶",
-    "Violet": "紫罗兰"
+    "Azure": "蔚蓝",
+    "Crimson": "深红",
+    "Emerald": "翡翠",
+    "Topaz": "黄玉",
+    "Violet": "紫晶"
   }
 }

@@ -11,6 +11,8 @@ const CORE_TEXT: &[&str] = &[
     tkey("Arch-Gun"), tkey("Arch-Melee"), tkey("Amp"), tkey("Companion"), tkey("Companion Weapon"), tkey("K-Drive"),
     tkey("Mod"), tkey("Arcane"), tkey("Relic"), tkey("Resource"), tkey("Component"), tkey("Blueprint"), tkey("Gear"),
     tkey("Key"), tkey("Extractor"), tkey("Endo"), tkey("Other"),
+    // item_database::fallback_name: beast claws, which DE's export doesn't name
+    tkey("Claws"),
     // mastery_helper::Source
     tkey("Owned: level it"), tkey("Ready to claim"), tkey("Blueprint: craft it"), tkey("Blueprint: craft the parts"),
     tkey("Blueprint from Market"), tkey("Blueprint from clan lab"),

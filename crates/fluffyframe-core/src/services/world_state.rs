@@ -127,13 +127,27 @@ pub struct Nightwave {
     pub challenges: Vec<NightwaveChallenge>,
 }
 
+/// What a mission pays: items with their counts (English names; the interface
+/// translates each), and credits.
+#[derive(Debug, Clone, Default)]
+pub struct Reward {
+    pub items: Vec<(u64, String)>,
+    pub credits: u64,
+}
+
+impl Reward {
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty() && self.credits == 0
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Invasion {
     pub node: String,
     pub attacker: String,
     pub defender: String,
-    pub attacker_reward: String,
-    pub defender_reward: String,
+    pub attacker_reward: Reward,
+    pub defender_reward: Reward,
     /// 0..1 attacker progress.
     pub progress: f64,
 }
@@ -168,10 +182,9 @@ pub struct Alert {
     pub faction: String,
     pub min_level: u32,
     pub max_level: u32,
-    pub reward: String,
+    pub reward: Reward,
     /// The first reward item, for its icon.
     pub reward_item: Option<String>,
-    pub credits: u64,
     pub expiry: Option<DateTime<Utc>>,
 }
 
@@ -382,16 +395,16 @@ fn active(list: &[Value], now: DateTime<Utc>) -> Option<&Value> {
 }
 
 /// An Archimedea modifier key as words ("FactionSwarm_Techrot" → "Faction Swarm Techrot").
-fn modifier_name(key: &str) -> String {
+pub(crate) fn modifier_name(key: &str) -> String {
     split_camel(&key.replace('_', " ")).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn enum_tail(value: &str, prefix: &str) -> String {
+pub(crate) fn enum_tail(value: &str, prefix: &str) -> String {
     title_case(&value.strip_prefix(prefix).unwrap_or(value).replace('_', " "))
 }
 
 /// `.../SeasonDailyAimGlide` → "Aim Glide".
-fn prettify_challenge(path: &str) -> (String, &'static str, u32) {
+pub(crate) fn prettify_challenge(path: &str) -> (String, &'static str, u32) {
     let tail = path.rsplit('/').next().unwrap_or(path);
     let (rest, kind, standing) = if let Some(r) = tail.strip_prefix("SeasonWeeklyHard") {
         (r, "Elite Weekly", 7000)
@@ -407,29 +420,17 @@ fn prettify_challenge(path: &str) -> (String, &'static str, u32) {
     (split_camel(rest), kind, standing)
 }
 
-fn reward_label(reward: &Value, db: &ItemDb) -> String {
-    let mut parts = vec![items_label(reward, db)];
-    if let Some(cr) = reward.get("credits").and_then(Value::as_u64).filter(|c| *c > 0) {
-        parts.push(format!("{cr} cr"));
-    }
-    parts.retain(|p| !p.is_empty());
-    parts.join(", ")
-}
-
-/// A reward's items, without its credits.
-fn items_label(reward: &Value, db: &ItemDb) -> String {
-    let mut parts = Vec::new();
+fn reward(reward: &Value, db: &ItemDb) -> Reward {
+    let mut items = Vec::new();
     for c in arr(reward, "countedItems") {
-        let name = db.name(s(c, "ItemType"));
-        let n = c.get("ItemCount").and_then(Value::as_u64).unwrap_or(1);
-        parts.push(if n > 1 { format!("{n}× {name}") } else { name });
+        items.push((c.get("ItemCount").and_then(Value::as_u64).unwrap_or(1), db.name(s(c, "ItemType"))));
     }
     for item in arr(reward, "items") {
         if let Some(path) = item.as_str() {
-            parts.push(db.name(&store_item_path(path)));
+            items.push((1, db.name(&store_item_path(path))));
         }
     }
-    parts.join(", ")
+    Reward { items, credits: reward.get("credits").and_then(Value::as_u64).unwrap_or(0) }
 }
 
 /// Rotation letter from a bounty reward table (`…/TierCTableBRewards` → `B`).
@@ -599,8 +600,8 @@ pub fn parse(raw: &Value, db: &ItemDb) -> WorldState {
             node: db.node_label(s(inv, "Node")),
             attacker: game_tables::faction_label(s(inv, "Faction")),
             defender: game_tables::faction_label(s(inv, "DefenderFaction")),
-            attacker_reward: inv.get("AttackerReward").map(|r| reward_label(r, db)).unwrap_or_default(),
-            defender_reward: inv.get("DefenderReward").map(|r| reward_label(r, db)).unwrap_or_default(),
+            attacker_reward: inv.get("AttackerReward").map(|r| reward(r, db)).unwrap_or_default(),
+            defender_reward: inv.get("DefenderReward").map(|r| reward(r, db)).unwrap_or_default(),
             progress: ((count / goal + 1.0) / 2.0).clamp(0.0, 1.0),
         });
     }
@@ -644,11 +645,11 @@ pub fn parse(raw: &Value, db: &ItemDb) -> WorldState {
             continue;
         }
         let info = a.get("MissionInfo").unwrap_or(&Value::Null);
-        let reward = info.get("missionReward").unwrap_or(&Value::Null);
-        let item = arr(reward, "countedItems")
+        let paid = info.get("missionReward").unwrap_or(&Value::Null);
+        let item = arr(paid, "countedItems")
             .first()
             .map(|c| s(c, "ItemType").to_string())
-            .or_else(|| arr(reward, "items").first().and_then(Value::as_str).map(store_item_path));
+            .or_else(|| arr(paid, "items").first().and_then(Value::as_str).map(store_item_path));
         let num = |k: &str| info.get(k).and_then(Value::as_u64).unwrap_or(0) as u32;
         ws.alerts.push(Alert {
             node: db.node_label(s(info, "location")),
@@ -656,9 +657,8 @@ pub fn parse(raw: &Value, db: &ItemDb) -> WorldState {
             faction: game_tables::faction_label(s(info, "faction")),
             min_level: num("minEnemyLevel"),
             max_level: num("maxEnemyLevel"),
-            reward: items_label(reward, db),
+            reward: reward(paid, db),
             reward_item: item,
-            credits: reward.get("credits").and_then(Value::as_u64).unwrap_or(0),
             expiry,
         });
     }

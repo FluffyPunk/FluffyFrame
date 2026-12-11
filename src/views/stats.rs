@@ -9,7 +9,7 @@ use crate::assets;
 use crate::components::{format, ui as kit};
 use crate::stores::AppState;
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, tr_any, trf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum TradeFilter {
@@ -278,7 +278,7 @@ impl StatsView {
                 TradeFilter::Purchase => t.trade.kind == TradeKind::Purchase,
                 TradeFilter::Trade => t.trade.kind == TradeKind::Trade,
             })
-            .filter(|t| q.is_empty() || t.trade.partner.to_lowercase().contains(&q) || t.trade.items.iter().any(|i| i.name.to_lowercase().contains(&q)))
+            .filter(|t| q.is_empty() || t.trade.partner.to_lowercase().contains(&q) || t.trade.items.iter().any(|i| format::name_matches(&q, &i.name)))
             .collect();
         if list.is_empty() {
             ui.add_space(30.0);
@@ -310,7 +310,7 @@ impl StatsView {
                     });
                     for i in &t.trade.items {
                         let arrow = if i.direction == Direction::Given { "→" } else { "←" };
-                        ui.label(RichText::new(format!("{arrow} {} ×{}", i.name, i.count)).size(12.0).color(TEXT_SECONDARY()));
+                        ui.label(RichText::new(format!("{arrow} {} ×{}", tr_any(&i.name), i.count)).size(12.0).color(TEXT_SECONDARY()));
                     }
                     ui.label(RichText::new(format::local_datetime(t.at)).size(11.0).color(TEXT_MUTED()));
                 });

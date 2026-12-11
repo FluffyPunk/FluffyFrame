@@ -6,7 +6,7 @@ use fluffyframe_core::services::inventory::{ArchonShard, ShardColor};
 use crate::components::ui as kit;
 use crate::stores::AppState;
 use crate::theme::*;
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, tr_any, trf};
 
 /// Shard hues: fixed game colours, outside the theme presets.
 fn shard_hex(color: ShardColor) -> Color32 {
@@ -20,10 +20,20 @@ fn shard_hex(color: ShardColor) -> Color32 {
     }
 }
 
-/// "Crimson · Tauforged", "Amber", "Unknown".
+/// "Amber", "Tauforged Crimson" (WFCD's name, else "Crimson · Tauforged"), "Unknown".
 pub fn shard_name(shard: &ArchonShard) -> String {
-    let hue = shard.color.map(|c| tr(c.label())).unwrap_or(tr("Unknown"));
-    if shard.tauforged { format!("{hue} · Tauforged") } else { hue.to_string() }
+    let Some(color) = shard.color else { return tr("Unknown").to_string() };
+    let hue = tr_any(color.label());
+    if !shard.tauforged {
+        return hue;
+    }
+    crate::i18n::game_text(&format!("Tauforged {}", color.label())).unwrap_or_else(|| format!("{hue} · Tauforged"))
+}
+
+/// What a shard grants: WFCD's text for its upgrade ("+150 Health"), else the
+/// stat named from the upgrade path.
+pub fn shard_stat(shard: &ArchonShard) -> String {
+    crate::i18n::game_text(&shard.upgrade).unwrap_or_else(|| shard.stat_label())
 }
 
 /// One socket: the shard's icon, a coloured dot when the hue or icon is

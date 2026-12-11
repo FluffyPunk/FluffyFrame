@@ -87,7 +87,11 @@ English text in code is the key. Wrap display text with `tr`, `trf` (`{}` / `{0}
 `trn` (plurals) or `tkey` (text that is also data). Every new string must be added to every file in
 `assets/locales/` (currently `uk.json`), in the section of the view that shows it — the
 `locale_files_match_the_code` test in `src/i18n.rs` fails on missing, unused or duplicated strings.
-Core enum labels shown in the UI are registered in `src/core_text.rs`. Details: [assets/locales/README.md](assets/locales/README.md).
+Core enum labels shown in the UI are registered in `src/core_text.rs`. Item names are translated at run time from DE's export in the
+interface language (`public_export::load_names`, `ItemDb::translated_names`); world state text (nodes, sortie modifiers,
+factions, shards, Nightwave acts, listed items) from WFCD's API
+(api.warframestat.us, cached under `cache/wfcd-api/`; `services::wfcd_text`). The data worker merges both into one table: core values stay English, and views show game text with `tr_any`
+(or `format::node` / `format::reward`). Details: [assets/locales/README.md](assets/locales/README.md).
 
 ## Assets
 

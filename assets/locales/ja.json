@@ -208,7 +208,11 @@
     "Leaves in {} · {} · {} items": "{} 後に出発 · {} · {} 個のアイテム",
     "Open Baro in World": "ワールドで Baro を開く",
     "Subsumed": "吸収済み",
-    "Already obtained": "入手済み"
+    "Already obtained": "入手済み",
+    "Winter": "冬",
+    "Spring": "春",
+    "Summer": "夏",
+    "Fall": "秋"
   },
   "Inventory": {
     "Tax": "税",
@@ -329,7 +333,9 @@
     "{} unpriced": "{} 件は価格なし",
     " · Viewing {}": " · {} を表示中",
     "{} over {}": "{0}（{1} を置換）",
-    "Helminth: {}": "Helminth: {}"
+    "Helminth: {}": "Helminth: {}",
+    "{} Blueprint": "{} 設計図",
+    "{} Set": "{} セット"
   },
   "Item window": {
     "Archon Shards": "アルコンの欠片",
@@ -775,7 +781,8 @@
     "Basic": "通常",
     "Adorned": "美的",
     "Magnificent": "豪華",
-    "Perfect": "完璧"
+    "Perfect": "完璧",
+    "{} standing to rank {}": "ランク{1}まで{0}スタンディング"
   },
   "Market": {
     "48h avg": "48 時間平均",
@@ -1230,7 +1237,7 @@
     "Arcane": "アルケイン",
     "Arch-Gun": "アークウイングガン",
     "Arch-Melee": "アークウイング近接",
-    "Archwing": "Archwing",
+    "Archwing": "アークウイング",
     "Blueprint": "設計図",
     "Companion": "コンパニオン",
     "Companion Weapon": "コンパニオン武器",
@@ -1248,7 +1255,8 @@
     "Relic": "レリック",
     "Resource": "資源",
     "Secondary": "セカンダリ",
-    "Warframe": "Warframe"
+    "Warframe": "Warframe",
+    "Claws": "クロー"
   },
   "Game: rarity and refinement": {
     "Common": "コモン",
@@ -1261,9 +1269,9 @@
   },
   "Game: archon shards": {
     "Amber": "琥珀",
-    "Azure": "紺碧",
-    "Crimson": "深紅",
-    "Emerald": "翠緑",
+    "Azure": "蒼天",
+    "Crimson": "真紅",
+    "Emerald": "翠玉",
     "Topaz": "黄玉",
     "Violet": "紫"
   }

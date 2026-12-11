@@ -208,7 +208,11 @@
     "Leaves in {} · {} · {} items": ["Abreise in {} · {} · {} Gegenstand", "Abreise in {} · {} · {} Gegenstände"],
     "Open Baro in World": "Baro in der Welt öffnen",
     "Subsumed": "Absorbiert",
-    "Already obtained": "Bereits erhalten"
+    "Already obtained": "Bereits erhalten",
+    "Winter": "Winter",
+    "Spring": "Frühling",
+    "Summer": "Sommer",
+    "Fall": "Herbst"
   },
   "Inventory": {
     "Tax": "Steuer",
@@ -329,7 +333,9 @@
     "{} unpriced": "{} ohne Preis",
     " · Viewing {}": " · Ansicht: {}",
     "{} over {}": "{} statt {}",
-    "Helminth: {}": "Helminth: {}"
+    "Helminth: {}": "Helminth: {}",
+    "{} Blueprint": "{} (Blaupause)",
+    "{} Set": "{}-Set"
   },
   "Item window": {
     "Archon Shards": "Archon-Scherben",
@@ -775,7 +781,8 @@
     "Basic": "Einfach",
     "Adorned": "Geschmückt",
     "Magnificent": "Prachtvoll",
-    "Perfect": "Perfekt"
+    "Perfect": "Perfekt",
+    "{} standing to rank {}": "{} Ansehen bis Rang {}"
   },
   "Market": {
     "48h avg": "48-Std.-Ø",
@@ -1248,7 +1255,8 @@
     "Relic": "Relikt",
     "Resource": "Ressource",
     "Secondary": "Sekundär",
-    "Warframe": "Warframe"
+    "Warframe": "Warframe",
+    "Claws": "Klauen"
   },
   "Game: rarity and refinement": {
     "Common": "Gewöhnlich",
@@ -1260,11 +1268,11 @@
     "Uncommon": "Ungewöhnlich"
   },
   "Game: archon shards": {
-    "Amber": "Bernstein",
-    "Azure": "Azurblau",
+    "Amber": "Safrangelb",
+    "Azure": "Azurn",
     "Crimson": "Purpur",
     "Emerald": "Smaragd",
-    "Topaz": "Topas",
+    "Topaz": "Orange",
     "Violet": "Violett"
   }
 }

@@ -208,7 +208,11 @@
     "Leaves in {} · {} · {} items": "{} 후 떠남 · {} · 아이템 {}개",
     "Open Baro in World": "월드에서 바로 열기",
     "Subsumed": "흡수됨",
-    "Already obtained": "이미 획득"
+    "Already obtained": "이미 획득",
+    "Winter": "겨울",
+    "Spring": "봄",
+    "Summer": "여름",
+    "Fall": "가을"
   },
   "Inventory": {
     "Tax": "세금",
@@ -329,7 +333,9 @@
     "{} unpriced": "{}개 가격 없음",
     " · Viewing {}": " · {} 보는 중",
     "{} over {}": "{0} ({1} 대체)",
-    "Helminth: {}": "헬민스: {}"
+    "Helminth: {}": "헬민스: {}",
+    "{} Blueprint": "{} 설계도",
+    "{} Set": "{} 세트"
   },
   "Item window": {
     "Archon Shards": "집정관 샤드",
@@ -775,7 +781,8 @@
     "Basic": "기본형",
     "Adorned": "장식형",
     "Magnificent": "호화형",
-    "Perfect": "완벽형"
+    "Perfect": "완벽형",
+    "{} standing to rank {}": "{1}등급까지 {0} 평판"
   },
   "Market": {
     "48h avg": "48시간 평균",
@@ -1230,7 +1237,7 @@
     "Arcane": "아케인",
     "Arch-Gun": "아크윙 총기",
     "Arch-Melee": "아크윙 근접 무기",
-    "Archwing": "Archwing",
+    "Archwing": "아크윙",
     "Blueprint": "설계도",
     "Companion": "동료",
     "Companion Weapon": "동료 무기",
@@ -1248,7 +1255,8 @@
     "Relic": "성유물",
     "Resource": "자원",
     "Secondary": "보조무기",
-    "Warframe": "워프레임"
+    "Warframe": "워프레임",
+    "Claws": "발톱"
   },
   "Game: rarity and refinement": {
     "Common": "일반",
@@ -1260,11 +1268,11 @@
     "Uncommon": "언커먼"
   },
   "Game: archon shards": {
-    "Amber": "호박",
-    "Azure": "하늘",
-    "Crimson": "진홍",
-    "Emerald": "심록",
+    "Amber": "황색",
+    "Azure": "청색",
+    "Crimson": "적색",
+    "Emerald": "녹색",
     "Topaz": "황옥",
-    "Violet": "보라"
+    "Violet": "자색"
   }
 }

@@ -29,6 +29,7 @@ use fluffyframe_core::services::wfm_client::Session;
 use fluffyframe_core::services::wfm_orders::{NewOrder, Order, TopOrders};
 use fluffyframe_core::services::wfm_riven_search::{RivenAuction, RivenWeapons};
 use fluffyframe_core::services::wfm_stats_price::{Price, PriceCache};
+use fluffyframe_core::services::wfcd_text::GameText;
 use fluffyframe_core::services::world_state::WorldState;
 
 pub use data_worker::DataCmd;
@@ -53,6 +54,8 @@ pub enum Event {
     Inventory(Arc<Inventory>),
     Helper(HelperStatus),
     World(Arc<WorldState>),
+    /// WFCD's game text for interface language `code`; None when it has none.
+    GameText { code: String, text: Option<Arc<GameText>> },
     Arbi(Arc<ArbiSchedule>),
     Drops(Arc<DropIndex>),
     /// The user's warframe.market status (None: signed out or unknown).

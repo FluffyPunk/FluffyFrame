@@ -87,16 +87,22 @@ impl Catalog {
         self.items.is_empty()
     }
 
-    pub fn search(&self, query: &str, limit: usize) -> Vec<&CatalogItem> {
+    /// Items whose name, or its `shown` form (the interface language's), contains `query`.
+    pub fn search(&self, query: &str, limit: usize, shown: impl Fn(&str) -> String) -> Vec<&CatalogItem> {
         let q = query.trim().to_lowercase();
         if q.len() < 2 {
             return Vec::new();
         }
-        let mut hits: Vec<&CatalogItem> =
-            self.items.iter().filter(|i| i.name.to_lowercase().contains(&q)).collect();
-        hits.sort_by_key(|i| (!i.name.to_lowercase().starts_with(&q), i.name.len()));
-        hits.truncate(limit);
-        hits
+        let mut hits: Vec<(&CatalogItem, bool)> = self
+            .items
+            .iter()
+            .filter_map(|i| {
+                let names = [i.name.to_lowercase(), shown(&i.name).to_lowercase()];
+                names.iter().any(|n| n.contains(&q)).then(|| (i, names.iter().any(|n| n.starts_with(&q))))
+            })
+            .collect();
+        hits.sort_by_key(|(i, prefix)| (!prefix, i.name.len()));
+        hits.into_iter().map(|(i, _)| i).take(limit).collect()
     }
 }
 

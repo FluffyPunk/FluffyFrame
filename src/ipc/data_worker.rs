@@ -16,10 +16,10 @@ use fluffyframe_core::services::weekly::{AcrithisStock, SpIncursions};
 use fluffyframe_core::services::world_state::{self, WorldState};
 use fluffyframe_core::services::bounty_cycle::{self, BountyBook};
 use fluffyframe_core::services::underframe::UnderframeData;
-use fluffyframe_core::services::{drop_data, market_blueprints, notifications, region_mastery, public_export, riven_good_rolls, update_check, wfm_catalog};
+use fluffyframe_core::services::{drop_data, wfcd_text, market_blueprints, notifications, region_mastery, public_export, riven_good_rolls, update_check, wfm_catalog};
 
 use super::{Emitter, Event, Shared, ToastKind};
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, tr_any, trf};
 
 pub enum DataCmd {
     RefreshWorld,
@@ -31,6 +31,8 @@ pub enum DataCmd {
     /// What each syndicate sells (see `syndicate_offers`).
     LoadSyndicateOffers,
     ReloadGameData,
+    /// Game text for the interface language (see `wfcd_text`), after it changed.
+    LoadGameText,
 }
 
 /// How often planet-cycle alerts are checked.
@@ -65,6 +67,28 @@ fn load_game_data(shared: &Shared, emitter: &Emitter) -> Option<Arc<ItemDb>> {
     }
 }
 
+/// Game text for the interface language: item names from DE's export in that
+/// language, then WFCD's world state text, minus what the fonts can't draw.
+fn load_game_text(shared: &Shared, emitter: &Emitter, db: &ItemDb) {
+    let code = shared.settings.read().unwrap().language.clone();
+    let items = public_export::export_language(&code).map(|lang| {
+        let local = public_export::load_names(lang);
+        db.translated_names(&local, |n| trf("{} Blueprint", &[&n]), |n| trf("{} Set", &[&n]))
+    });
+    let text = match (items, wfcd_text::load(&code, db)) {
+        (None, None) => None,
+        (items, world) => {
+            let mut text = items.unwrap_or_default();
+            for (key, value) in world.into_iter().flatten() {
+                text.entry(key).or_insert(value);
+            }
+            crate::theme::keep_drawable(&code, &mut text);
+            Some(Arc::new(text))
+        }
+    };
+    emitter.emit(Event::GameText { code, text });
+}
+
 fn check_update(emitter: &Emitter) {
     match update_check::newer_release() {
         Ok(Some(tag)) => emitter.emit(Event::UpdateAvailable(tag)),
@@ -78,6 +102,9 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<DataCmd>) {
     check_update(&emitter);
     let mut next_update = Instant::now() + UPDATE_CHECK;
     let mut db = load_game_data(&shared, &emitter);
+    if let Some(db) = &db {
+        load_game_text(&shared, &emitter, db);
+    }
 
     emitter.emit(Event::Loading(Some(tr("Loading warframe.market catalog…").into())));
     match wfm_catalog::load() {
@@ -154,8 +181,16 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<DataCmd>) {
             Ok(DataCmd::RefreshWorld) => next_world = Instant::now(),
             Ok(DataCmd::ReloadGameData) => {
                 db = load_game_data(&shared, &emitter).or(db);
+                if let Some(db) = &db {
+                    load_game_text(&shared, &emitter, db);
+                }
                 emitter.emit(Event::Loading(None));
                 next_world = Instant::now();
+            }
+            Ok(DataCmd::LoadGameText) => {
+                if let Some(db) = &db {
+                    load_game_text(&shared, &emitter, db);
+                }
             }
             Ok(DataCmd::LoadDrops) => {
                 emitter.emit(Event::Loading(Some(tr("Loading drop tables…").into())));
@@ -245,7 +280,7 @@ fn notify_arbitration(shared: &Shared, arbi: &ArbiSchedule, db: &ItemDb, notifie
         let mission = db.regions.get(&slot.node_id).map(|r| r.mission_type.clone()).unwrap_or_default();
         notifications::send(
             tr("Favorite arbitration"),
-            &trf("{} {} starts at {}", &[&db.node_label(&slot.node_id), &mission, &slot.start.with_timezone(&chrono::Local).format("%H:%M")]),
+            &trf("{} {} starts at {}", &[&crate::components::format::node(&db.node_label(&slot.node_id)), &tr_any(&mission), &slot.start.with_timezone(&chrono::Local).format("%H:%M")]),
         );
     }
 }
@@ -288,7 +323,7 @@ fn notify_fissures(shared: &Shared, ws: &WorldState, seen: &mut Option<HashSet<S
             if wanted && !previous.contains(&id) {
                 notifications::send(
                     tr("Void fissure"),
-                    &trf("{} {}{} on {}", &[&f.tier, &f.mission_type, &(if f.steel_path { tr(" (Steel Path)") } else { "" }), &f.node]),
+                    &trf("{} {}{} on {}", &[&tr_any(&f.tier), &tr_any(&f.mission_type), &(if f.steel_path { tr(" (Steel Path)") } else { "" }), &crate::components::format::node(&f.node)]),
                 );
             }
         }

@@ -208,7 +208,11 @@
     "Leaves in {} · {} · {} items": ["Поїде через {} · {} · {} предмет", "Поїде через {} · {} · {} предмети", "Поїде через {} · {} · {} предметів"],
     "Open Baro in World": "Відкрити Баро у Світі",
     "Subsumed": "Поглинуто",
-    "Already obtained": "Вже отримано"
+    "Already obtained": "Вже отримано",
+    "Winter": "Зима",
+    "Spring": "Весна",
+    "Summer": "Літо",
+    "Fall": "Осінь"
   },
   "Inventory": {
     "Tax": "Податок",
@@ -329,7 +333,9 @@
     "{} unpriced": "{} без ціни",
     " · Viewing {}": " · Перегляд {}",
     "{} over {}": "{} замість {}",
-    "Helminth: {}": "Гельмінт: {}"
+    "Helminth: {}": "Гельмінт: {}",
+    "{} Blueprint": "{} (креслення)",
+    "{} Set": "Набір {}"
   },
   "Item window": {
     "Archon Shards": "Уламки архонтів",
@@ -361,7 +367,7 @@
     "READY": "ГОТОВО",
     "READY TO CLAIM": "МОЖНА ЗАБРАТИ",
     "Reset": "Скинути",
-    "{} owned": "Є {}",
+    "{} owned": "Маєте {}",
     "×{} bp": "×{} кресл."
   },
   "Mastery": {
@@ -391,7 +397,7 @@
     "No unmastered items on this route.": "На цьому шляху немає неосвоєних предметів.",
     "Nothing here": "Тут порожньо",
     "Owned and not yet rank 30": "Є, але ще не 30 рангу",
-    "Owned: level it": "Є: прокачайте",
+    "Owned: level it": "Маєте: прокачайте",
     "Parts {}/{}": "Частини {}/{}",
     "Ready to claim": "Можна забрати",
     "Ready to claim, or craftable right now": "Можна забрати або скрафтити зараз",
@@ -775,7 +781,8 @@
     "Basic": "Звичайна",
     "Adorned": "Прикрашена",
     "Magnificent": "Чудова",
-    "Perfect": "Ідеально"
+    "Perfect": "Ідеально",
+    "{} standing to rank {}": "{} репутації до рангу {}"
   },
   "Market": {
     "48h avg": "Сер. 48 год",
@@ -1202,13 +1209,13 @@
     "Venus": "Венера",
     "Venus Proxima": "Проксима Венери",
     "Void": "Порожнеча",
-    "Zariman": "Зариман"
+    "Zariman": "Заримен"
   },
   "Game: syndicates": {
     "Arbiters of Hexis": "Арбітри Гексису",
-    "Cavia": "Кавія",
+    "Cavia": "Кавії",
     "Cephalon Simaris": "Цефалон Сімаріс",
-    "Cephalon Suda": "Цефалон Суда",
+    "Cephalon Suda": "Цефалонка Суда",
     "Entrati": "Ентраті",
     "Kahl's Garrison": "Гарнізон Кала",
     "Necraloid": "Некралойд",
@@ -1216,7 +1223,7 @@
     "Nightwave": "Нічна хвиля",
     "Ostrons": "Остронці",
     "Red Veil": "Багряна Вуаль",
-    "Solaris United": "Об'єднання Соляріс",
+    "Solaris United": "Солярійська єдність",
     "Steel Meridian": "Сталевий Меридіан",
     "The Hex": "«Прокльон»",
     "The Holdfasts": "Паланка",
@@ -1248,7 +1255,8 @@
     "Relic": "Реліквія",
     "Resource": "Ресурс",
     "Secondary": "Допоміжна",
-    "Warframe": "Ворфрейм"
+    "Warframe": "Ворфрейм",
+    "Claws": "Пазурі"
   },
   "Game: rarity and refinement": {
     "Common": "Звичайний",
@@ -1261,7 +1269,7 @@
   },
   "Game: archon shards": {
     "Amber": "Бурштиновий",
-    "Azure": "Лазуровий",
+    "Azure": "Блакитний",
     "Crimson": "Багряний",
     "Emerald": "Смарагдовий",
     "Topaz": "Топазовий",

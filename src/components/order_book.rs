@@ -11,7 +11,7 @@ use fluffyframe_core::services::wfm_stats_price::Variant;
 use crate::components::format::compact;
 use crate::components::price_chart::PriceChart;
 use crate::components::ui as kit;
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, tr_any, trf};
 use crate::ipc::{Backend, MarketCmd, PriceCmd};
 use crate::stores::AppState;
 use crate::theme::{self, *};
@@ -192,7 +192,7 @@ impl OrderBook {
                 });
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add(egui::Label::new(RichText::new(item.name).family(theme::body_strong()).size(14.0)).truncate());
+                    ui.add(egui::Label::new(RichText::new(tr_any(item.name)).family(theme::body_strong()).size(14.0)).truncate());
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
                         subtitle(ui, variant);
@@ -400,7 +400,7 @@ impl OrderBook {
         egui::Modal::new(egui::Id::unique("sell")).show(ui.ctx(), |ui| {
             ui.set_width(360.0);
             let verb = if draft.order_type == OrderType::Sell { tr("Sell") } else { tr("Buy") };
-            ui.label(RichText::new(format!("{verb} {}", draft.name)).font(FontId::new(22.0, theme::display_bold())));
+            ui.label(RichText::new(format!("{verb} {}", tr_any(&draft.name))).font(FontId::new(22.0, theme::display_bold())));
             if state.session.is_none() {
                 ui.label(tr("Sign in to warframe.market in the Market view first."));
                 cancel = ui.button(tr("Close")).clicked();

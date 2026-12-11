@@ -65,18 +65,18 @@ fn progress(title: i64, standing: i64, top: i64) -> (f32, String) {
             (frac, tr("Highest rank reached").into())
         } else {
             let need = (rank_start(title + 1) - standing).max(0) as u64;
-            (frac, format!("{} standing to rank {}", format::compact(need), title + 1))
+            (frac, trf("{} standing to rank {}", &[&format::compact(need), &(title + 1)]))
         }
     } else if title == 0 {
         let frac = (standing + 5_000) as f32 / 10_000.0;
-        (frac, format!("{} standing to rank 1", format::compact((5_000 - standing).max(0) as u64)))
+        (frac, trf("{} standing to rank {}", &[&format::compact((5_000 - standing).max(0) as u64), &1]))
     } else {
         // Negative ranks: the bar fills toward the next rank up.
         let idx = (-title) as usize; // 1 or 2
         let upper = NEG_FLOOR[idx - 1];
         let lower = NEG_FLOOR[idx.min(2)];
         let frac = if lower == upper { 0.0 } else { (standing - lower) as f32 / (upper - lower) as f32 };
-        (frac, format!("{} standing to rank {}", format::compact((upper - standing).max(0) as u64), title + 1))
+        (frac, trf("{} standing to rank {}", &[&format::compact((upper - standing).max(0) as u64), &(title + 1)]))
     }
 }
 
@@ -375,7 +375,7 @@ fn syndicate_details(ui: &mut Ui, tag: &str, info: Option<&SyndicateInfo>, curre
                 ui.add_sized(vec2(18.0, 16.0), egui::Label::new(RichText::new(r.level.to_string()).family(theme::body_strong()).color(color)));
                 ui.label(RichText::new(&r.title).size(12.5));
             });
-            let mut cost: Vec<String> = r.items.iter().map(|(name, n)| format!("{n} × {name}")).collect();
+            let mut cost: Vec<String> = r.items.iter().map(|(name, n)| format!("{n} × {}", tr_any(name))).collect();
             if r.credits > 0 {
                 cost.push(trf("{} credits", &[&format::int(u64::from(r.credits))]));
             }
@@ -415,7 +415,7 @@ fn trade_in_table(ui: &mut Ui, levels: Option<[&str; 3]>, items: &[&TradeIn]) {
     }
     for t in items {
         ui.horizontal(|ui| {
-            cell(ui, name_w, RichText::new(&t.name).size(12.5), false);
+            cell(ui, name_w, RichText::new(tr_any(&t.name)).size(12.5), false);
             for v in &t.standing {
                 cell(ui, col, RichText::new(format::int(u64::from(*v))).size(12.5).family(theme::body_strong()), true);
             }
@@ -439,14 +439,14 @@ fn offer_rows(ui: &mut Ui, state: &AppState, offers: &[&SyndicateOffer], clicked
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     let owned = state.owned(&o.unique_name) > 0 || state.mastered.contains(&o.unique_name);
-                    ui.label(RichText::new(&o.name).family(theme::body_strong()).color(if owned { POSITIVE() } else { TEXT() }));
+                    ui.label(RichText::new(tr_any(&o.name)).family(theme::body_strong()).color(if owned { POSITIVE() } else { TEXT() }));
                     if let Some((frame, ability)) = &o.augment {
-                        ui.label(RichText::new(trf("{} augment · {}", &[frame, ability])).size(11.5).color(ACCENT()));
+                        ui.label(RichText::new(trf("{} augment · {}", &[&tr_any(frame), &tr_any(ability)])).size(11.5).color(ACCENT()));
                     }
                 });
             },
             |ui| {
-                let currency = o.currency.as_deref().unwrap_or(tr("standing"));
+                let currency = o.currency.as_deref().map_or_else(|| tr("standing").to_string(), tr_any);
                 ui.label(RichText::new(currency).size(11.5).color(TEXT_MUTED()));
                 ui.label(RichText::new(format::int(u64::from(o.cost))).family(theme::body_strong()));
             },
@@ -566,7 +566,10 @@ impl SyndicatesView {
             let offers: Vec<&SyndicateOffer> = all
                 .for_tag(&tag)
                 .iter()
-                .filter(|o| q.is_empty() || o.name.to_lowercase().contains(&q) || o.augment.as_ref().is_some_and(|(w, a)| format!("{w} {a}").to_lowercase().contains(&q)))
+                .filter(|o| {
+                    format::name_matches(&q, &o.name)
+                        || o.augment.as_ref().is_some_and(|(w, a)| format::name_matches(&q, w) || format::name_matches(&q, a) || format!("{w} {a}").to_lowercase().contains(&q))
+                })
                 .collect();
             if offers.is_empty() {
                 kit::empty(ui, tr("Nothing to show"), tr("No offerings match."));

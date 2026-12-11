@@ -9,7 +9,7 @@ use crate::components::{archon, format, ui as kit, widgets};
 use crate::ipc::Backend;
 use crate::stores::AppState;
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, tr_any, trf};
 
 #[derive(Default)]
 pub struct ItemModal {
@@ -36,7 +36,7 @@ fn drops_section(ui: &mut Ui, state: &AppState, db: &ItemDb, unique: &str) {
         for (relic, rarity) in relics.iter().take(12) {
             ui.horizontal(|ui| {
                 kit::icon(ui, crate::assets::relic_icon(relic.era.label()), 18.0);
-                ui.label(&relic.name);
+                ui.label(format::relic(&relic.name));
                 kit::pill(ui, tr(rarity.label()), TEXT_SECONDARY());
                 if state.relic_vaulted(&relic.family) == Some(true) {
                     kit::pill(ui, tr("Vaulted"), NEGATIVE());
@@ -97,7 +97,7 @@ fn shards_section(ui: &mut Ui, state: &AppState, unique: &str) {
                     };
                 });
                 if let Some(s) = shard {
-                    ui.label(RichText::new(s.stat_label()).size(13.0).color(TEXT_SECONDARY()));
+                    ui.label(RichText::new(archon::shard_stat(s)).size(13.0).color(TEXT_SECONDARY()));
                 }
             });
             let y = ui.cursor().top() - 2.0;
@@ -117,7 +117,7 @@ fn tree(ui: &mut Ui, db: &ItemDb, counts: &std::collections::HashMap<&str, u64>,
     ui.horizontal(|ui| {
         ui.add_space(depth as f32 * 22.0);
         kit::remote_image(ui, db.image_url(unique).as_deref(), vec2(24.0, 24.0));
-        if ui.link(db.name(unique)).clicked() {
+        if ui.link(tr_any(&db.name(unique))).clicked() {
             *open = Some(unique.to_string());
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| kit::have_need(ui, have, need));
@@ -172,7 +172,7 @@ impl ItemModal {
             });
 
             if self.crafting_tree {
-                ui.label(RichText::new(&name).font(FontId::new(20.0, theme::display_bold())));
+                ui.label(RichText::new(tr_any(&name)).font(FontId::new(20.0, theme::display_bold())));
                 kit::caption(ui, tr("Crafting tree"));
                 egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
                     let result = db.recipes.get(&unique).map(|r| r.result_type.clone()).unwrap_or(unique.clone());
@@ -194,7 +194,7 @@ impl ItemModal {
                             kit::remote_image(ui, db.image_url(&unique).as_deref(), vec2(104.0, 104.0));
                         });
                         ui.vertical(|ui| {
-                            ui.label(RichText::new(&name).font(FontId::new(26.0, theme::display_bold())));
+                            ui.label(RichText::new(tr_any(&name)).font(FontId::new(26.0, theme::display_bold())));
                             ui.horizontal_wrapped(|ui| {
                                 if name.contains("Prime") {
                                     kit::pill(ui, tr("Prime"), ACCENT());
@@ -214,7 +214,7 @@ impl ItemModal {
                                     ui.label(RichText::new(tr(i.kind.label())).size(12.0).color(TEXT_MUTED()));
                                 }
                                 if let Some(p) = parent
-                                    && kit::ghost_button(ui, &trf("Part of {}", &[&db.name(&p)])).clicked()
+                                    && kit::ghost_button(ui, &trf("Part of {}", &[&tr_any(&db.name(&p))])).clicked()
                                 {
                                     open_next = Some(p);
                                 }
@@ -247,12 +247,18 @@ impl ItemModal {
                         }
                         rows.extend(r.ingredients.iter().map(|i| (i.item_type.clone(), i.count as u64)));
                         // "Gara Prime Chassis" reads "Chassis" under Gara Prime, sorted by that label.
-                        let prefix = format!("{name} ");
+                        let prefix = tr_any(&name);
                         let mut rows: Vec<(String, u64, String)> = rows
                             .into_iter()
                             .map(|(comp, need)| {
-                                let full = db.name(&comp);
-                                let label = full.strip_prefix(&prefix).map(str::to_string).unwrap_or(full);
+                                let full = tr_any(&db.name(&comp));
+                                // "Гара-прайм: каркас" under Гара-прайм reads "каркас" too.
+                                let label = full
+                                    .strip_prefix(&prefix)
+                                    .filter(|rest| rest.starts_with([':', ' ']))
+                                    .map(|rest| rest.trim_start_matches([':', ' ']))
+                                    .filter(|rest| !rest.is_empty())
+                                    .map_or_else(|| full.clone(), str::to_string);
                                 (comp, need, label)
                             })
                             .collect();
@@ -318,7 +324,7 @@ impl ItemModal {
                         ui.set_width(280.0);
                         ui.horizontal(|ui| {
                             kit::remote_image(ui, db.image_url(&comp).as_deref(), vec2(40.0, 40.0));
-                            ui.label(RichText::new(db.name(&comp)).font(FontId::new(17.0, theme::display_bold())));
+                            ui.label(RichText::new(tr_any(&db.name(&comp))).font(FontId::new(17.0, theme::display_bold())));
                         });
                         ui.horizontal(|ui| {
                             kit::plat(ui, state.price_of_unique(&comp), 13.0);

@@ -11,6 +11,9 @@
 //!   in the order of that language's [`Locale::plural`] rule.
 //! - [`tkey`]: marks text kept as data (a filter value, a table entry) that is
 //!   shown elsewhere with `tr(value)`, so it still gets translated.
+//! - [`tr_any`]: game text known only at run time (a node, a sortie modifier, an
+//!   item). It comes first from WFCD's world state data for the current language
+//!   ([`set_game_text`], loaded by the data worker), then from the locale file.
 //!
 //! A locale file groups its strings into sections by where they show ("Mastery",
 //! "Settings", "Game: mission types"…); "Common" holds those used in several
@@ -24,8 +27,10 @@
 
 use std::collections::HashMap;
 use std::fmt::Display;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock, RwLock};
+
+use fluffyframe_core::services::wfcd_text::GameText;
 
 pub struct Locale {
     /// Settings value ("uk").
@@ -98,6 +103,8 @@ enum Entry {
 
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 static TABLES: OnceLock<Vec<HashMap<String, Entry>>> = OnceLock::new();
+/// The current language's game text from WFCD, once the data worker has it.
+static GAME: RwLock<Option<Arc<GameText>>> = RwLock::new(None);
 
 /// Every (key, entry) of a locale file, through its sections.
 fn entries(map: serde_json::Map<String, serde_json::Value>, out: &mut Vec<(String, Entry)>) {
@@ -130,7 +137,25 @@ fn tables() -> &'static [HashMap<String, Entry>] {
 /// Switches the interface language; unknown codes fall back to English. The app
 /// goes through `theme::apply_language`, which also reorders the fonts.
 pub fn set_locale(code: &str) {
-    CURRENT.store(LOCALES.iter().position(|l| l.code == code).unwrap_or(0), Ordering::Relaxed);
+    let i = LOCALES.iter().position(|l| l.code == code).unwrap_or(0);
+    if CURRENT.swap(i, Ordering::Relaxed) != i {
+        // The old language's game text until the worker loads the new one.
+        *GAME.write().unwrap() = None;
+    }
+}
+
+/// Game text for language `code` (see `wfcd_text`); ignored when the interface
+/// has switched to another language since it was asked for.
+pub fn set_game_text(code: &str, text: Option<Arc<GameText>>) {
+    if code == current_code() {
+        *GAME.write().unwrap() = text;
+    }
+}
+
+/// WFCD's text for `key` in the current language: an English label, or a game
+/// path (an archon shard upgrade).
+pub fn game_text(key: &str) -> Option<String> {
+    GAME.read().unwrap().as_ref()?.get(key).cloned()
 }
 
 /// The current language's code ("en" until one is set).
@@ -158,13 +183,16 @@ pub fn tr(text: &'static str) -> &'static str {
     }
 }
 
-/// Text only known at run time (a mission type, a planet) in the current
-/// language, when a locale has it; its keys are listed with [`tkey`] (see
-/// `core_text`).
-pub fn tr_any(text: &str) -> &str {
+/// Text only known at run time (a mission type, a node, an item) in the current
+/// language: WFCD's game text, else the locale file (whose game keys are listed
+/// with [`tkey`] in `core_text`), else as given.
+pub fn tr_any(text: &str) -> String {
+    if let Some(t) = game_text(text) {
+        return t;
+    }
     match entry(text) {
-        Some((Entry::Text(t), _)) => t,
-        _ => text,
+        Some((Entry::Text(t), _)) => t.clone(),
+        _ => text.to_string(),
     }
 }
 
