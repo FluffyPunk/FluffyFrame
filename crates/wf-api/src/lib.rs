@@ -9,6 +9,11 @@
 //! is the same algorithm as its `gruzzleAuthz`, with the console output
 //! replaced by a typed [`ApiError`] whose [`ApiError::exit_code`] matches the
 //! original tool's exit codes, so callers can tell the failure modes apart.
+//! It adds one fallback: since game build 2026.12.08.23.26 the `?accountId=`
+//! query only lives in the buffer of a request in flight, so it is usually gone
+//! by the time we scan, but the response of `login.php`, which holds the same
+//! account id and the nonce the game sends, stays in memory for the session
+//! (the same fix as WFHelper's `gameMemoryAuthz.ts`).
 
 mod process;
 
@@ -23,6 +28,15 @@ pub const PROCESS_NAMES: [&str; 2] = ["Warframe.x64.exe", "Warframe.x64.ex"];
 const PATTERN: &[u8; 11] = b"?accountId=";
 const ACCOUNT_ID_LEN: usize = 24;
 const NONCE_PREFIX: &[u8; 7] = b"&nonce=";
+/// Fields of the login response: `…"Nonce":<digits>,"BuildLabel":"…`, with
+/// `"id":"<account id>"` nearby. The `BuildLabel` tail tells it apart from
+/// other JSON with a `Nonce` key.
+const LOGIN_NONCE: &[u8; 8] = b"\"Nonce\":";
+const LOGIN_NONCE_TAIL: &[u8; 15] = b",\"BuildLabel\":\"";
+const LOGIN_ID: &[u8; 6] = b"\"id\":\"";
+/// How far from `"Nonce"` the `"id"` of the same response is looked for
+/// (it was ~750 bytes after it in build 2026.12.08).
+const LOGIN_WINDOW: usize = 8 * 1024;
 /// See wf-api-rust: a single structurally valid occurrence is enough.
 const REQUIRED_CONFIRMATIONS: u32 = 1;
 /// Inventory hosts, tried in order.
@@ -118,13 +132,51 @@ pub fn open_game() -> Result<ProcessHandle, ApiError> {
     Ok(handle)
 }
 
-/// Scans every readable region for the auth string (wf-api-rust's `gruzzleAuthz`).
+/// The account id and nonce from a login response in `data`. The id is looked
+/// for after the nonce first, then before it, never across a NUL byte (the end
+/// of that response's buffer).
+fn login_authz(data: &[u8]) -> Option<Authz> {
+    memchr::memmem::find_iter(data, LOGIN_NONCE).find_map(|nonce_at| {
+        let digits_at = nonce_at + LOGIN_NONCE.len();
+        let digits = data[digits_at..].iter().take_while(|b| b.is_ascii_digit()).count();
+        let tail_at = digits_at + digits;
+        if digits == 0 || !data[tail_at..].starts_with(LOGIN_NONCE_TAIL) {
+            return None;
+        }
+        let account_id_at = |at: usize| {
+            data.get(at..at + ACCOUNT_ID_LEN + 1)
+                .is_some_and(|v| is_plausible_account_id(&v[..ACCOUNT_ID_LEN]) && v[ACCOUNT_ID_LEN] == b'"')
+        };
+        let after = &data[tail_at..(tail_at + LOGIN_WINDOW).min(data.len())];
+        let after = &after[..memchr::memchr(0, after).unwrap_or(after.len())];
+        let before = &data[nonce_at.saturating_sub(LOGIN_WINDOW)..nonce_at];
+        let before_start = nonce_at - before.len() + memchr::memrchr(0, before).map_or(0, |nul| nul + 1);
+        let id_at = memchr::memmem::find_iter(after, LOGIN_ID)
+            .map(|offset| tail_at + offset + LOGIN_ID.len())
+            .find(|&at| account_id_at(at))
+            .or_else(|| {
+                memchr::memmem::rfind_iter(&data[before_start..nonce_at], LOGIN_ID)
+                    .map(|offset| before_start + offset + LOGIN_ID.len())
+                    .find(|&at| account_id_at(at))
+            })?;
+        let id = std::str::from_utf8(&data[id_at..id_at + ACCOUNT_ID_LEN]).ok()?.to_ascii_lowercase();
+        let nonce = std::str::from_utf8(&data[digits_at..tail_at]).ok()?;
+        Some(Authz(format!("?accountId={id}&nonce={nonce}")))
+    })
+}
+
+/// Scans every readable region for the auth string (wf-api-rust's `gruzzleAuthz`),
+/// falling back to the login response when no request string is left in memory.
 pub fn find_authz(handle: &mut ProcessHandle) -> Result<Authz, ApiError> {
     let mut candidates: std::collections::HashMap<String, u32> = Default::default();
+    let mut from_login = None;
     for region in handle.regions() {
         let Some(data) = handle.read_vec(region.base, region.size) else {
             continue;
         };
+        if from_login.is_none() {
+            from_login = login_authz(&data);
+        }
         for match_offset in memchr::memmem::find_iter(&data, PATTERN) {
             let account_id_addr = region.base + match_offset + PATTERN.len();
             let Some(account_id_bytes) = handle.read_vec(account_id_addr, ACCOUNT_ID_LEN) else {
@@ -157,7 +209,7 @@ pub fn find_authz(handle: &mut ProcessHandle) -> Result<Authz, ApiError> {
             }
         }
     }
-    Err(ApiError::TokenNotFound)
+    from_login.ok_or(ApiError::TokenNotFound)
 }
 
 /// Downloads `inventory.php` with the given auth string. Returns the raw JSON text,
@@ -202,6 +254,27 @@ mod tests {
     #[test]
     fn plausible_account_id_rejects_template_string_leftovers() {
         assert!(!is_plausible_account_id(b"&squadCount={\"nonce\":\"%s"));
+    }
+
+    /// A login response, assembled at run time so the self-scan test below
+    /// doesn't find it in the test binary's data.
+    fn login(before: &str, nonce: &str, after: &str) -> Vec<u8> {
+        [before, "\"Nonce\":", nonce, ",\"BuildLabel\":\"2026.12.08\"", after].concat().into_bytes()
+    }
+
+    #[test]
+    fn login_authz_reads_the_login_response() {
+        let id = ["0123456789ABCDEF", "01234567"].concat();
+        let expected = Some(Authz(format!("?accountId={}&nonce=42", id.to_lowercase())));
+        // The id after the nonce wins over one before it.
+        let other = ["fedcba9876543210", "fedcba98"].concat();
+        assert_eq!(login_authz(&login(&format!("{{\"id\":\"{other}\""), "42", &format!(",\"id\":\"{id}\"}}"))), expected);
+        // Before it, when there's none after.
+        assert_eq!(login_authz(&login(&format!("{{\"id\":\"{id}\","), "42", "}")), expected);
+        // Not across a NUL, nor from other JSON with a "Nonce" key, nor with an id that isn't 24 hex.
+        assert_eq!(login_authz(&login("{", "42", &format!("}}\0{{\"id\":\"{id}\"}}"))), None);
+        assert_eq!(login_authz(format!("{{\"id\":\"{id}\",\"Nonce\":42}}").as_bytes()), None);
+        assert_eq!(login_authz(&login("{", "42", ",\"id\":\"not-an-account-id-at-all!\"}")), None);
     }
 
     #[test]

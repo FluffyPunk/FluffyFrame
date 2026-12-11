@@ -78,13 +78,6 @@ pub struct HelperStatus {
     pub last_error: Option<String>,
 }
 
-/// One full read: scan the game, download, persist the snapshot.
-pub fn run_once(logged_in: bool) -> Result<Inventory, (RunFailure, String)> {
-    let started = Instant::now();
-    let text = wf_api::fetch_inventory().map_err(|e| (RunFailure::from_error(&e, logged_in), e.to_string()))?;
-    finish(&text, started)
-}
-
 /// A read reusing the auth string an earlier one found (`authz`): scanning
 /// the game's memory is most of a read, the download alone is quick. A stale
 /// string (the game logged in again) fails the download or isn't answered

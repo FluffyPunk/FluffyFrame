@@ -94,7 +94,9 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<InventoryCmd>) {
     // First change since the last read, while a change-triggered read is pending.
     let mut changed_since: Option<Instant> = None;
     let mut cycle: Option<CycleWatch> = None;
-    // The auth string the last cycle read found, for the next ones.
+    // The auth string the last read found, for the next ones. The game keeps it
+    // in memory only around its own API calls, so a fresh scan once it has gone
+    // quiet finds nothing, while the found string stays valid for the session.
     let mut authz = None;
     // When the last game read landed and whether it showed a pending roll.
     let mut last_read: Option<(Instant, bool)> = None;
@@ -174,26 +176,22 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<InventoryCmd>) {
         emitter.emit(Event::Helper(status.clone()));
         let logged_in = shared.logged_in.load(Ordering::Relaxed);
         let quiet = cycle.is_some();
-        let result = match cycle.as_mut() {
-            Some(watch) => {
-                watch.tries_left -= 1;
-                let result = api_helper_runner::run_reusing(&mut authz, logged_in);
-                if let Ok(inv) = &result
-                    && !watch.shows(inv)
-                    && watch.tries_left > 0
-                {
-                    // DE hasn't saved it yet: look again shortly.
-                    log::info!("riven cycle not in the inventory yet ({} of {CYCLE_TRIES} reads)", CYCLE_TRIES - watch.tries_left);
-                    status.running = false;
-                    emitter.emit(Event::Helper(status.clone()));
-                    next_run = Instant::now() + CYCLE_RETRY;
-                    continue;
-                }
-                cycle = None;
-                result
+        let result = api_helper_runner::run_reusing(&mut authz, logged_in);
+        if let Some(watch) = cycle.as_mut() {
+            watch.tries_left -= 1;
+            if let Ok(inv) = &result
+                && !watch.shows(inv)
+                && watch.tries_left > 0
+            {
+                // DE hasn't saved it yet: look again shortly.
+                log::info!("riven cycle not in the inventory yet ({} of {CYCLE_TRIES} reads)", CYCLE_TRIES - watch.tries_left);
+                status.running = false;
+                emitter.emit(Event::Helper(status.clone()));
+                next_run = Instant::now() + CYCLE_RETRY;
+                continue;
             }
-            None => api_helper_runner::run_once(logged_in),
-        };
+            cycle = None;
+        }
         status.running = false;
         status.last_run = Some(Utc::now());
         let outcome = match result {
