@@ -262,7 +262,9 @@ mod tests {
         [before, "\"Nonce\":", nonce, ",\"BuildLabel\":\"2026.12.08\"", after].concat().into_bytes()
     }
 
-    #[test]
+    /// Run by the self-scan test once its scan is done: these checks leave
+    /// `?accountId=` strings on the heap (freed memory isn't wiped), which a scan
+    /// running in parallel or later in this process would find instead of its own.
     fn login_authz_reads_the_login_response() {
         let id = ["0123456789ABCDEF", "01234567"].concat();
         let expected = Some(Authz(format!("?accountId={}&nonce=42", id.to_lowercase())));
@@ -278,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn find_authz_succeeds_on_a_single_valid_occurrence() {
+    fn find_authz_succeeds_on_a_single_valid_occurrence_and_reads_the_login_response() {
         // The token is assembled on the heap rather than kept as a static literal:
         // `#[used]` only keeps a static in the object file, and MSVC's linker
         // (`/OPT:REF`) still drops it, leaving nothing to find on Windows. No piece
@@ -309,5 +311,7 @@ mod tests {
         let expected = format!("?account{}={id}&nonce={}", "Id", 123_456_789);
         assert_eq!(authz.0, expected);
         assert_eq!(authz.account_id(), Some(id.as_str()));
+
+        login_authz_reads_the_login_response();
     }
 }
