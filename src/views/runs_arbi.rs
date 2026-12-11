@@ -10,7 +10,7 @@ use fluffyframe_core::services::item_database::ItemDb;
 
 use crate::arbi_overlay::run_name;
 use crate::components::{format, ui as kit};
-use crate::i18n::{tr, trf, trn};
+use crate::i18n::{tr, tr_any, trf, trn};
 use crate::ipc::{Backend, LogCmd};
 use crate::theme::{self, *};
 
@@ -85,7 +85,7 @@ fn header(ui: &mut Ui, run: &ArbiRecord, db: Option<&ItemDb>) {
     let region = db.and_then(|db| db.regions.get(&run.node));
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
-            let title = region.map_or_else(|| run_name(run.name.as_deref(), &run.node, db), |r| r.name.clone());
+            let title = region.map_or_else(|| run_name(run.name.as_deref(), &run.node, db), |r| tr_any(&r.name));
             ui.label(RichText::new(title).font(FontId::new(30.0, theme::display_bold())).color(TEXT()));
             ui.horizontal_wrapped(|ui| {
                 if let Some(r) = region {

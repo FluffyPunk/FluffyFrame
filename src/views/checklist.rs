@@ -18,7 +18,7 @@ use crate::components::{format, ui as kit, widgets};
 use crate::ipc::Backend;
 use crate::stores::{self, AppState};
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf, trn};
+use crate::i18n::{tr, tr_any, trf, trn};
 
 /// Ticks done for `id` in the period ending at `period`.
 pub fn progress(s: &Settings, id: &str, period: Option<DateTime<Utc>>) -> u32 {
@@ -174,9 +174,9 @@ fn task_body(ui: &mut Ui, state: &AppState, ws: &WorldState, id: &str, now: Date
     match id {
         "sortie" => {
             let Some(x) = &ws.sortie else { return };
-            note(ui, &trf("Boss: {}", &[&x.boss]));
+            note(ui, &trf("Boss: {}", &[&tr_any(&x.boss)]));
             for m in &x.missions {
-                let parts = [crate::i18n::tr_any(&m.mission_type).to_string(), format::node(&m.node), m.modifier.clone()];
+                let parts = [tr_any(&m.mission_type), format::node(&m.node), tr_any(&m.modifier)];
                 note(ui, &parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · "));
             }
         }
@@ -196,13 +196,13 @@ fn task_body(ui: &mut Ui, state: &AppState, ws: &WorldState, id: &str, now: Date
         "archonHunt" => {
             let Some(x) = &ws.archon_hunt else { return };
             let shard = world_state::archon_shard(&x.boss);
-            note(ui, &trf("Boss: {} - {} Archon Shard this week", &[&x.boss, &crate::i18n::tr_any(shard)]));
+            note(ui, &trf("Boss: {} - {} Archon Shard this week", &[&tr_any(&x.boss), &tr_any(shard)]));
             for m in &x.missions {
-                note(ui, &format!("{} · {}", crate::i18n::tr_any(&m.mission_type), format::node(&m.node)));
+                note(ui, &format!("{} · {}", tr_any(&m.mission_type), format::node(&m.node)));
             }
         }
-        "circuitNormal" => note(ui, &ws.circuit.as_ref().map(|c| c.normal.join(", ")).unwrap_or_default()),
-        "circuitSteelPath" => note(ui, &ws.circuit.as_ref().map(|c| c.steel_path.join(", ")).unwrap_or_default()),
+        "circuitNormal" => note(ui, &ws.circuit.as_ref().map(|c| names(&c.normal)).unwrap_or_default()),
+        "circuitSteelPath" => note(ui, &ws.circuit.as_ref().map(|c| names(&c.steel_path)).unwrap_or_default()),
         "deepArchimedea" | "temporalArchimedea" => match ws.archimedea.iter().find(|a| a.temporal == (id == "temporalArchimedea")) {
             Some(a) => archimedea(ui, a),
             None => note(ui, tr("Not in the world state this week.")),
@@ -215,7 +215,7 @@ fn task_body(ui: &mut Ui, state: &AppState, ws: &WorldState, id: &str, now: Date
                     .id_salt("descendia-floors")
                     .show(ui, |ui| {
                         for (floor, kind, challenge) in &d.floors {
-                            note(ui, &format!("{floor}. {kind} · {challenge}"));
+                            note(ui, &format!("{floor}. {} · {}", tr_any(kind), tr_any(challenge)));
                         }
                     });
             }
@@ -223,7 +223,7 @@ fn task_body(ui: &mut Ui, state: &AppState, ws: &WorldState, id: &str, now: Date
         },
         "calendar1999" => {
             if let Some(c) = &ws.calendar {
-                note(ui, &trn("{} season · {} reward day", "{} season · {} reward days", c.rewards.len() as u64, &[&crate::i18n::tr_any(&c.season), &c.rewards.len()]));
+                note(ui, &trn("{} season · {} reward day", "{} season · {} reward days", c.rewards.len() as u64, &[&tr_any(&c.season), &c.rewards.len()]));
             }
         }
         "ayatanHunt" => note(ui, &trf("This week: {}", &[&weekly::maroo_sculpture(now).0])),
@@ -269,7 +269,7 @@ fn syndicate_standing(ui: &mut Ui, state: &AppState) {
         .daily_standing_by_syndicate
         .iter()
         .filter(|(tag, _)| !matches!(tag.as_str(), "ConclaveSyndicate" | "LibrarySyndicate"))
-        .map(|(tag, left)| (crate::i18n::tr_any(&game_tables::syndicate_label(tag)).to_string(), *left))
+        .map(|(tag, left)| (tr_any(&game_tables::syndicate_label(tag)), *left))
         .collect();
     own.sort();
     let open: i64 = own.iter().map(|(_, l)| (*l).max(0)).sum();
@@ -285,15 +285,20 @@ fn syndicate_standing(ui: &mut Ui, state: &AppState) {
         });
 }
 
+/// Game names in the interface language, comma-separated.
+fn names(list: &[String]) -> String {
+    list.iter().map(|n| tr_any(n)).collect::<Vec<_>>().join(", ")
+}
+
 fn archimedea(ui: &mut Ui, a: &Archimedea) {
     for m in &a.missions {
-        ui.label(RichText::new(format!("{} · {}", crate::i18n::tr_any(&m.mission_type), m.deviation)).size(12.5).family(theme::body_strong()));
+        ui.label(RichText::new(format!("{} · {}", tr_any(&m.mission_type), tr_any(&m.deviation))).size(12.5).family(theme::body_strong()));
         if !m.risks.is_empty() {
-            ui.label(RichText::new(m.risks.join(", ")).size(11.5).color(TEXT_MUTED()));
+            ui.label(RichText::new(names(&m.risks)).size(11.5).color(TEXT_MUTED()));
         }
     }
     if !a.personal.is_empty() {
-        ui.label(RichText::new(trf("Personal: {}", &[&a.personal.join(", ")])).size(11.5).color(TEXT_MUTED()));
+        ui.label(RichText::new(trf("Personal: {}", &[&names(&a.personal)])).size(11.5).color(TEXT_MUTED()));
     }
 }
 
@@ -314,7 +319,7 @@ fn vendor_body(ui: &mut Ui, state: &AppState, ws: &WorldState, id: &str, now: Da
     let offers: &[Offer] = match id {
         "teshin" => {
             if let Some(t) = &ws.steel_path {
-                let essence = state.db.as_ref().map(|d| d.name(weekly::STEEL_ESSENCE)).unwrap_or_default();
+                let essence = state.db.as_ref().map(|d| tr_any(&d.name(weekly::STEEL_ESSENCE))).unwrap_or_default();
                 offer_line(ui, state, None, t.reward, &format!("{} {essence}", t.cost), &trn("{} per week", "{} per week", 1, &[&1]));
             }
             std::slice::from_ref(&weekly::TESHIN_KUVA)
@@ -402,7 +407,7 @@ pub fn vendors(ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState
 
 /// An offer: icon, name, then "cost currency · limit".
 fn offer_row(ui: &mut Ui, state: &AppState, o: &Offer) {
-    let currency = state.db.as_ref().map(|d| d.name(o.currency)).unwrap_or_default();
+    let currency = state.db.as_ref().map(|d| tr_any(&d.name(o.currency))).unwrap_or_default();
     let cost = if o.weekly_limit > 1 { trf("{} {} each", &[&o.cost, &currency]) } else { format!("{} {}", o.cost, currency) };
     let limit = trn("{} per week", "{} per week", o.weekly_limit as u64, &[&o.weekly_limit]);
     offer_line(ui, state, o.icon, o.name, &cost, &limit);
@@ -413,7 +418,7 @@ fn offer_line(ui: &mut Ui, state: &AppState, icon: Option<&str>, name: &str, cos
         widgets::item_icon(ui, state, icon, 28.0);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            ui.label(RichText::new(name).family(theme::body_strong()));
+            ui.label(RichText::new(tr_any(name)).family(theme::body_strong()));
             ui.label(RichText::new(format!("{cost} · {limit}")).size(11.5).color(TEXT_MUTED()));
         });
     });

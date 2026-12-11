@@ -10,7 +10,7 @@ use crate::components::{format, ui as kit, widgets};
 use crate::ipc::{Backend, DataCmd};
 use crate::stores::AppState;
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf, trn};
+use crate::i18n::{tr, tr_any, trf, trn};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Mode {
@@ -78,12 +78,12 @@ impl WikiView {
                         });
                         return;
                     }
-                    for item in db.search(&self.search, 60) {
+                    for item in db.search(&self.search, 60, tr_any) {
                         let resp = kit::raised(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
                                 kit::remote_image(ui, db.image_url(&item.unique_name).as_deref(), vec2(32.0, 32.0));
-                                ui.label(RichText::new(&item.name).family(theme::body_strong()));
+                                ui.label(RichText::new(tr_any(&item.name)).family(theme::body_strong()));
                                 ui.label(RichText::new(tr(item.kind.label())).size(12.0).color(TEXT_MUTED()));
                                 if let Some(drops) = &state.drops {
                                     let n = drops.lookup(&item.name).len();
@@ -151,7 +151,7 @@ impl WikiView {
                     kit::remote_image(ui, db.image_url(unique).as_deref(), vec2(84.0, 84.0));
                 });
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(&item.name).font(FontId::new(26.0, theme::display_bold())));
+                    ui.label(RichText::new(tr_any(&item.name)).font(FontId::new(26.0, theme::display_bold())));
                     ui.horizontal(|ui| {
                         kit::pill(ui, tr(item.kind.label()), TEXT_SECONDARY());
                         if state.rows.iter().any(|r| r.unique_name == unique && r.vaulted) {
@@ -201,7 +201,7 @@ impl WikiView {
                     for ing in &recipe.ingredients {
                         ui.horizontal(|ui| {
                             kit::remote_image(ui, db.image_url(&ing.item_type).as_deref(), vec2(26.0, 26.0));
-                            if ui.link(db.name(&ing.item_type)).clicked() {
+                            if ui.link(tr_any(&db.name(&ing.item_type))).clicked() {
                                 self.selected = Some(ing.item_type.clone());
                                 state.request_prices_for(backend, [ing.item_type.clone()]);
                             }
@@ -222,7 +222,7 @@ impl WikiView {
                     for (relic, rarity) in &relics {
                         ui.horizontal(|ui| {
                             kit::icon(ui, crate::assets::relic_icon(relic.era.label()), 20.0);
-                            ui.label(&relic.name);
+                            ui.label(format::relic(&relic.name));
                             kit::pill(ui, tr(rarity.label()), TEXT_SECONDARY());
                             if state.relic_vaulted(&relic.family) == Some(true) {
                                 kit::pill(ui, tr("Vaulted"), NEGATIVE());

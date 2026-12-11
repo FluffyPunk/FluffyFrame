@@ -15,7 +15,7 @@ use crate::components::{format, ui as kit};
 use crate::stores::AppState;
 use crate::stores::derived::{DataKey, Derived};
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf, trn, tkey};
+use crate::i18n::{tr, tr_any, trf, trn, tkey};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
@@ -268,7 +268,7 @@ impl MasteryView {
         // Every card is as tall as the longest set's, so rows line up; taken
         // before the search so cards don't resize while typing.
         let max_parts = all.iter().map(|s| s.parts.len()).max().unwrap_or(0);
-        let sets: Vec<&full_sets::FullSet> = all.iter().filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q)).collect();
+        let sets: Vec<&full_sets::FullSet> = all.iter().filter(|s| format::name_matches(&q, &s.name)).collect();
         if sets.is_empty() {
             kit::empty(ui, tr("No prime sets in progress"), tr("Own any part of a prime set you haven't built to track it here."));
             return;
@@ -283,7 +283,7 @@ impl MasteryView {
                             ui.horizontal(|ui| {
                                 kit::remote_image(ui, db.image_url(&set.result).as_deref(), vec2(40.0, 40.0));
                                 ui.vertical(|ui| {
-                                    ui.add(egui::Label::new(RichText::new(db.name(&set.result)).family(theme::body_strong())).truncate());
+                                    ui.add(egui::Label::new(RichText::new(tr_any(&db.name(&set.result))).family(theme::body_strong())).truncate());
                                     let done = have(set);
                                     let color = if done == set.parts.len() { POSITIVE() } else { TEXT_MUTED() };
                                     ui.label(RichText::new(trf("{}/{} parts", &[&done, &set.parts.len()])).size(12.0).color(color));
@@ -293,7 +293,7 @@ impl MasteryView {
                                 let ok = p.owned >= p.needed;
                                 let mark = if ok { "✓" } else { "✗" };
                                 let count = if p.needed > 1 { format!(" ({}/{})", p.owned.min(p.needed), p.needed) } else { String::new() };
-                                let text = RichText::new(format!("{mark} {}{count}", p.name)).size(12.5).color(if ok { TEXT_SECONDARY() } else { NEGATIVE() });
+                                let text = RichText::new(format!("{mark} {}{count}", tr_any(&p.name))).size(12.5).color(if ok { TEXT_SECONDARY() } else { NEGATIVE() });
                                 ui.add(egui::Label::new(text).truncate());
                             }
                             for _ in set.parts.len()..max_parts {
@@ -383,7 +383,7 @@ impl MasteryView {
         let shown: Vec<&MasteryRow> = rows
             .iter()
             .filter(|r| self.group.is_none_or(|g| GROUPS.iter().any(|(l, k)| *l == g && k.contains(&r.kind))))
-            .filter(|r| q.is_empty() || r.name.to_lowercase().contains(&q))
+            .filter(|r| format::name_matches(&q, &r.name))
             .filter(|r| match self.status {
                 Status::All => true,
                 Status::Mastered => r.mastered,
@@ -417,7 +417,7 @@ impl MasteryView {
                                 ui.painter().text(c, egui::Align2::CENTER_CENTER, "M", FontId::new(9.5, theme::body_strong()), POSITIVE());
                             }
                             egui::Frame::new().inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
-                                ui.add(egui::Label::new(RichText::new(&r.name).family(theme::body_strong())).truncate());
+                                ui.add(egui::Label::new(RichText::new(tr_any(&r.name)).family(theme::body_strong())).truncate());
                                 ui.label(RichText::new(tr(r.kind.label())).size(11.5).color(TEXT_MUTED()));
                                 let color = if r.mastered { POSITIVE() } else if r.level > 0 { WARNING() } else { TEXT_MUTED() };
                                 kit::progress(ui, r.level as f32 / r.max_level.max(1) as f32, color, 3.0);
@@ -482,10 +482,10 @@ impl MasteryView {
                                 kit::paint_image_fit(ui, &url, egui::Rect::from_center_size(well.center(), vec2(72.0, 72.0)));
                             }
                             egui::Frame::new().inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
-                                ui.add(egui::Label::new(RichText::new(&r.name).family(theme::body_strong())).truncate());
+                                ui.add(egui::Label::new(RichText::new(tr_any(&r.name)).family(theme::body_strong())).truncate());
                                 ui.spacing_mut().item_spacing.y = 1.0;
                                 for weapon in &r.installed_on {
-                                    let text = format!("• {}", db.name(weapon));
+                                    let text = format!("• {}", tr_any(&db.name(weapon)));
                                     ui.add(egui::Label::new(RichText::new(text).size(11.5).color(ACCENT())).truncate());
                                 }
                                 if r.unused > 0 {
@@ -569,22 +569,32 @@ fn recommendation(ui: &mut Ui, r: &MasteryRow, image: Option<&str>) -> egui::Res
                 egui::Frame::new().fill(BG_WELL()).corner_radius(RADIUS_MD()).show(ui, |ui| {
                     kit::remote_image(ui, image, vec2(52.0, 52.0));
                 });
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(&r.name).family(theme::body_strong()).size(15.0));
-                        if r.mastery_req > 0 {
-                            kit::pill(ui, &trf("MR {}", &[&r.mastery_req]), TEXT_SECONDARY());
-                        }
-                    });
-                    ui.label(RichText::new(format!("{} · {}", tr(r.kind.label()), tr(r.source.label()))).size(12.0).color(TEXT_SECONDARY()));
-                    let progress = match (r.source, r.parts) {
-                        (Source::Owned | Source::ReadyToClaim, _) | (_, None) => trf("Level {}/{}", &[&r.level, &r.max_level]),
-                        (_, Some((have, total))) => trf("Parts {}/{}", &[&have, &total]),
-                    };
-                    ui.label(RichText::new(progress).size(12.0).color(TEXT_MUTED()));
-                });
+                // The XP first, so the text left of it truncates instead of running under it.
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(RichText::new(trf("+{} XP", &[&(format::int(remaining_xp(r)))])).family(theme::body_strong()).color(ACCENT()));
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                let mr = (r.mastery_req > 0).then(|| trf("MR {}", &[&r.mastery_req]));
+                                // Room for the MR pill, which would otherwise run under the XP.
+                                let room = ui.available_width() - if mr.is_some() { 48.0 } else { 0.0 };
+                                ui.scope(|ui| {
+                                    ui.set_max_width(room.max(40.0));
+                                    ui.add(egui::Label::new(RichText::new(tr_any(&r.name)).family(theme::body_strong()).size(15.0)).truncate());
+                                });
+                                if let Some(mr) = mr {
+                                    kit::pill(ui, &mr, TEXT_SECONDARY());
+                                }
+                            });
+                            let sub = format!("{} · {}", tr(r.kind.label()), tr(r.source.label()));
+                            ui.add(egui::Label::new(RichText::new(sub).size(12.0).color(TEXT_SECONDARY())).truncate());
+                            let progress = match (r.source, r.parts) {
+                                (Source::Owned | Source::ReadyToClaim, _) | (_, None) => trf("Level {}/{}", &[&r.level, &r.max_level]),
+                                (_, Some((have, total))) => trf("Parts {}/{}", &[&have, &total]),
+                            };
+                            ui.add(egui::Label::new(RichText::new(progress).size(12.0).color(TEXT_MUTED())).truncate());
+                        });
+                    });
                 });
             });
         })

@@ -77,7 +77,7 @@ impl ArbiView {
                                 });
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     let faction = r.map(|r| r.faction.as_str()).unwrap_or("");
-                                    ui.label(RichText::new("●").size(10.0).color(theme::faction_color(faction))).on_hover_text(faction);
+                                    ui.label(RichText::new("●").size(10.0).color(theme::faction_color(faction))).on_hover_text(crate::i18n::tr_any(faction));
                                 });
                             });
                         });
@@ -163,7 +163,7 @@ impl ArbiView {
                             ui.allocate_ui(egui::vec2(140.0, 18.0), |ui| {
                                 ui.set_width(140.0);
                                 if !faction.is_empty() {
-                                    kit::pill(ui, faction, theme::faction_color(faction));
+                                    kit::pill(ui, &crate::i18n::tr_any(faction), theme::faction_color(faction));
                                 }
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

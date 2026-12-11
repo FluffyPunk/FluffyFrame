@@ -340,7 +340,8 @@ pub fn sanitize_name(name: &str) -> String {
             None => break,
         }
     }
-    let out = out.trim();
+    // Some translated names keep a dash after their tag ("<…> - Nuée de Dards de Tau").
+    let out = out.trim_start_matches(['-', ' ']).trim();
     // DE ships some names in capitals ("ADRA MUTAGEN"); show them in title case.
     let letters: Vec<char> = out.chars().filter(|c| c.is_alphabetic()).collect();
     if letters.len() > 3 && letters.iter().all(|c| c.is_uppercase()) {
@@ -711,8 +712,9 @@ impl ItemDb {
             db.regions.insert(
                 id.clone(),
                 Region {
-                    name: str_field(v, "name").unwrap_or_else(|| id.clone()),
-                    system: str_field(v, "systemName").unwrap_or_default(),
+                    // Some names come in capitals ("VOID CASCADE"), like item names.
+                    name: str_field(v, "name").map_or_else(|| id.clone(), |n| sanitize_name(&n)),
+                    system: str_field(v, "systemName").map(|n| sanitize_name(&n)).unwrap_or_default(),
                     mission_type: mt.map(game_tables::mission_type_label).unwrap_or_default(),
                     faction: game_tables::faction_index_label(
                         v.get("factionIndex").and_then(Value::as_i64).unwrap_or(-1),
@@ -744,6 +746,41 @@ impl ItemDb {
             .get(unique)
             .map(|i| i.name.clone())
             .unwrap_or_else(|| fallback_name(unique))
+    }
+
+    /// Item and ability names in another language, keyed by the names this database shows
+    /// ("Saryn Prime Neuroptics" → "Зарина-прайм: нейроптика"), from `local`: that
+    /// language's export names by uniqueName ([`super::public_export::load_names`]).
+    /// The export names no blueprints and no sets, so those are `blueprint` and `set`
+    /// applied to the local name of what they build.
+    pub fn translated_names(
+        &self,
+        local: &HashMap<String, String>,
+        blueprint: impl Fn(&str) -> String,
+        set: impl Fn(&str) -> String,
+    ) -> HashMap<String, String> {
+        let local_name = |unique: &str| local.get(unique).map(|n| sanitize_name(n));
+        let mut out = HashMap::new();
+        for (unique, info) in &self.items {
+            let name = if info.kind == ItemKind::Blueprint {
+                self.recipes.get(unique).and_then(|r| local_name(&r.result_type)).map(|n| blueprint(&n))
+            } else {
+                local_name(unique)
+            };
+            let Some(name) = name else { continue };
+            // A set's word is translated even where the item keeps its English name.
+            if info.kind.is_equipment() {
+                out.insert(format!("{} Set", info.name), set(&name));
+            }
+            out.insert(info.name.clone(), name);
+        }
+        for (unique, english) in &self.ability_names {
+            if let Some(name) = local_name(unique) {
+                out.entry(english.clone()).or_insert(name);
+            }
+        }
+        out.retain(|english, local| english != local);
+        out
     }
 
     /// What a modular item (kitgun, zaw, amp, MOA, hound, K-drive) is called in
@@ -806,17 +843,23 @@ impl ItemDb {
     }
 
     /// Case-insensitive substring search, prefix matches first.
-    pub fn search(&self, query: &str, limit: usize) -> Vec<&ItemInfo> {
+    /// Items whose name, or its `shown` form (the interface language's), contains `query`.
+    pub fn search(&self, query: &str, limit: usize, shown: impl Fn(&str) -> String) -> Vec<&ItemInfo> {
         let q = query.trim().to_lowercase();
         if q.len() < 2 {
             return Vec::new();
         }
-        let mut hits: Vec<&ItemInfo> = self
+        let mut hits: Vec<(&ItemInfo, bool)> = self
             .items
             .values()
-            .filter(|i| i.kind != ItemKind::Other && i.name.to_lowercase().contains(&q))
+            .filter(|i| i.kind != ItemKind::Other)
+            .filter_map(|i| {
+                let names = [i.name.to_lowercase(), shown(&i.name).to_lowercase()];
+                names.iter().any(|n| n.contains(&q)).then(|| (i, names.iter().any(|n| n.starts_with(&q))))
+            })
             .collect();
-        hits.sort_by_key(|i| (!i.name.to_lowercase().starts_with(&q), i.name.len(), i.name.clone()));
+        hits.sort_by_key(|(i, prefix)| (!prefix, i.name.len(), i.name.clone()));
+        let mut hits: Vec<&ItemInfo> = hits.into_iter().map(|(i, _)| i).collect();
         hits.dedup_by(|a, b| a.name == b.name && a.kind == b.kind);
         hits.truncate(limit);
         hits
@@ -867,6 +910,7 @@ mod tests {
         assert_eq!(sanitize_name("<ARCHWING> Odonata Prime"), "Odonata Prime");
         assert_eq!(sanitize_name("ADRA MUTAGEN"), "Adra Mutagen");
         assert_eq!(sanitize_name("MK1-Braton"), "MK1-Braton");
+        assert_eq!(sanitize_name("<ARCHWING> - Nuée de Dards"), "Nuée de Dards");
         assert_eq!(fallback_name("/Lotus/Types/Items/MiscItems/OrokinCell"), "Orokin Cell");
         assert_eq!(
             store_item_path("/Lotus/StoreItems/Types/Recipes/X"),
@@ -882,6 +926,40 @@ mod tests {
         assert!(!is_modular_component("/Lotus/Weapons/Corpus/OperatorAmplifiers/Set1/Barrel/CorpAmpSet1BarrelPartA", "Cantic Prism"));
         assert!(is_modular_component("/Lotus/Types/Friendly/Pets/MoaPets/MoaPetParts/MoaPetEngineLehan", "Lehan Core"));
         assert!(!is_modular_component("/Lotus/Types/Friendly/Pets/MoaPets/MoaPetParts/MoaPetHeadOloro", "Oloro Moa"));
+    }
+
+    #[test]
+    fn translated_names_cover_blueprints_and_sets() {
+        let files = HashMap::from([
+            (
+                "ExportWarframes".to_string(),
+                serde_json::json!({"ExportWarframes": [{
+                    "uniqueName": "/Saryn", "name": "Saryn Prime", "productCategory": "Suits", "parentName": "/Base",
+                    "abilities": [{"abilityUniqueName": "/Miasma", "abilityName": "Miasma"}]
+                }]}),
+            ),
+            (
+                "ExportResources".to_string(),
+                serde_json::json!({"ExportResources": [{"uniqueName": "/Recipes/Helmet", "name": "Saryn Prime Neuroptics"}]}),
+            ),
+            (
+                "ExportRecipes".to_string(),
+                serde_json::json!({"ExportRecipes": [{"uniqueName": "/Recipes/HelmetBp", "resultType": "/Recipes/Helmet"}]}),
+            ),
+        ]);
+        let db = ItemDb::build(&ExportSet { files });
+        let local = HashMap::from([
+            ("/Saryn".to_string(), "Зарина-прайм".to_string()),
+            ("/Recipes/Helmet".to_string(), "Зарина-прайм: нейроптика".to_string()),
+            ("/Miasma".to_string(), "Міазми".to_string()),
+        ]);
+        let names = db.translated_names(&local, |n| format!("{n} (креслення)"), |n| format!("Набір {n}"));
+        assert_eq!(names["Saryn Prime"], "Зарина-прайм");
+        assert_eq!(names["Saryn Prime Set"], "Набір Зарина-прайм");
+        assert_eq!(names["Saryn Prime Neuroptics"], "Зарина-прайм: нейроптика");
+        assert_eq!(names["Saryn Prime Neuroptics Blueprint"], "Зарина-прайм: нейроптика (креслення)");
+        assert!(!names.contains_key("Saryn Prime Neuroptics Set"), "a part is not sold as a set");
+        assert_eq!(names["Miasma"], "Міазми");
     }
 
     #[test]

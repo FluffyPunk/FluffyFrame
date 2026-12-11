@@ -34,7 +34,7 @@ pub fn item_tile(ui: &mut Ui, state: &AppState, unique: &str, name: &str, highli
             }
             ui.allocate_ui(vec2(96.0, 16.0), |ui| {
                 ui.set_width(96.0);
-                ui.vertical_centered(|ui| ui.add(egui::Label::new(RichText::new(name).size(11.5).color(TEXT_SECONDARY())).truncate()));
+                ui.vertical_centered(|ui| ui.add(egui::Label::new(RichText::new(crate::i18n::tr_any(name)).size(11.5).color(TEXT_SECONDARY())).truncate()));
             });
         })
         .response;

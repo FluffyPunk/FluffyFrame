@@ -94,12 +94,21 @@ Each script has a bundled fallback font, set up in `src/theme.rs`: Latin Extende
 
 The CJK fonts hold only the characters their locale files use. **After changing `ja.json`, `ko.json`, `zh-Hans.json` or `zh-Hant.json`, rerun `assets/fonts/subset_fonts.py`** (it says how to get the upstream fonts). `cargo test` fails if a translation uses a character no bundled font has.
 
+## Item names from DE's export
+
+DE publishes its public export in each game language (`index_<code>.txt.lzma`; `zh` is Simplified Chinese, `tc` Traditional). At start and on a language change the app reads the item manifests of the interface language's export, cached under `cache/export/` like the English ones, and shows item, mod, arcane, relic and resource names and Warframe abilities in that language in every view and overlay. Searches find items by either their English or their translated name. The export names no blueprints or sets, so those are "{} Blueprint" and "{} Set" from the locale file around the translated name. The table is built by `ItemDb::translated_names` and wins over WFCD's text below.
+
+## Game text from WFCD
+
+World state text is not in these files. At start and on a language change the app reads WFCD's API (`https://api.warframestat.us/<endpoint>/?language=<code>`, which serves [warframe-worldstate-data](https://github.com/WFCD/warframe-worldstate-data)) for the interface language and keeps the responses in its cache folder (`cache/wfcd-api/`) for a week, using an older copy when the API can't be reached and shows it in place of the English: node and relay names, mission types, factions, syndicates, fissure tiers, sortie bosses and modifiers, Archimedea deviations and risks, Nightwave acts, archon shard colours and stats, and the item names WFCD lists (Baro's stock, invasion and alert rewards, the Circuit, Steel Path offers). It wins over a locale file's own game terms; those remain for what WFCD lacks, offline, and for languages it doesn't have: Japanese and Traditional Chinese (WFCD's `zh` is mostly Simplified, so it serves `zh-Hans`). Text the bundled fonts can't draw stays in English. The table is built in `crates/fluffyframe-core/src/services/wfcd_text.rs`.
+
+WFCD's translations are community-kept: some are missing (left in English), abbreviated or out of date. Fix them upstream rather than here.
+
 ## What is not translated yet
 
-Most game data comes from DE's English export and stays in English:
+Other game data from DE's English export stays in English:
 
-- **Inventory items**: item, mod, arcane, relic and resource names.
-- **Missions**: node names (Apollodorus, Strata Relay), bounty jobs and challenges, Nightwave acts, sortie and alert details. Mission *types* (Survival, Interception…) and planets are translated.
+- **Item text**: descriptions and mod stats in the item window, modular items (kitguns, zaws, amps) named after their parts, and the Helminth's own abilities.
 - **Riven stats**: stat names on rivens, in the Riven Finder and in the Calculator (Critical Chance, Multishot…).
 
 The community export the app already reads (warframe-public-export-plus) ships DE's own translations as `dict.<code>.json`, so these could follow the game's official wording later.

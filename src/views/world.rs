@@ -118,10 +118,15 @@ impl WorldView {
                             let ui = &mut c[n % per_row];
                             kit::split_row(
                                 ui,
+                                // Two lines on each side (name over state, time over the
+                                // next state), so longer languages fit beside each other.
                                 |ui| {
                                     kit::round_icon(ui, assets::cycle_icon(cy.name), 30.0);
-                                    ui.label(RichText::new(format::cycle_text(cy.name)).family(theme::body_strong()));
-                                    kit::pill(ui, format::cycle_text(cy.state), cycle_color(cy.state));
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 2.0;
+                                        ui.label(RichText::new(format::cycle_text(cy.name)).family(theme::body_strong()));
+                                        kit::pill(ui, format::cycle_text(cy.state), cycle_color(cy.state));
+                                    });
                                 },
                                 |ui| {
                                     let on = alerts.iter().any(|a| a == cy.name);
@@ -130,8 +135,11 @@ impl WorldView {
                                     if bell_toggle(ui, on).on_hover_text(tip).clicked() {
                                         toggled = Some(cy.name);
                                     }
-                                    ui.label(RichText::new(format::until(Some(cy.ends_at))).family(theme::body_strong()));
-                                    ui.label(RichText::new(trf("{} in", &[&format::cycle_text(cy.next)])).size(11.5).color(TEXT_MUTED()));
+                                    ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                                        ui.spacing_mut().item_spacing.y = 2.0;
+                                        ui.label(RichText::new(format::until(Some(cy.ends_at))).family(theme::body_strong()));
+                                        ui.label(RichText::new(trf("{} in", &[&format::cycle_text(cy.next)])).size(11.5).color(TEXT_MUTED()));
+                                    });
                                 },
                             );
                             ui.add_space(4.0);
@@ -166,7 +174,7 @@ impl WorldView {
                             self.tier = None;
                         }
                         for t in ["Lith", "Meso", "Neo", "Axi", "Requiem", "Omnia"] {
-                            if kit::chip(ui, self.tier == Some(t), t).clicked() {
+                            if kit::chip(ui, self.tier == Some(t), &crate::i18n::tr_any(t)).clicked() {
                                 self.tier = Some(t);
                             }
                         }
@@ -183,7 +191,7 @@ impl WorldView {
                             ui,
                             |ui| {
                                 kit::icon(ui, assets::relic_icon(&f.tier), 20.0);
-                                kit::pill(ui, &f.tier, theme::era_color(&f.tier));
+                                kit::pill(ui, &crate::i18n::tr_any(&f.tier), theme::era_color(&f.tier));
                                 ui.label(RichText::new(crate::i18n::tr_any(&f.mission_type)).family(theme::body_strong()));
                                 ui.label(RichText::new(format::node(&f.node)).color(TEXT_SECONDARY()));
                             },
@@ -199,13 +207,13 @@ impl WorldView {
                     for inv in &ws.invasions {
                         ui.label(RichText::new(format::node(&inv.node)).font(FontId::new(16.0, theme::display_bold())));
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(inv.attacker.to_uppercase()).family(theme::body_strong()).color(theme::faction_color(&inv.attacker)));
+                            ui.label(RichText::new(crate::i18n::tr_any(&inv.attacker).to_uppercase()).family(theme::body_strong()).color(theme::faction_color(&inv.attacker)));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(RichText::new(inv.defender.to_uppercase()).family(theme::body_strong()).color(theme::faction_color(&inv.defender)));
+                                ui.label(RichText::new(crate::i18n::tr_any(&inv.defender).to_uppercase()).family(theme::body_strong()).color(theme::faction_color(&inv.defender)));
                                 let rewards = match (inv.attacker_reward.is_empty(), inv.defender_reward.is_empty()) {
-                                    (false, false) => format!("{}  VS  {}", inv.attacker_reward, inv.defender_reward),
-                                    (true, false) => format!("VS  {}", inv.defender_reward),
-                                    (false, true) => format!("{}  VS", inv.attacker_reward),
+                                    (false, false) => format!("{}  VS  {}", format::reward(&inv.attacker_reward), format::reward(&inv.defender_reward)),
+                                    (true, false) => format!("VS  {}", format::reward(&inv.defender_reward)),
+                                    (false, true) => format!("{}  VS", format::reward(&inv.attacker_reward)),
                                     (true, true) => "VS".into(),
                                 };
                                 ui.label(RichText::new(rewards).color(ACCENT()));
@@ -279,7 +287,7 @@ impl WorldView {
         let items: Vec<_> = baro
             .inventory
             .iter()
-            .filter(|i| q.is_empty() || i.name.to_lowercase().contains(&q))
+            .filter(|i| q.is_empty() || i.name.to_lowercase().contains(&q) || crate::i18n::tr_any(&i.name).to_lowercase().contains(&q))
             .filter(|i| !self.baro_unowned || counts.get(i.unique_name.as_str()).copied().unwrap_or(0) == 0)
             .collect();
         state.request_prices_for(backend, items.iter().map(|i| i.unique_name.clone()));
@@ -307,7 +315,7 @@ impl WorldView {
                     });
                     row.col(|ui| {
                         ui.vertical(|ui| {
-                            ui.label(&it.name);
+                            ui.label(crate::i18n::tr_any(&it.name));
                             if owned > 0 {
                                 ui.label(RichText::new(tr("Owned")).size(11.5).color(POSITIVE()));
                             }
@@ -352,16 +360,16 @@ fn alert_row(ui: &mut Ui, state: &AppState, a: &Alert) {
                 kit::split_row(
                     ui,
                     |ui| {
-                        if !a.reward.is_empty() {
-                            ui.label(RichText::new(&a.reward).family(theme::body_strong()).color(ACCENT()));
+                        if !a.reward.items.is_empty() {
+                            ui.label(RichText::new(format::reward_items(&a.reward.items)).family(theme::body_strong()).color(ACCENT()));
                         }
                     },
                     |ui| {
-                        if a.credits > 0 {
-                            ui.label(RichText::new(format::int(a.credits)).size(12.0).color(TEXT_SECONDARY()));
+                        if a.reward.credits > 0 {
+                            ui.label(RichText::new(format::int(a.reward.credits)).size(12.0).color(TEXT_SECONDARY()));
                             kit::icon(ui, assets::CREDITS, 14.0);
                         }
-                        let levels = trf("{} · Lv {}–{}", &[&a.faction, &a.min_level, &a.max_level]);
+                        let levels = trf("{} · Lv {}–{}", &[&crate::i18n::tr_any(&a.faction), &a.min_level, &a.max_level]);
                         ui.label(RichText::new(levels).size(12.0).color(TEXT_MUTED()));
                     },
                 );

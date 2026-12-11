@@ -14,7 +14,7 @@ use crate::components::{format, ui as kit};
 use crate::ipc::{Backend, DataCmd};
 use crate::stores::AppState;
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, tr_any, trf};
 
 /// The six factions with bounties: tag and name. The first three come with the
 /// world state; the others from the seeded bounty cycle.
@@ -73,7 +73,7 @@ impl BountiesView {
             ui,
             |ui| {
                 for (i, (tag, name)) in FACTIONS.iter().enumerate() {
-                    if kit::icon_chip(ui, self.faction == i, assets::syndicate_logo(tag), crate::i18n::tr(name)).clicked() && self.faction != i {
+                    if kit::icon_chip(ui, self.faction == i, assets::syndicate_logo(tag), &tr_any(name)).clicked() && self.faction != i {
                         self.faction = i;
                         self.row = 0;
                     }
@@ -172,8 +172,8 @@ fn seeded_rows<'a>(
             let region = db.and_then(|db| db.regions.get(&b.node));
             let title = match region {
                 // Some node names say the mission already ("Exterminate: Scaldra").
-                Some(r) if r.name.contains(':') || r.mission_type.is_empty() => Cow::from(r.name.as_str()),
-                Some(r) => format!("{} · {}", crate::i18n::tr_any(&r.mission_type), r.name).into(),
+                Some(r) if r.name.contains(':') || r.mission_type.is_empty() => Cow::from(tr_any(&r.name)),
+                Some(r) => format!("{} · {}", tr_any(&r.mission_type), tr_any(&r.name)).into(),
                 None => Cow::from(b.node.as_str()),
             };
             let table = tables.get(i).copied();
@@ -208,7 +208,7 @@ fn bounty_row(ui: &mut Ui, r: &Row, selected: bool) -> egui::Response {
                 |ui| {
                     let levels = trf("Lv {}–{}", &[&r.min_level, &r.max_level]);
                     ui.add_sized(vec2(64.0, 16.0), egui::Label::new(RichText::new(levels).size(12.0).color(TEXT_MUTED())));
-                    ui.label(RichText::new(r.title.as_ref()).family(theme::body_strong()));
+                    ui.label(RichText::new(tr_any(&r.title)).family(theme::body_strong()));
                 },
                 |ui| {
                     if let Some(rot) = r.rotation {
@@ -225,8 +225,8 @@ fn bounty_row(ui: &mut Ui, r: &Row, selected: bool) -> egui::Response {
             if let Some((name, task)) = r.task {
                 ui.horizontal_wrapped(|ui| {
                     ui.add_space(64.0 + ui.spacing().item_spacing.x);
-                    ui.label(RichText::new(name).size(12.0).color(ACCENT()).family(theme::body_strong()));
-                    ui.label(RichText::new(task).size(12.0).color(TEXT_SECONDARY()));
+                    ui.label(RichText::new(tr_any(name)).size(12.0).color(ACCENT()).family(theme::body_strong()));
+                    ui.label(RichText::new(tr_any(task)).size(12.0).color(TEXT_SECONDARY()));
                 });
             }
         });
@@ -240,7 +240,7 @@ fn bounty_row(ui: &mut Ui, r: &Row, selected: bool) -> egui::Response {
 fn drop_table(ui: &mut Ui, r: &Row, loaded: bool) {
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new(r.title.as_ref()).font(FontId::new(16.0, theme::display_bold())));
+        ui.label(RichText::new(tr_any(&r.title)).font(FontId::new(16.0, theme::display_bold())));
         let Some(table) = r.table else {
             let text = if loaded { tr("No drop table for this bounty in the drop data.") } else { tr("Loading drop tables…") };
             ui.label(RichText::new(text).color(TEXT_MUTED()));

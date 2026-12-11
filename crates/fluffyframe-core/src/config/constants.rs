@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-// DE public export: an LZMA index of hash-suffixed manifest names.
+// DE public export: an LZMA index of hash-suffixed manifest names, one per game language.
 pub const PUBLIC_EXPORT_INDEX_URL: &str =
-    "https://content.warframe.com/PublicExport/index_en.txt.lzma";
+    "https://content.warframe.com/PublicExport/index_{lang}.txt.lzma";
 pub const PUBLIC_EXPORT_MANIFEST_BASE: &str = "https://content.warframe.com/PublicExport/Manifest/";
 /// Prefix for `textureLocation` values from ExportManifest.json.
 pub const PUBLIC_EXPORT_IMAGE_BASE: &str = "https://content.warframe.com/PublicExport";
@@ -19,6 +19,8 @@ pub const SP_INCURSIONS_URL: &str = "https://browse.wf/sp-incursions.txt";
 /// Acrithis's weekly stock as players report it (the game publishes it nowhere).
 pub const ACRITHIS_URL: &str = "https://wiki.warframe.com/w/Acrithis/Current_Offerings?action=raw";
 pub const WFCD_ITEMS_BASE: &str = "https://raw.githubusercontent.com/WFCD/warframe-items/master/data/json/";
+/// WFCD's API: warframe-worldstate-data's names in the game's languages (`<endpoint>/?language=<code>`).
+pub const WFCD_API_BASE: &str = "https://api.warframestat.us/";
 /// Community warframe-public-export-plus: DE data the live export omits, and English text.
 pub const PEP_BASE: &str = "https://raw.githubusercontent.com/calamity-inc/warframe-public-export-plus/senpai/";
 /// Zariman, Cavia and Hex bounties: the game derives them from a seed; this serves them decoded.
@@ -50,6 +52,7 @@ pub const SP_INCURSIONS_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 /// Short: the page is filled in by hand some time after each weekly reset.
 pub const ACRITHIS_TTL: Duration = Duration::from_secs(3 * 3600);
 pub const WFCD_ITEMS_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
+pub const WFCD_API_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 pub const PEP_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 pub const DROPS_TTL: Duration = Duration::from_secs(3 * 24 * 3600);
 pub const UNDERFRAME_DATA_TTL: Duration = Duration::from_secs(24 * 3600);

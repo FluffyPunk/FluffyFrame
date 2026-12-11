@@ -14,7 +14,7 @@ use crate::components::{format, riven_rolls, ui as kit};
 use crate::ipc::{Backend, MarketCmd};
 use crate::stores::AppState;
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf, tkey};
+use crate::i18n::{tr, tr_any, trf, tkey};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
@@ -236,7 +236,7 @@ impl RivensView {
             .filter(|(_, (_, d))| self.attr_filter.is_none() || d.attr_grade == self.attr_filter)
             .filter(|(_, (_, d))| {
                 q.is_empty()
-                    || d.weapon_name.to_lowercase().contains(&q)
+                    || format::name_matches(&q, &d.weapon_name)
                     || d.suffix.to_lowercase().contains(&q)
                     || d.stats.iter().any(|s| s.name.to_lowercase().contains(&q))
             })
@@ -458,7 +458,7 @@ impl RivensView {
             ui.set_width(820.0);
             // Header.
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("{} {}", d.weapon_name, d.suffix).trim()).font(FontId::new(26.0, theme::display_bold())).color(TEXT()));
+                ui.label(RichText::new(format!("{} {}", tr_any(&d.weapon_name), d.suffix).trim()).font(FontId::new(26.0, theme::display_bold())).color(TEXT()));
                 ui.label(RichText::new(d.grade).font(FontId::new(22.0, theme::display_bold())).color(grade_color(d.grade)));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.button("✕").clicked() {
@@ -533,7 +533,7 @@ impl RivensView {
                 }
 
                 // Community good rolls for this weapon.
-                section_title(ui, &trf("Best attributes for {}", &[&d.weapon_name]));
+                section_title(ui, &trf("Best attributes for {}", &[&tr_any(&d.weapon_name)]));
                 let data = state.good_rolls.as_ref().zip(state.db.as_ref()).and_then(|(g, db)| Some((g.get(&d.weapon_name, &db.rivens)?, db)));
                 match data {
                     Some((data, db)) => {
@@ -681,7 +681,7 @@ fn riven_card(ui: &mut Ui, riven: &OwnedRiven, d: &DecodedRiven) -> bool {
     // Weapon name and generated suffix, centred.
     let (left, right) = (card.left() + w * 0.13, card.right() - w * 0.11);
     let mut job = egui::text::LayoutJob::default();
-    job.append(&d.weapon_name, 0.0, egui::TextFormat::simple(FontId::new(20.0 * s, theme::display_bold()), TEXT()));
+    job.append(&tr_any(&d.weapon_name), 0.0, egui::TextFormat::simple(FontId::new(20.0 * s, theme::display_bold()), TEXT()));
     if !d.suffix.is_empty() {
         job.append(&d.suffix, 5.0 * s, egui::TextFormat::simple(FontId::new(14.0 * s, theme::body_strong()), TEXT_SECONDARY()));
     }
@@ -799,7 +799,7 @@ fn compact_card(ui: &mut Ui, riven: &OwnedRiven, d: &DecodedRiven, image: Option
                 let names_w = (ui.available_width() - GRADE_W - ui.spacing().item_spacing.x).max(20.0);
                 ui.allocate_ui_with_layout(vec2(names_w, 40.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(names_w);
-                    ui.add(egui::Label::new(RichText::new(&d.weapon_name).font(FontId::new(14.0, theme::display_bold())).color(TEXT())).truncate());
+                    ui.add(egui::Label::new(RichText::new(tr_any(&d.weapon_name)).font(FontId::new(14.0, theme::display_bold())).color(TEXT())).truncate());
                     if !d.suffix.is_empty() {
                         ui.add(egui::Label::new(RichText::new(&d.suffix).font(FontId::new(12.0, theme::display())).color(TEXT_SECONDARY())).truncate());
                     }

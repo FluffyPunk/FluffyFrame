@@ -12,7 +12,7 @@ use crate::components::{format, ui as kit};
 use crate::ipc::{Backend, DataCmd};
 use crate::stores::AppState;
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf, trn};
+use crate::i18n::{tr, tr_any, trf, trn};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Sort {
@@ -116,8 +116,9 @@ impl RelicsView {
             .filter(|e| self.vault.is_none_or(|v| e.vaulted == Some(v)))
             .filter(|e| {
                 q.is_empty()
-                    || e.info.name.to_lowercase().contains(&q)
-                    || e.info.rewards.iter().any(|w| db.name(&w.unique_name).to_lowercase().contains(&q))
+                    || format::name_matches(&q, &e.info.name)
+                    || format::relic(&e.info.name).to_lowercase().contains(&q)
+                    || e.info.rewards.iter().any(|w| format::name_matches(&q, &db.name(&w.unique_name)))
             })
             .collect();
         // `intact` is a HashMap rebuilt every frame, so its order changes from frame to frame: every sort
@@ -136,10 +137,12 @@ impl RelicsView {
         ui.horizontal(|ui| {
             kit::page_title(ui, &trn("Relic Planner ({} relic)", "Relic Planner ({} relics)", (entries.len()) as u64, &[&entries.len()]), None);
         });
+        // Tabs get their own row: translated era names plus the filters overflow one line.
+        let tabs: Vec<(Option<RelicEra>, String)> =
+            std::iter::once((None, tr("All").to_string())).chain(RelicEra::ALL.iter().map(|e| (Some(*e), tr_any(e.label())))).collect();
+        kit::tabs(ui, &mut self.era, &tabs);
+        ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
-            let tabs: Vec<(Option<RelicEra>, String)> =
-                std::iter::once((None, tr("All").to_string())).chain(RelicEra::ALL.iter().map(|e| (Some(*e), e.label().to_string()))).collect();
-            ui.allocate_ui(vec2(470.0, 40.0), |ui| kit::tabs(ui, &mut self.era, &tabs));
             kit::search(ui, &mut self.search, tr("Search relics..."), 180.0);
             kit::labelled(ui, tr("Relics"), |ui| {
                 egui::ComboBox::from_id_salt("relic-owned").width(110.0).selected_text(if self.owned_only { tr("Owned only") } else { tr("All relics") }).show_ui(ui, |ui| {
@@ -198,9 +201,14 @@ impl RelicsView {
                 egui::Frame::new().inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         kit::icon(ui, assets::relic_icon(e.info.era.label()), 30.0);
+                        let caption = trf("SELECTED EV: {}", &[&tr(refinement.label()).to_uppercase()]);
+                        // The name gets what the values on the right leave, so it can't run under them.
+                        let values = ui.painter().layout_no_wrap(caption.clone(), FontId::proportional(9.5), TEXT_MUTED()).size().x.max(150.0);
                         ui.vertical(|ui| {
+                            ui.set_max_width((ui.available_width() - values - 8.0).max(60.0));
                             ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.label(RichText::new(&e.info.name).font(FontId::new(20.0, theme::display_bold())));
+                            let title = RichText::new(format::relic_short(&e.info.name)).font(FontId::new(20.0, theme::display_bold()));
+                            ui.add(egui::Label::new(title).truncate());
                             match e.vaulted {
                                 Some(true) => kit::pill(ui, tr("Vaulted"), NEGATIVE()),
                                 Some(false) => kit::pill(ui, tr("Unvaulted"), INFO()),
@@ -210,7 +218,7 @@ impl RelicsView {
                         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                             ui.vertical(|ui| {
                                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                                    ui.label(RichText::new(trf("SELECTED EV: {}", &[&tr(refinement.label()).to_uppercase()])).size(9.5).color(TEXT_MUTED()));
+                                    ui.label(RichText::new(caption).size(9.5).color(TEXT_MUTED()));
                                 });
                                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                                     let dpp = if e.value.platinum > 0.0 { e.value.ducats / e.value.platinum } else { 0.0 };
@@ -242,7 +250,7 @@ impl RelicsView {
                             }
                             resp.on_hover_text(format!(
                                 "{}\n{} · {}\n{}",
-                                db.name(&w.unique_name),
+                                tr_any(&db.name(&w.unique_name)),
                                 tr(w.rarity.label()),
                                 relic_service::rarity_chance_label(w.rarity, refinement),
                                 format::plat(price_of(&w.unique_name))
@@ -294,7 +302,7 @@ impl RelicsView {
                     kit::icon(ui, assets::relic_icon(info.era.label()), 46.0);
                 });
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(&info.name).font(FontId::new(20.0, theme::display_bold())));
+                    ui.label(RichText::new(format::relic(&info.name)).font(FontId::new(20.0, theme::display_bold())));
                     ui.horizontal(|ui| {
                         match state.relic_vaulted(&family) {
                             Some(true) => kit::pill(ui, tr("Vaulted"), NEGATIVE()),
@@ -353,7 +361,7 @@ impl RelicsView {
                     ui.painter().circle(rect.center(), 9.0, alpha(color, 0.15), Stroke::new(1.0, color));
                     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, letter, FontId::new(10.5, theme::body_strong()), color);
                     ui.horizontal(|ui| {
-                        let resp = ui.add(egui::Label::new(RichText::new(db.name(&w.unique_name))).sense(Sense::click()));
+                        let resp = ui.add(egui::Label::new(RichText::new(tr_any(&db.name(&w.unique_name)))).sense(Sense::click()));
                         if resp.clicked() {
                             self.open_item = Some(w.unique_name.clone());
                         }

@@ -23,7 +23,14 @@ const SHOW_FOR: Duration = Duration::from_secs(10 * 60);
 
 /// A run's name: the game's own, else its node's.
 pub fn run_name(name: Option<&str>, node: &str, db: Option<&ItemDb>) -> String {
-    name.map(str::to_string).unwrap_or_else(|| db.map_or_else(|| node.to_string(), |db| format::node(&db.node_label(node))))
+    match name {
+        // "Kala-azar (Eris) - Arbitration", as the log names it: both parts are game text.
+        Some(name) => match name.split_once(" - ") {
+            Some((place, mission)) => format!("{} - {}", format::node(place), crate::i18n::tr_any(mission)),
+            None => format::node(name),
+        },
+        None => db.map_or_else(|| node.to_string(), |db| format::node(&db.node_label(node))),
+    }
 }
 
 /// Shows the panel for a live run, again when its drones change, and hides

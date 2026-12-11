@@ -11,7 +11,7 @@ use super::need_inventory;
 use crate::components::{format, ui as kit};
 use crate::stores::AppState;
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf, trn};
+use crate::i18n::{tr, tr_any, trf, trn};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
@@ -151,7 +151,7 @@ impl FoundryView {
                 let ready = p.completes_at.is_some_and(|t| t <= Utc::now());
                 kit::grid_card(ui, ready.then_some(alpha(ACCENT(), 0.6)), |ui| {
                     egui::Frame::new().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
-                        kit::card_title(ui, &p.name);
+                        kit::card_title(ui, &tr_any(&p.name));
                         if ready {
                             ui.label(RichText::new(tr("READY TO CLAIM")).size(11.0).color(ACCENT()).family(theme::body_strong()));
                         } else {
@@ -182,7 +182,7 @@ impl FoundryView {
                 })
             })
             .filter(|c| self.tab.matches(c.kind))
-            .filter(|c| q.is_empty() || c.row.result_name.to_lowercase().contains(&q))
+            .filter(|c| format::name_matches(&q, &c.row.result_name))
             .filter(|c| match self.claim {
                 Claim::All => true,
                 Claim::Buildable => c.row.buildable > 0,
@@ -205,7 +205,7 @@ impl FoundryView {
                     ui.horizontal(|ui| {
                         kit::remote_image(ui, db.image_url(&c.result).as_deref(), vec2(46.0, 46.0));
                         ui.vertical(|ui| {
-                            ui.add(egui::Label::new(RichText::new(&c.row.result_name).family(theme::body_strong()).size(15.0)).truncate());
+                            ui.add(egui::Label::new(RichText::new(tr_any(&c.row.result_name)).family(theme::body_strong()).size(15.0)).truncate());
                             let (text, color) = if ready { (tr("READY"), ACCENT()) } else { (tr("MISSING PARTS"), TEXT_MUTED()) };
                             ui.label(RichText::new(text).size(11.0).color(color).family(theme::body_strong()));
                         });

@@ -252,6 +252,29 @@ pub fn apply_language(ctx: &Context, locale: &str) {
     ctx.set_fonts(fonts(locale));
 }
 
+/// Drops the game text `locale`'s fonts can't draw in every family, so it shows
+/// in English rather than as boxes: the CJK fonts hold only the characters their
+/// locale files and the script's common set use (see `subset_fonts.py`).
+pub fn keep_drawable(locale: &str, text: &mut fluffyframe_core::services::wfcd_text::GameText) {
+    use ab_glyph::Font;
+    let defs = fonts(locale);
+    let chains: Vec<Vec<ab_glyph::FontRef>> = defs
+        .families
+        .values()
+        .map(|chain| {
+            chain
+                .iter()
+                .filter_map(|name| {
+                    let data = defs.font_data.get(name)?;
+                    ab_glyph::FontRef::try_from_slice_and_index((*data.font).as_ref(), data.index).ok()
+                })
+                .collect()
+        })
+        .collect();
+    let drawable = |c: char| c.is_control() || chains.iter().all(|faces| faces.iter().any(|f| f.glyph_id(c).0 != 0));
+    text.retain(|_, t| t.chars().all(drawable));
+}
+
 /// The overlay's fonts, tried in order per character (Latin, Cyrillic, then the
 /// current language's CJK font first).
 pub fn overlay_fonts() -> Vec<&'static [u8]> {
@@ -406,6 +429,22 @@ mod tests {
             }),
             _ => {}
         }
+    }
+
+    /// Downloaded game text the fonts can't draw is dropped (shown in English);
+    /// the common sets the CJK fonts carry for it stay.
+    #[test]
+    fn game_text_keeps_what_the_fonts_draw() {
+        let mut ko: fluffyframe_core::services::wfcd_text::GameText =
+            [("Low Energy", "에너지 감소"), ("Rare", "똠")].into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        keep_drawable("ko", &mut ko);
+        assert_eq!(ko.len(), 1, "KS X 1001 has no 똠");
+        let mut zh: fluffyframe_core::services::wfcd_text::GameText = [("Low Energy".to_string(), "能量减少".to_string())].into();
+        keep_drawable("zh-Hans", &mut zh);
+        assert_eq!(zh.len(), 1);
+        let mut uk: fluffyframe_core::services::wfcd_text::GameText = [("Grineer".to_string(), "Ґрінери".to_string())].into();
+        keep_drawable("uk", &mut uk);
+        assert_eq!(uk.len(), 1);
     }
 
     /// Every character a translation brings has a glyph in each font family's

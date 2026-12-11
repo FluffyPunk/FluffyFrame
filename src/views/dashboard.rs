@@ -17,7 +17,7 @@ use crate::ipc::Backend;
 use crate::stores::derived::{DataKey, Derived};
 use crate::stores::{self, AppState};
 use crate::theme::{self, *};
-use crate::i18n::{tkey, tr, trf, trn};
+use crate::i18n::{tkey, tr, tr_any, trf, trn};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
@@ -215,10 +215,11 @@ fn choices(ui: &mut Ui, names: &[String], have: impl Fn(&str) -> bool, have_tip:
             if i > 0 {
                 ui.label(RichText::new("·").color(TEXT_MUTED()));
             }
+            let shown = crate::i18n::tr_any(name);
             if have(name) {
-                ui.label(RichText::new(format!("✓ {name}")).family(theme::body_strong()).color(POSITIVE())).on_hover_text(have_tip);
+                ui.label(RichText::new(format!("✓ {shown}")).family(theme::body_strong()).color(POSITIVE())).on_hover_text(have_tip);
             } else {
-                ui.label(RichText::new(name).family(theme::body_strong()));
+                ui.label(RichText::new(shown).family(theme::body_strong()));
             }
         }
     });
@@ -278,20 +279,36 @@ fn calendar(ui: &mut Ui, ws: &WorldState) {
         return;
     };
     ui.horizontal(|ui| {
-        kit::caption(ui, &trf("{} season", &[&crate::i18n::tr_any(&cal.season)]));
+        let season = match cal.season.as_str() {
+            "Winter" => tr("Winter").to_string(),
+            "Spring" => tr("Spring").to_string(),
+            "Summer" => tr("Summer").to_string(),
+            "Fall" => tr("Fall").to_string(),
+            other => crate::i18n::tr_any(other),
+        };
+        kit::caption(ui, &trf("{} season", &[&season]));
         kit::timer(ui, &format::until(cal.expiry));
     });
     for r in &cal.rewards {
         let date = NaiveDate::from_yo_opt(1999, r.day).map(|d| format!("{} {}", format::month(d.month()), d.day())).unwrap_or_else(|| r.day.to_string());
-        ui.horizontal(|ui| {
-            ui.add_sized([52.0, 20.0], egui::Label::new(RichText::new(date).size(12.0).color(TEXT_MUTED())));
-            for (i, c) in r.choices.iter().enumerate() {
-                if i > 0 {
-                    ui.label(RichText::new(tr("or")).size(11.5).color(TEXT_MUTED()));
+        ui.horizontal_top(|ui| {
+            ui.add_sized([52.0, 22.0], egui::Label::new(RichText::new(date).size(12.0).color(TEXT_MUTED())));
+            // Wrapped beside the date: a day's two choices outgrow the column in longer languages.
+            // A choice (icon and name) moves to the next line whole rather than splitting.
+            ui.horizontal_wrapped(|ui| {
+                for (i, c) in r.choices.iter().enumerate() {
+                    if i > 0 {
+                        ui.label(RichText::new(tr("or")).size(11.5).color(TEXT_MUTED()));
+                    }
+                    let name = RichText::new(crate::i18n::tr_any(&c.name)).size(12.5);
+                    let galley = egui::WidgetText::from(name.clone()).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
+                    if ui.available_size_before_wrap().x < 22.0 + ui.spacing().item_spacing.x + galley.size().x {
+                        ui.end_row();
+                    }
+                    kit::remote_image(ui, c.icon.as_deref(), egui::vec2(22.0, 22.0));
+                    ui.add(egui::Label::new(name).extend());
                 }
-                kit::remote_image(ui, c.icon.as_deref(), egui::vec2(22.0, 22.0));
-                ui.label(RichText::new(&c.name).size(12.5));
-            }
+            });
         });
     }
 }
@@ -321,7 +338,7 @@ fn nightwave(ui: &mut Ui, backend: &Backend, ws: &WorldState) {
             kit::split_row(
                 ui,
                 |ui| {
-                    let text = RichText::new(&c.title).size(13.0).color(if done { TEXT_MUTED() } else { TEXT() });
+                    let text = RichText::new(crate::i18n::tr_any(&c.title)).size(13.0).color(if done { TEXT_MUTED() } else { TEXT() });
                     ui.label(if done { text.strikethrough() } else { text });
                 },
                 |ui| {
@@ -384,7 +401,7 @@ fn invigorations(ui: &mut Ui, state: &AppState, backend: &Backend) {
         egui::Grid::new(("invigorations", w.index)).num_columns(3).spacing([16.0, 4.0]).show(ui, |ui| {
             for ((suit, off), util) in w.offerings.suits.iter().zip(&w.offerings.offensive).zip(&w.offerings.utility) {
                 let name = db.suit_names.get(suit).cloned().unwrap_or_else(|| suit.rsplit('/').next().unwrap_or(suit).trim_end_matches("BaseSuit").to_string());
-                ui.label(RichText::new(name).family(theme::body_strong()));
+                ui.label(RichText::new(tr_any(&name)).family(theme::body_strong()));
                 ui.label(RichText::new(invigoration_text(off)).size(12.5).color(TEXT_SECONDARY()));
                 ui.label(RichText::new(invigoration_text(util)).size(12.5).color(TEXT_SECONDARY()));
                 ui.end_row();
@@ -426,7 +443,7 @@ fn arbitration(ui: &mut Ui, state: &AppState, go: &mut Option<ViewName>) {
     let Some(cur) = arbi.current(Utc::now()) else { return };
     widget(ui, assets::view_icon(ViewName::World), tr("Arbitration"), Some((go, ViewName::World)), |ui| {
         let r = db.regions.get(&cur.node_id);
-        kit::caption(ui, r.map(|r| r.faction.as_str()).unwrap_or(""));
+        kit::caption(ui, &crate::i18n::tr_any(r.map(|r| r.faction.as_str()).unwrap_or("")));
         kit::split_row(
             ui,
             |ui| {

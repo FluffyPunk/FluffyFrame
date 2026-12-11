@@ -55,6 +55,7 @@ pub mod syndicate_offers;
 pub mod bounty_cycle;
 pub mod weekly;
 pub mod world_state;
+pub mod wfcd_text;
 
 // EE.log and trackers
 pub mod arbi_run;

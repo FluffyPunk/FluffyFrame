@@ -12,7 +12,7 @@ use crate::components::ui as kit;
 use crate::ipc::{Backend, MarketCmd, PresenceCmd};
 use crate::stores::{self, AppState};
 use crate::theme::{self, *};
-use crate::i18n::{tr, trf, trn};
+use crate::i18n::{tr, tr_any, trf, trn};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
@@ -164,7 +164,7 @@ impl MarketView {
                     ui.horizontal(|ui| {
                         kit::remote_image(ui, item.and_then(|i| i.thumb_url()).as_deref(), vec2(40.0, 40.0));
                         ui.vertical(|ui| {
-                            let name = item.map(|i| i.name.clone()).unwrap_or_else(|| o.item_id.clone());
+                            let name = item.map(|i| tr_any(&i.name)).unwrap_or_else(|| o.item_id.clone());
                             let variant = o.variant().label();
                             ui.label(RichText::new(if variant.is_empty() { name } else { format!("{name}  ({variant})") }).family(theme::body_strong()).size(15.0));
                             ui.horizontal(|ui| {
@@ -224,7 +224,7 @@ impl MarketView {
                     ui.horizontal(|ui| {
                         kit::remote_image(ui, image.as_deref(), vec2(40.0, 40.0));
                         ui.vertical(|ui| {
-                            let weapon_name = weapon.map_or(a.weapon_slug.as_str(), |w| w.name.as_str());
+                            let weapon_name = weapon.map_or_else(|| a.weapon_slug.clone(), |w| tr_any(&w.name));
                             ui.label(RichText::new(format!("{weapon_name} {}", capitalize(&a.name))).family(theme::body_strong()).size(15.0));
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = 10.0;
@@ -298,7 +298,7 @@ impl MarketView {
             .show(ui, |ui| {
                 let search = kit::search(ui, &mut self.search, tr("Look up any item..."), ui.available_width());
                 ui.add_space(6.0);
-                let hits = catalog.search(&self.search, LOOKUP_LIMIT);
+                let hits = catalog.search(&self.search, LOOKUP_LIMIT, tr_any);
                 // Enter opens the best match.
                 if search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     picked = hits.first().map(|i| i.slug.clone());
@@ -408,7 +408,7 @@ fn lookup_row(ui: &mut Ui, state: &AppState, item: &CatalogItem, selected: bool)
             kit::remote_image(ui, item.thumb_url().as_deref(), vec2(32.0, 32.0));
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                ui.add(egui::Label::new(RichText::new(&item.name).family(theme::body_strong()).size(13.0)).truncate());
+                ui.add(egui::Label::new(RichText::new(tr_any(&item.name)).family(theme::body_strong()).size(13.0)).truncate());
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     if let Some(p) = state.price(&item.slug, item.default_variant()) {

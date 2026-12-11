@@ -208,7 +208,11 @@
     "Leaves in {} · {} · {} items": "{} 後離開 · {} · {} 件物品",
     "Open Baro in World": "在世界中開啟 Baro",
     "Subsumed": "已吸收",
-    "Already obtained": "已獲得"
+    "Already obtained": "已獲得",
+    "Winter": "冬季",
+    "Spring": "春季",
+    "Summer": "夏季",
+    "Fall": "秋季"
   },
   "Inventory": {
     "Tax": "稅",
@@ -329,7 +333,9 @@
     "{} unpriced": "{} 個無價格",
     " · Viewing {}": " · 正在查看 {}",
     "{} over {}": "{0}（取代 {1}）",
-    "Helminth: {}": "Helminth：{}"
+    "Helminth: {}": "Helminth：{}",
+    "{} Blueprint": "{} 藍圖",
+    "{} Set": "{} 套裝"
   },
   "Item window": {
     "Archon Shards": "執政官靈石",
@@ -775,7 +781,8 @@
     "Basic": "基本的",
     "Adorned": "裝飾的",
     "Magnificent": "華麗的",
-    "Perfect": "完美的"
+    "Perfect": "完美的",
+    "{} standing to rank {}": "距離等級 {1} 還需 {0} 聲望"
   },
   "Market": {
     "48h avg": "48 小時均價",
@@ -1248,7 +1255,8 @@
     "Relic": "虛空遺物",
     "Resource": "資源",
     "Secondary": "次要武器",
-    "Warframe": "Warframe 戰甲"
+    "Warframe": "Warframe 戰甲",
+    "Claws": "爪"
   },
   "Game: rarity and refinement": {
     "Common": "常見",
@@ -1260,11 +1268,11 @@
     "Uncommon": "罕見"
   },
   "Game: archon shards": {
-    "Amber": "琥珀",
-    "Azure": "天藍",
-    "Crimson": "血紅",
+    "Amber": "橙黃",
+    "Azure": "蔚藍",
+    "Crimson": "赤紅",
     "Emerald": "翠綠",
     "Topaz": "黃玉",
-    "Violet": "紫羅蘭"
+    "Violet": "堇紫"
   }
 }

@@ -170,6 +170,7 @@ impl SettingsView {
         if s.theme_preset != before.theme_preset || s.corner_style != before.corner_style {
             stores::apply_theme(ui.ctx(), &s);
         }
+        let language_changed = s.language != before.language;
         let source_changed = s.inventory_source != before.inventory_source;
         let log_changed = s.ee_log_path != before.ee_log_path;
         if !s.overlay_enabled && before.overlay_enabled {
@@ -183,6 +184,9 @@ impl SettingsView {
         }
         if serde_json::to_string(&s).ok() != serde_json::to_string(&before).ok() {
             stores::update_settings(backend, |cur| *cur = s);
+        }
+        if language_changed {
+            backend.data(DataCmd::LoadGameText);
         }
         if source_changed {
             backend.inventory(InventoryCmd::SourceChanged);
@@ -207,7 +211,7 @@ impl SettingsView {
             ui.add_space(4.0);
             let edit = self.ee_log_edit.get_or_insert_with(|| s.ee_log_path.clone().unwrap_or_default());
             ui.add(egui::TextEdit::singleline(edit).hint_text(tr("Auto-detect")).desired_width(f32::INFINITY));
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if kit::ghost_button(ui, tr("Browse…")).clicked()
                     && let Some(p) = rfd::FileDialog::new().add_filter("EE.log", &["log"]).pick_file()
                 {
@@ -222,7 +226,7 @@ impl SettingsView {
         });
         m.panel(tr("Data"), |ui| {
             ui.label(RichText::new(paths::data_dir().display().to_string()).size(12.0).color(TEXT_SECONDARY()));
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if kit::ghost_button(ui, tr("Open data folder")).clicked() {
                     fluffyframe_core::services::open_path::open(paths::data_dir());
                 }
@@ -406,7 +410,7 @@ impl SettingsView {
                 }
             }
             ui.label(RichText::new(tr("Each panel has its own place and size.")).size(11.5).color(TEXT_MUTED()));
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let editing = backend.overlay.editing();
                 let label = if editing { tr("Lock layout") } else { tr("Edit layout") };
                 if kit::ghost_button(ui, label).clicked() {
@@ -594,8 +598,9 @@ impl SettingsView {
         });
         m.panel(tr("Data sources"), |ui| {
             let sheet = riven_good_rolls::sheet_url();
+            let export = constants::PUBLIC_EXPORT_INDEX_URL.replace("{lang}", "en");
             let sources: [(&str, &str, &str); 8] = [
-                ("DE Public Export", constants::PUBLIC_EXPORT_INDEX_URL, tr("Items, recipes, relics, riven stats")),
+                ("DE Public Export", &export, tr("Items, recipes, relics, riven stats")),
                 ("DE world state", constants::WORLD_STATE_URL, tr("Fissures, events, Baro")),
                 ("warframe.market", constants::WFM_SITE, tr("Prices, orders, riven auctions")),
                 ("browse.wf", constants::ARBITRATION_SCHEDULE_URL, tr("Arbitration schedule")),

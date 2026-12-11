@@ -224,6 +224,7 @@ impl AppState {
             }
             Event::Helper(h) => self.helper = h,
             Event::World(w) => self.world = Some(w),
+            Event::GameText { code, text } => crate::i18n::set_game_text(&code, text),
             Event::Arbi(a) => self.arbi = Some(a),
             Event::UpdateAvailable(tag) => self.update = Some(tag),
             Event::Drops(d) => {

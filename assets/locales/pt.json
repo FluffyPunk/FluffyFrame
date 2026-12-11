@@ -208,7 +208,11 @@
     "Leaves in {} · {} · {} items": ["Parte em {} · {} · {} item", "Parte em {} · {} · {} itens"],
     "Open Baro in World": "Abrir Baro em Mundo",
     "Subsumed": "Absorvido",
-    "Already obtained": "Já obtido"
+    "Already obtained": "Já obtido",
+    "Winter": "Inverno",
+    "Spring": "Primavera",
+    "Summer": "Verão",
+    "Fall": "Outono"
   },
   "Inventory": {
     "Tax": "Taxa",
@@ -329,7 +333,9 @@
     "{} unpriced": "{} sem preço",
     " · Viewing {}": " · Vendo {}",
     "{} over {}": "{} no lugar de {}",
-    "Helminth: {}": "Helminto: {}"
+    "Helminth: {}": "Helminto: {}",
+    "{} Blueprint": "Diagrama de {}",
+    "{} Set": "Conjunto {}"
   },
   "Item window": {
     "Archon Shards": "Fragmentos de Arconte",
@@ -775,7 +781,8 @@
     "Basic": "Simples",
     "Adorned": "Ornado",
     "Magnificent": "Magnífico",
-    "Perfect": "Perfeito"
+    "Perfect": "Perfeito",
+    "{} standing to rank {}": "{} de reputação até o nível {}"
   },
   "Market": {
     "48h avg": "Média 48 h",
@@ -1248,7 +1255,8 @@
     "Relic": "Relíquia",
     "Resource": "Recurso",
     "Secondary": "Secundária",
-    "Warframe": "Warframe"
+    "Warframe": "Warframe",
+    "Claws": "Garras"
   },
   "Game: rarity and refinement": {
     "Common": "Comum",
@@ -1261,7 +1269,7 @@
   },
   "Game: archon shards": {
     "Amber": "Âmbar",
-    "Azure": "Celeste",
+    "Azure": "Cerúleo",
     "Crimson": "Carmesim",
     "Emerald": "Esmeralda",
     "Topaz": "Topázio",
