@@ -8,7 +8,7 @@ use fluffyframe_core::config::settings::{InventorySource, OverlayKind, Settings,
 
 use super::ViewName;
 use crate::components::ui as kit;
-use crate::components::wf_api_server::ServerField;
+use crate::components::wf_api_server::{self, ServerField};
 use crate::ipc::{Backend, DataCmd, InventoryCmd, LogCmd, PriceCmd};
 use crate::stores::{self, AppState};
 use crate::theme::{self, *};
@@ -466,7 +466,11 @@ impl SettingsView {
     fn inventory(&mut self, m: &mut Masonry, state: &AppState, backend: &Backend, s: &mut Settings) {
         m.panel(tr("Inventory source"), |ui| {
             for source in [InventorySource::Game, InventorySource::Server, InventorySource::ImportedJson, InventorySource::AlecaFrame, InventorySource::None] {
-                ui.radio_value(&mut s.inventory_source, source, tr(source.label()));
+                if source == InventorySource::Game {
+                    wf_api_server::game_source(ui, &mut s.inventory_source);
+                } else {
+                    ui.radio_value(&mut s.inventory_source, source, tr(source.label()));
+                }
                 if source == InventorySource::Server {
                     self.server_field.ui(ui, backend, s);
                 }

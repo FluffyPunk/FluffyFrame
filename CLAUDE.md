@@ -9,7 +9,7 @@ live in [README.md](README.md).
 
 ```sh
 cargo run --release                 # run the app
-cargo build --release --locked      # what CI builds (Linux + Windows)
+cargo build --release --locked      # what CI builds (Linux, Windows, macOS)
 cargo test --workspace              # all tests (includes the locale-file check)
 cargo run -p fluffyframe-core --example read_rewards   # OCR a saved reward-screen screenshot
 cargo run -p fluffyframe-core --example runs [EE.log]  # print the log's runs with each timing's calculation
@@ -34,7 +34,7 @@ At build time, `FLUFFYFRAME_BUILD_VERSION` replaces Cargo.toml's version in `app
 |---|---|---|
 | `fluffyframe` (app) | `src/` | egui UI, worker threads, hotkeys, overlay panels, i18n |
 | `fluffyframe-core` | `crates/fluffyframe-core` | GUI-free services and config: game data, inventory, warframe.market, world state, EE.log, OCR |
-| `fluffyframe-overlay` | `crates/fluffyframe-overlay` | Click-through in-game overlay (software-drawn with tiny-skia) and game-window capture; Windows, X11, Wayland backends |
+| `fluffyframe-overlay` | `crates/fluffyframe-overlay` | Click-through in-game overlay (software-drawn with tiny-skia) and game-window capture; Windows, X11, Wayland, macOS backends |
 
 The app and `fluffyframe-core` share `workspace.package.version` (core reports it as the
 User-Agent version). Release bumps are a `chore: bump to X.Y.Z` commit editing root `Cargo.toml`.
@@ -82,14 +82,18 @@ library as a git dependency in the root `Cargo.toml` (package renamed to `wf-api
 `Cargo.lock` pins the commit. Fix it upstream, push, then `cargo update -p wf-api-rust`. For local work on both, add
 `[patch."https://github.com/FluffyPunk/wf-api-rust"] wf-api-rust = { path = "../wf-api-rust" }` (don't commit it).
 
-Platform-specific code is gated with `cfg(target_os = "linux")` / `cfg(windows)` in both
-`Cargo.toml` and source; keep Linux (X11 and Wayland) and Windows building.
+Platform-specific code is gated with `cfg(target_os = "linux")` / `cfg(windows)` / `cfg(target_os = "macos")` in both
+`Cargo.toml` and source; keep Linux (X11 and Wayland), Windows and macOS building. On macOS the game runs in Wine
+(CrossOver, Whisky) and memory is read by a wf-api server in its bottle; AppKit calls in the overlay crate go through
+`dispatch2::run_on_main`, since the overlay runs on its own thread. Without a Mac, type-check with
+`cargo clippy --target aarch64-apple-darwin` and `CC_aarch64_apple_darwin`/`AR_aarch64_apple_darwin` pointing at stub
+tools (only C build scripts need the macOS SDK, and `check` never links).
 
 ## i18n
 
 English text in code is the key. Wrap display text with `tr`, `trf` (`{}` / `{0}` placeholders),
 `trn` (plurals) or `tkey` (text that is also data). Every new string must be added to every file in
-`assets/locales/` (currently `uk.json`), in the section of the view that shows it — the
+`assets/locales/` (13 languages), in the section of the view that shows it — the
 `locale_files_match_the_code` test in `src/i18n.rs` fails on missing, unused or duplicated strings.
 Core enum labels shown in the UI are registered in `src/core_text.rs`. Item names are translated at run time from DE's export in the
 interface language (`public_export::load_names`, `ItemDb::translated_names`); world state text (nodes, sortie modifiers,
@@ -109,5 +113,6 @@ Everything under `assets/` is embedded at build time (`include_image!`/`include_
 - Doc comments explain *why* in plain prose; keep that style.
 - Commits: conventional style with scopes, e.g. `feat(riven): ...`, `fix(back): ...`, `chore(gh): ...`
   (scopes in use: `riven`, `relic`, `inv`, `ui`, `app`, `back`, `world`, `settings`, `gh`).
-- Releases: `.github/workflows/release.yml` (manual dispatch with a tag) builds Linux + Windows and
-  packages `.deb`/`.rpm`/tarball from `[package.metadata.*]` in `Cargo.toml`; Arch PKGBUILD in `packaging/arch/`.
+- Releases: `.github/workflows/release.yml` (manual dispatch with a tag) builds Linux, Windows and macOS and
+  packages `.deb`/`.rpm`/tarball from `[package.metadata.*]` in `Cargo.toml`; Arch PKGBUILD in `packaging/arch/`;
+  a universal `FluffyFrame.app` in a `.dmg`, from `packaging/macos/Info.plist`.

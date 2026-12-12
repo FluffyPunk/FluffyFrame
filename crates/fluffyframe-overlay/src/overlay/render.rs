@@ -398,6 +398,7 @@ pub fn render(panel: &Panel, fonts: &Fonts, scale: f32, editing: bool) -> Option
 
 /// Premultiplied RGBA to premultiplied B, G, R, A byte order (Wayland
 /// ARGB8888, X11 32-bit visuals, Windows DIBs).
+#[cfg(any(target_os = "linux", windows))]
 pub fn to_bgra(pixmap: &Pixmap) -> Vec<u8> {
     let mut out = pixmap.data().to_vec();
     out.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));

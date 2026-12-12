@@ -3,7 +3,7 @@ name = "fluffyframe-overlay"
 version.workspace = true
 edition = "2024"
 license = "MIT"
-description = "A click-through in-game overlay for FluffyFrame, and reading the game's window (Windows, X11, Wayland)."
+description = "A click-through in-game overlay for FluffyFrame, and reading the game's window (Windows, X11, Wayland, macOS)."
 
 [dependencies]
 log.workspace = true
@@ -18,12 +18,47 @@ smithay-client-toolkit = { version = "0.19.2", default-features = false }
 x11rb = { version = "0.13", features = ["randr", "shape"] }
 rustix = { version = "1.1", features = ["event"] }
 
-[target.'cfg(windows)'.dependencies]
+# Reading the game's window (Windows, macOS).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 xcap = "=0.9.10"
+
+[target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_System_LibraryLoader",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
+] }
+
+# AppKit for the overlay window and the monitors, CoreGraphics for its pixels
+# and window level; dispatch2 runs AppKit calls on the main thread.
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = { version = "0.3.1", default-features = false, features = ["std", "objc2"] }
+objc2 = "0.6.4"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSGeometry", "NSString"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CGColorSpace",
+    "CGDataProvider",
+    "CGImage",
+    "CGWindow",
+    "CGWindowLevel",
+] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2-core-graphics",
+    "NSCell",
+    "NSColor",
+    "NSControl",
+    "NSEvent",
+    "NSGraphics",
+    "NSImage",
+    "NSImageView",
+    "NSPanel",
+    "NSResponder",
+    "NSScreen",
+    "NSView",
+    "NSWindow",
 ] }

@@ -7,7 +7,7 @@ use fluffyframe_core::config::settings::InventorySource;
 use super::ViewName;
 use crate::assets;
 use crate::components::ui as kit;
-use crate::components::wf_api_server::ServerField;
+use crate::components::wf_api_server::{self, ServerField};
 use crate::ipc::{Backend, InventoryCmd};
 use crate::stores::{self, AppState};
 use crate::theme::{self, *};
@@ -52,7 +52,7 @@ impl SetupView {
                     }
                     _ => {
                         kit::card_title(ui, tr("Choose an inventory source"));
-                        ui.radio_value(&mut s.inventory_source, InventorySource::Game, tr("Read from the running game"));
+                        wf_api_server::game_source(ui, &mut s.inventory_source);
                         ui.label(RichText::new(tr("Built in, nothing to install. Start Warframe and log in; refreshes every 10 minutes.")).size(12.0).color(TEXT_MUTED()));
                         #[cfg(target_os = "linux")]
                         ui.label(RichText::new(tr("Linux blocks reading another process's memory by default: `sudo setcap cap_sys_ptrace+ep <path to fluffyframe>`.")).size(12.0).color(TEXT_MUTED()));

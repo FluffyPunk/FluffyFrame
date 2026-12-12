@@ -1,6 +1,6 @@
 name: CI
 
-# Pull-request checks: the same Linux + Windows builds the release makes, with
+# Pull-request checks: the same Linux, Windows and macOS builds the release makes, with
 # clippy and the test suite (which includes the locale-file check in src/i18n.rs).
 # No rustfmt check: the repo isn't formatted with it (long lines are the norm).
 
@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
