@@ -39,6 +39,8 @@ pub fn syndicate_logo(tag: &str) -> Option<ImageSource<'static>> {
         "EntratiLabSyndicate" => include_image!("../assets/syndicates/cavia.png"),
         "ZarimanSyndicate" => include_image!("../assets/syndicates/holdfasts.png"),
         "HexSyndicate" => include_image!("../assets/syndicates/hex.png"),
+        "TauFornaxSyndicate" => include_image!("../assets/syndicates/fornax.png"),
+        "HighMoonSyndicate" => include_image!("../assets/syndicates/glaive.png"),
         _ => return None,
     })
 }
