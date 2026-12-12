@@ -7,6 +7,8 @@
 //! - X11, and Wayland desktops without layer-shell (GNOME, through XWayland):
 //!   an override-redirect window with an empty input shape.
 //! - Windows: a layered, topmost, transparent tool window.
+//! - macOS: a non-activating panel at the highest window level, above Wine's
+//!   fullscreen game windows.
 //!
 //! Each kind of panel has its own [`Slot`], and each slot its own [`Layout`],
 //! so a riven panel and a relic one can sit in different places at different
@@ -22,6 +24,8 @@ use std::time::{Duration, Instant};
 
 use tiny_skia::Pixmap;
 
+#[cfg(target_os = "macos")]
+mod macos;
 mod render;
 #[cfg(target_os = "linux")]
 mod wayland;
@@ -166,7 +170,7 @@ impl Default for Layout {
 
 impl Layout {
     /// The top-left corner of a `panel`-sized panel in a `monitor`-sized area.
-    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "linux", windows, target_os = "macos")), allow(dead_code))]
     fn origin(&self, (mw, mh): (u32, u32), (w, h): (u32, u32)) -> (i32, i32) {
         let (mw, mh, w, h) = (mw as i32, mh as i32, w as i32, h as i32);
         match self.anchor {
@@ -294,7 +298,11 @@ fn backend() -> anyhow::Result<Box<dyn Backend>> {
     {
         Ok(Box::new(windows::WinOverlay::new()?))
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    {
+        Ok(Box::new(macos::MacOverlay::new()?))
+    }
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         anyhow::bail!("the overlay is not supported on this platform")
     }
@@ -501,7 +509,7 @@ fn run(fonts: &Fonts, rx: &Receiver<Cmd>, layouts: HashMap<Slot, Layout>, on_lay
 
 /// Top-left corner, in desktop coordinates, of a `size` panel placed on
 /// `monitor` by `layout`.
-#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", windows, target_os = "macos")), allow(dead_code))]
 fn corner(monitor: &crate::Monitor, size: (u32, u32), layout: Layout) -> (i32, i32) {
     let (x, y) = layout.origin((monitor.width, monitor.height), size);
     (monitor.x + x, monitor.y + y)

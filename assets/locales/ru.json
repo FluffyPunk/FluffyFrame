@@ -1118,6 +1118,7 @@
     "Riven cards": "Карточки модов Разлома",
     "Round": "Скруглённые",
     "Rows": "Строки",
+    "On macOS the game runs in Wine, whose memory can't be read from outside its bottle: run a wf-api server in the game's bottle and read from it instead.": "На macOS игра работает в Wine, память которого нельзя прочитать извне его бутылки: запустите сервер wf-api в бутылке игры и читайте из него.",
     "Run `wf-api-rust serve [ADDR]` where the game runs; its /inventory and /health are read from here.": "Запустите `wf-api-rust serve [ADDR]` там, где работает игра; его /inventory и /health читаются отсюда.",
     "Run setup again": "Запустить настройку снова",
     "Sharp": "Острые",

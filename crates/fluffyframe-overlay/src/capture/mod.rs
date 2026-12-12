@@ -4,14 +4,14 @@
 //!
 //! - Linux: the game's X11 window, in an X session or through XWayland under
 //!   a Wayland compositor (where Proton runs games unless told otherwise).
-//! - Windows: the game window's part of its monitor.
+//! - Windows, macOS: the game window's part of its monitor.
 
 use anyhow::Result;
 
-#[cfg(windows)]
-mod windows;
 #[cfg(target_os = "linux")]
 mod x11;
+#[cfg(any(windows, target_os = "macos"))]
+mod xcap;
 
 /// A greyscale image, one byte a pixel, row by row.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,14 +26,14 @@ pub struct Gray {
 pub fn game_region(region: [f32; 4]) -> Result<Gray> {
     #[cfg(target_os = "linux")]
     return x11::game_region(region);
-    #[cfg(windows)]
-    return windows::game_region(region);
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(any(windows, target_os = "macos"))]
+    return xcap::game_region(region);
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("reading the screen isn't supported here: {region:?}");
 }
 
 /// `region` (fractions) of a `width` × `height` window, in pixels, inside it.
-#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", windows, target_os = "macos")), allow(dead_code))]
 fn pixels(region: [f32; 4], width: u32, height: u32) -> (u32, u32, u32, u32) {
     let at = |f: f32, size: u32| ((f.clamp(0.0, 1.0) * size as f32) as u32).min(size);
     let (x, y) = (at(region[0], width), at(region[1], height));

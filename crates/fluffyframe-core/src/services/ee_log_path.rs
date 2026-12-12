@@ -1,4 +1,5 @@
 //! Locate EE.log on Windows, Steam Proton, or another launcher's Wine prefix
+//! (on macOS, CrossOver and Whisky bottles too)
 //! (original: `services/eeLogPath.ts`). `FLUFFYFRAME_EE_LOG` overrides discovery.
 
 use std::path::{Path, PathBuf};
@@ -78,10 +79,11 @@ pub fn candidates() -> Vec<PathBuf> {
         );
     }
 
-    // Heroic, Lutris, Bottles, plain Wine.
+    // Heroic, Lutris, Bottles, CrossOver, Whisky, plain Wine.
     let mut prefixes = vec![home.join(".wine")];
     for dir in [
         home.join(".config/heroic/GamesConfig"),
+        home.join("Library/Application Support/heroic/GamesConfig"),
         home.join(".var/app/com.heroicgameslauncher.hgl/config/heroic/GamesConfig"),
     ] {
         for file in subdirs(&dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "json")) {
@@ -116,6 +118,8 @@ pub fn candidates() -> Vec<PathBuf> {
     for dir in [
         home.join(".local/share/bottles/bottles"),
         home.join(".var/app/com.usebottles.bottles/data/bottles/bottles"),
+        home.join("Library/Application Support/CrossOver/Bottles"),
+        home.join("Library/Containers/com.isaacmarovitz.Whisky/Bottles"),
     ] {
         prefixes.extend(subdirs(&dir));
     }

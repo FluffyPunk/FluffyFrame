@@ -1118,6 +1118,7 @@
     "Riven cards": "Cartões de riven",
     "Round": "Arredondados",
     "Rows": "Linhas",
+    "On macOS the game runs in Wine, whose memory can't be read from outside its bottle: run a wf-api server in the game's bottle and read from it instead.": "No macOS o jogo roda no Wine, cuja memória não pode ser lida de fora da sua garrafa: execute um servidor wf-api na garrafa do jogo e leia dele.",
     "Run `wf-api-rust serve [ADDR]` where the game runs; its /inventory and /health are read from here.": "Execute `wf-api-rust serve [ADDR]` onde o jogo roda; seus /inventory e /health são lidos daqui.",
     "Run setup again": "Refazer a configuração inicial",
     "Sharp": "Retos",

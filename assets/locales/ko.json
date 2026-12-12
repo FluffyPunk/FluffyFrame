@@ -1118,6 +1118,7 @@
     "Riven cards": "리벤 카드",
     "Round": "둥글게",
     "Rows": "행",
+    "On macOS the game runs in Wine, whose memory can't be read from outside its bottle: run a wf-api server in the game's bottle and read from it instead.": "macOS에서는 게임이 Wine에서 실행되며, 그 메모리는 보틀 밖에서 읽을 수 없습니다. 게임의 보틀 안에서 wf-api 서버를 실행하고 그 서버에서 읽으세요.",
     "Run `wf-api-rust serve [ADDR]` where the game runs; its /inventory and /health are read from here.": "게임이 실행 중인 곳에서 `wf-api-rust serve [ADDR]`를 실행하세요. 해당 /inventory와 /health를 여기서 읽습니다.",
     "Run setup again": "초기 설정 다시 실행",
     "Sharp": "각지게",

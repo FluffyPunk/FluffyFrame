@@ -7,7 +7,7 @@ Warframe companion app. It is a native egui app with no Electron and no Node.
 
 | Stats | AlecaFrame | WFHelper | FluffyFrame |
 |---|---|---|---|
-| System availability | Windows only | Windows and Linux AppImage | Windows and Linux Binary |
+| System availability | Windows only | Windows and Linux AppImage | Windows, Linux and macOS Binary |
 | Code solution | Proprietary Overwolf plugin | Open-source Electron App | Open-source Rust Binary |
 | RAM usage | Idk, but consider that it also uses Overwolf itself | 400MB-1GB | 100-200MB(current release) |
 | Features | Relic and Riven Overlays | Same, but lacking language support | Reroll analyzer(API level, no language dependency), relic reward OCR overlay, invgoration forecast, 1999 calendar, vendor tracker, loadout sharing via Underframe etc. |
@@ -45,6 +45,14 @@ sudo sysctl kernel.yama.ptrace_scope=0                     # until reboot
 
 If you can't allow it, import an `inventory.json` or an AlecaFrame `lastData.dat`
 in Settings instead.
+
+On macOS, the release has a `.dmg` with `FluffyFrame.app` (Apple silicon and Intel) for
+Warframe running in CrossOver or Whisky: drag it to Applications. It isn't notarized: open
+it the first time with right-click → Open, or `xattr -dr com.apple.quarantine FluffyFrame.app`. The game's
+memory is read by a [wf-api](https://github.com/FluffyPunk/wf-api-rust) server
+running in the game's bottle (Settings → Inventory source → "Read from a wf-api server").
+The relic reward reader needs Screen Recording access (System Settings → Privacy &
+Security → Screen Recording); macOS asks the first time a reward screen is read.
 
 Environment overrides (the pre-rename `WFHELPER_*` names still work):
 
@@ -119,14 +127,14 @@ Ported:
 > [!NOTE]
 > For those, who kinda know and who doesn't at all - Original project(WFHelper) uses OCR for reading stats from both sides of reroll to compare. Pros: time, cons: accuracy. I(using Claude ofc) found a spot in inventory API response, when reroll is pending. Pros: 100% accuracy, cons: needs to read debug log to make it instant(which is kinda same for original)
 
-- **Relic rewards overlay**: when the log says the reward screen is up, your own card comes straight from the log and the others are read off the screen (OCR, pure Rust, its ~12 MB models download once), matched only against the rewards of the squad's relics, which the log also names. Shows each card's price and ducats and stars the best one. The OCR engine is loaded only while a screen is read. Cards are read in every game language but Thai, matched against warframe.market's names in the game's language: Latin-script ones with ocrs's own model, Russian and Ukrainian, Korean, and Chinese and Japanese with PaddleOCR's models (8–17 MB, only the one the game's language needs is downloaded); in Thai only your own card shows. Linux: the game must run through XWayland (Proton's default).
+- **Relic rewards overlay**: when the log says the reward screen is up, your own card comes straight from the log and the others are read off the screen (OCR, pure Rust, its ~12 MB models download once), matched only against the rewards of the squad's relics, which the log also names. Shows each card's price and ducats and stars the best one. The OCR engine is loaded only while a screen is read. Cards are read in every game language but Thai, matched against warframe.market's names in the game's language: Latin-script ones with ocrs's own model, Russian and Ukrainian, Korean, and Chinese and Japanese with PaddleOCR's models (8–17 MB, only the one the game's language needs is downloaded); in Thai only your own card shows. Linux: the game must run through XWayland (Proton's default). macOS: needs Screen Recording access.
  
 - **World**: revamped dashboard about all the general stats: planet cycles, reset timers, invasion, alerts, Circuit etc.
 Unique solutions: invirogations forecast(same as browse.wf)
 
 - All 16 theme presets from the original, plus corner style
 
-- EE.log tailing (Steam/Proton, Heroic, Lutris, Bottles, Wine, Windows) for
+- EE.log tailing (Steam/Proton, Heroic, Lutris, Bottles, Wine, CrossOver, Whisky, Windows) for
   logins, whispers and trades, with desktop notifications for whispers, trades,
   favorite arbitrations and fissure rules
 

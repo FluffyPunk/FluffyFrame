@@ -1,4 +1,5 @@
-//! The wf-api server address field, shared by Setup and Settings.
+//! The game-reading inventory sources' controls, shared by Setup and Settings:
+//! the running game's choice and the wf-api server address field.
 
 use egui::{RichText, Ui};
 use fluffyframe_core::config::settings::{InventorySource, Settings};
@@ -37,5 +38,19 @@ impl ServerField {
         if selected {
             ui.label(RichText::new(tr("Run `wf-api-rust serve [ADDR]` where the game runs; its /inventory and /health are read from here.")).size(11.5).color(TEXT_MUTED()));
         }
+    }
+}
+
+/// The "read from the running game" choice. On macOS the game runs in Wine
+/// (CrossOver, Whisky), whose memory can't be read from outside its bottle, so
+/// the choice is shown disabled, and its tooltip points at the wf-api server.
+pub fn game_source(ui: &mut Ui, source: &mut InventorySource) {
+    let game = InventorySource::Game;
+    let radio = egui::RadioButton::new(*source == game, tr(game.label()));
+    let response = ui.add_enabled(!cfg!(target_os = "macos"), radio).on_disabled_hover_text(tr(
+        "On macOS the game runs in Wine, whose memory can't be read from outside its bottle: run a wf-api server in the game's bottle and read from it instead.",
+    ));
+    if response.clicked() {
+        *source = game;
     }
 }

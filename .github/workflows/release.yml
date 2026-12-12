@@ -101,6 +101,63 @@ jobs:
           name: ${{ matrix.target }}
           path: dist/*
 
+  # macOS: one app bundle for Apple silicon and Intel (both builds joined with
+  # lipo), ad-hoc signed, in a disk image. Not notarized: the first launch needs
+  # right-click → Open (or `xattr -dr com.apple.quarantine FluffyFrame.app`).
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Set build version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: echo "FLUFFYFRAME_BUILD_VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+
+      - name: Package app bundle
+        run: |
+          app=FluffyFrame.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          lipo -create -output "$app/Contents/MacOS/fluffyframe" \
+            target/aarch64-apple-darwin/release/fluffyframe target/x86_64-apple-darwin/release/fluffyframe
+          cp packaging/macos/Info.plist "$app/Contents/Info.plist"
+          plutil -replace CFBundleShortVersionString -string "${FLUFFYFRAME_BUILD_VERSION%%-*}" "$app/Contents/Info.plist"
+          plutil -replace CFBundleVersion -string "$FLUFFYFRAME_BUILD_VERSION" "$app/Contents/Info.plist"
+          iconset=FluffyFrame.iconset
+          mkdir "$iconset"
+          # The iconset's names and their pixel sizes (the source is 256 px).
+          for entry in 16x16:16 16x16@2x:32 32x32:32 32x32@2x:64 128x128:128 128x128@2x:256 256x256:256; do
+            size=${entry#*:}
+            sips -z "$size" "$size" assets/brand/icon-256.png --out "$iconset/icon_${entry%%:*}.png" >/dev/null
+          done
+          iconutil -c icns "$iconset" -o "$app/Contents/Resources/FluffyFrame.icns"
+          cp README.md LICENSE "$app/Contents/Resources/"
+          # Apple silicon runs only signed code; an ad-hoc signature also keeps
+          # macOS' Screen Recording grant tied to the app.
+          codesign --force --deep --sign - "$app"
+          # A disk image with the app next to a link to /Applications, to drag it onto.
+          mkdir -p dmg dist
+          mv "$app" dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname FluffyFrame -srcfolder dmg -fs HFS+ -format UDZO -ov \
+            "dist/fluffyframe-$FLUFFYFRAME_BUILD_VERSION-macos-universal.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          path: dist/*
+
   # The pacman package, from the Linux tarball (packaging/arch/PKGBUILD).
   arch:
     needs: build
@@ -158,7 +215,7 @@ jobs:
           path: arch-dist/*
 
   release:
-    needs: [build, arch]
+    needs: [build, macos, arch]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
