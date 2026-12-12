@@ -70,11 +70,10 @@ The structure follows the original repository:
 | `src/lib/assetUrls.ts`, `assets/` | `src/assets.rs`, `assets/` (embedded at build time) |
 | `config/*` | `crates/fluffyframe-core/src/config/` |
 | `services/*` | `crates/fluffyframe-core/src/services/` (each file names the TS file it replaces) |
-| warframe-api-helper download + `gameMemory*.ts` | `crates/wf-api`: [wf-api-rust](https://github.com/FluffyPunk/wf-api-rust) as a library |
+| warframe-api-helper download + `gameMemory*.ts` | [wf-api-rust](https://github.com/FluffyPunk/wf-api-rust) as a git dependency (`wf_api`) |
 
-`crates/wf-api` keeps wf-api-rust's `process.rs` verbatim and its scan algorithm,
-returning typed errors in place of exit codes. wf-api-rust is binary-only, so it
-is vendored here. If it gains a `lib.rs`, this crate can become a git dependency.
+wf-api-rust's library returns typed errors in place of the CLI's exit codes; it is
+used with default features off, which leaves out the CLI-only dependencies.
 
 ### Data sources
 

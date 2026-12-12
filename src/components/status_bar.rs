@@ -170,7 +170,7 @@ pub fn show(ui: &mut Ui, state: &AppState, backend: &Backend) {
                 ui.label(small(tr("No inventory loaded").into()));
             }
         }
-        if settings.inventory_source == InventorySource::Game {
+        if matches!(settings.inventory_source, InventorySource::Game | InventorySource::Server) {
             if state.helper.running {
                 ui.add(egui::Spinner::new().size(11.0));
                 ui.label(small(tr("Reading game…").into()));

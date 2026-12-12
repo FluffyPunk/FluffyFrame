@@ -11,3 +11,4 @@ pub mod status_bar;
 pub mod toasts;
 pub mod ui;
 pub mod widgets;
+pub mod wf_api_server;

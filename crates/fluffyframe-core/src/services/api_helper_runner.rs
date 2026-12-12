@@ -3,8 +3,11 @@
 //!
 //! The original downloaded Sainan's helper binary on Windows and scanned memory
 //! in-process on Linux. Here both platforms use the `wf-api` crate (FluffyPunk's
-//! wf-api-rust) directly, so there is nothing to download.
+//! wf-api-rust) directly, so there is nothing to download. A game this app can't
+//! scan (a Wine bottle on macOS, another machine) is read through wf-api-rust's
+//! `serve` endpoint instead: `GET /inventory` and `GET /health`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
@@ -12,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use wf_api::{ApiError, Authz};
 
 use super::inventory::Inventory;
-use super::inventory_import;
+use super::{http, inventory_import};
 use crate::config::constants::HELPER_LOCAL_FAILURE_RETRY;
 use crate::config::settings::InventorySource;
 
@@ -27,6 +30,8 @@ pub enum RunFailure {
     ReadDenied,
     Network,
     InvalidResponse,
+    /// The wf-api server can't be reached, or refused the request itself.
+    Server,
 }
 
 impl RunFailure {
@@ -57,6 +62,9 @@ impl RunFailure {
             }
             RunFailure::Network => "Could not reach DE's inventory API. It will retry.",
             RunFailure::InvalidResponse => "DE's inventory API returned an unexpected response.",
+            RunFailure::Server => {
+                "Could not read from the wf-api server: check the address and that `wf-api-rust serve` is running there."
+            }
         }
     }
 
@@ -64,7 +72,7 @@ impl RunFailure {
     pub fn retries_fast(self) -> bool {
         matches!(
             self,
-            RunFailure::GameNotRunning | RunFailure::AccessDenied | RunFailure::NotLoggedIn
+            RunFailure::GameNotRunning | RunFailure::AccessDenied | RunFailure::NotLoggedIn | RunFailure::Server
         )
     }
 }
@@ -86,7 +94,7 @@ pub fn run_reusing(authz: &mut Option<Authz>, logged_in: bool) -> Result<Invento
     let started = Instant::now();
     if let Some(known) = authz.as_ref()
         && let Ok(text) = wf_api::download_inventory(known)
-        && let Ok(inv) = finish(&text, started)
+        && let Ok(inv) = finish(&text, InventorySource::Game, started)
     {
         return Ok(inv);
     }
@@ -94,18 +102,65 @@ pub fn run_reusing(authz: &mut Option<Authz>, logged_in: bool) -> Result<Invento
     let found = wf_api::find_authz(&mut wf_api::open_game().map_err(err)?).map_err(err)?;
     let text = wf_api::download_inventory(&found).map_err(err)?;
     *authz = Some(found);
-    finish(&text, started)
+    finish(&text, InventorySource::Game, started)
+}
+
+/// A read from the wf-api server at `addr` (`<host>:<port>`). The server keeps
+/// and reuses the auth string itself; its errors are `{"error", "code"}` with
+/// the CLI's exit codes, mapped to the same failures as a local read.
+pub fn run_from_server(addr: &str, logged_in: bool) -> Result<Inventory, (RunFailure, String)> {
+    let started = Instant::now();
+    let url = server_url(addr, "inventory")
+        .ok_or_else(|| (RunFailure::Server, format!("not a <host>:<port> address: {addr}")))?;
+    let unreachable = |e: reqwest::Error| (RunFailure::Server, format!("wf-api server at {addr}: {e}"));
+    let response = http::client().get(url).send().map_err(unreachable)?;
+    let ok = response.status().is_success();
+    let text = response.text().map_err(unreachable)?;
+    if !ok {
+        return Err(server_error(&text, logged_in));
+    }
+    finish(&text, InventorySource::Server, started)
+}
+
+/// The failure a server error body names, by the CLI exit code in it.
+fn server_error(body: &str, logged_in: bool) -> (RunFailure, String) {
+    let value: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    let message = value["error"].as_str().unwrap_or(body).to_string();
+    let failure = match value["code"].as_u64() {
+        Some(1) => RunFailure::GameNotRunning,
+        Some(2) => RunFailure::AccessDenied,
+        Some(3) if logged_in => RunFailure::TokenNotFound,
+        Some(3) => RunFailure::NotLoggedIn,
+        Some(4) => RunFailure::ReadDenied,
+        Some(5) => RunFailure::Network,
+        Some(6) => RunFailure::InvalidResponse,
+        // 0: the server refused the request itself (e.g. its Host check).
+        _ => RunFailure::Server,
+    };
+    (failure, message)
+}
+
+/// Whether `addr` is a `<host>:<port>` the server can be reached at.
+pub fn server_addr_valid(addr: &str) -> bool {
+    server_url(addr, "").is_some()
+}
+
+fn server_url(addr: &str, path: &str) -> Option<String> {
+    let addr = addr.trim();
+    let (host, port) = addr.rsplit_once(':')?;
+    let host_ok = !host.is_empty() && !host.contains(['/', '@', ' ']);
+    (host_ok && port.parse::<u16>().is_ok_and(|p| p != 0)).then(|| format!("http://{addr}/{path}"))
 }
 
 /// Parses a downloaded inventory and persists the snapshot.
-fn finish(text: &str, started: Instant) -> Result<Inventory, (RunFailure, String)> {
+fn finish(text: &str, source: InventorySource, started: Instant) -> Result<Inventory, (RunFailure, String)> {
     let mut inv = Inventory::parse_text(text).map_err(|e| (RunFailure::InvalidResponse, e.to_string()))?;
-    if let Err(e) = inventory_import::save_snapshot(text, InventorySource::Game) {
+    if let Err(e) = inventory_import::save_snapshot(text, source) {
         log::warn!("could not save inventory snapshot: {e}");
     }
-    inv.source = Some(InventorySource::Game);
+    inv.source = Some(source);
     inv.fetched_at = Some(Utc::now());
-    log::info!("inventory read from game in {:.1}s", started.elapsed().as_secs_f32());
+    log::info!("inventory read ({source:?}) in {:.1}s", started.elapsed().as_secs_f32());
     Ok(inv)
 }
 
@@ -117,9 +172,33 @@ pub fn next_delay(result: Result<(), RunFailure>, interval: Duration) -> Duratio
     }
 }
 
-/// Whether Warframe is running (its process exists, logged in or not).
-pub fn game_running() -> bool {
-    wf_api::game_pid().is_some()
+/// Whether Warframe is running (its process exists, logged in or not): here,
+/// or with `server` (`<host>:<port>`) where that wf-api server runs, by its
+/// `/health`.
+pub fn game_running(server: Option<&str>) -> bool {
+    match server {
+        None => wf_api::game_pid().is_some(),
+        Some(addr) => server_game_running(addr),
+    }
+}
+
+/// The server answers one request at a time, so `/health` can time out while it
+/// scans memory for `/inventory`: an unanswered check keeps the last answer
+/// rather than reporting the game closed.
+fn server_game_running(addr: &str) -> bool {
+    static LAST: AtomicBool = AtomicBool::new(false);
+    const TIMEOUT: Duration = Duration::from_secs(2);
+    let answer = server_url(addr, "health").and_then(|url| {
+        let response = http::client().get(url).timeout(TIMEOUT).send().ok()?.error_for_status().ok()?;
+        response.json::<serde_json::Value>().ok()?["game_running"].as_bool()
+    });
+    match answer {
+        Some(running) => {
+            LAST.store(running, Ordering::Relaxed);
+            running
+        }
+        None => LAST.load(Ordering::Relaxed),
+    }
 }
 
 #[cfg(test)]
@@ -138,5 +217,27 @@ mod tests {
     fn token_classification() {
         assert_eq!(RunFailure::from_error(&ApiError::TokenNotFound, true), RunFailure::TokenNotFound);
         assert_eq!(RunFailure::from_error(&ApiError::TokenNotFound, false), RunFailure::NotLoggedIn);
+    }
+
+    #[test]
+    fn server_errors_map_by_exit_code() {
+        assert_eq!(server_error(r#"{"error":"Warframe is not running","code":1}"#, true).0, RunFailure::GameNotRunning);
+        assert_eq!(server_error(r#"{"error":"x","code":3}"#, false).0, RunFailure::NotLoggedIn);
+        assert_eq!(server_error(r#"{"error":"x","code":3}"#, true).0, RunFailure::TokenNotFound);
+        let (failure, message) = server_error(r#"{"error":"Host header must name ...","code":0}"#, true);
+        assert_eq!((failure, message.as_str()), (RunFailure::Server, "Host header must name ..."));
+        assert_eq!(server_error("<html>", true), (RunFailure::Server, "<html>".to_string()));
+    }
+
+    #[test]
+    fn server_addresses() {
+        assert!(server_addr_valid("127.0.0.1:8742"));
+        assert!(server_addr_valid(" localhost:8742 "));
+        assert!(server_addr_valid("[::1]:8742"));
+        assert!(!server_addr_valid("127.0.0.1"));
+        assert!(!server_addr_valid(":8742"));
+        assert!(!server_addr_valid("127.0.0.1:0"));
+        assert!(!server_addr_valid("127.0.0.1:99999"));
+        assert!(!server_addr_valid("http://127.0.0.1:8742"));
     }
 }

@@ -160,11 +160,11 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<InventoryCmd>) {
             continue;
         }
 
-        let (source, interval) = {
+        let (source, server, interval) = {
             let s = shared.settings.read().unwrap();
-            (s.inventory_source, Duration::from_secs(u64::from(s.helper_poll_minutes.max(1)) * 60))
+            (s.inventory_source, s.wf_api_server.clone(), Duration::from_secs(u64::from(s.helper_poll_minutes.max(1)) * 60))
         };
-        if source != InventorySource::Game {
+        if !matches!(source, InventorySource::Game | InventorySource::Server) {
             // Imported inventories are never replaced by game reads.
             cycle = None;
             next_run = Instant::now() + Duration::from_secs(3600);
@@ -176,7 +176,10 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<InventoryCmd>) {
         emitter.emit(Event::Helper(status.clone()));
         let logged_in = shared.logged_in.load(Ordering::Relaxed);
         let quiet = cycle.is_some();
-        let result = api_helper_runner::run_reusing(&mut authz, logged_in);
+        let result = match source {
+            InventorySource::Server => api_helper_runner::run_from_server(&server, logged_in),
+            _ => api_helper_runner::run_reusing(&mut authz, logged_in),
+        };
         if let Some(watch) = cycle.as_mut() {
             watch.tries_left -= 1;
             if let Ok(inv) = &result

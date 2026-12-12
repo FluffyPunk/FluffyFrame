@@ -21,7 +21,7 @@ const CORE_TEXT: &[&str] = &[
     // OverlayKind
     tkey("Rivens"), tkey("Relic rewards"), tkey("Arbitration"), tkey("Profit-Taker"), tkey("Eidolon hunt"), tkey("Notices"),
     // InventorySource
-    tkey("Read from the running game"), tkey("Imported inventory JSON"), tkey("Imported AlecaFrame cache"), tkey("No inventory"),
+    tkey("Read from the running game"), tkey("Read from a wf-api server"), tkey("Imported inventory JSON"), tkey("Imported AlecaFrame cache"), tkey("No inventory"),
     // AttrGrade
     tkey("Great"), tkey("Good"), tkey("OK"), tkey("Bad"),
     // Rarity, Refinement

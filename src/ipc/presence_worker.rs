@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError};
+use fluffyframe_core::config::settings::InventorySource;
 use fluffyframe_core::services::api_helper_runner::game_running;
 use fluffyframe_core::services::wfm_client;
 use fluffyframe_core::services::wfm_presence::{self, WfmStatus};
@@ -59,7 +60,13 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<PresenceCmd>) {
 
         // Logged in (EE.log) to a game that is still running: the login flag
         // isn't cleared when the game closes, only when it next starts.
-        let playing = game_running() && shared.logged_in.load(Ordering::Relaxed);
+        // With the wf-api server as the source the game may run where this app
+        // can't see its process: ask the server (only when logged in, to spare it).
+        let server = {
+            let s = shared.settings.read().unwrap();
+            (s.inventory_source == InventorySource::Server).then(|| s.wf_api_server.clone())
+        };
+        let playing = shared.logged_in.load(Ordering::Relaxed) && game_running(server.as_deref());
         if let Some(s) = &session
             && shared.settings.read().unwrap().wfm_auto_status
         {

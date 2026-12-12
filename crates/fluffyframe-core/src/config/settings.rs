@@ -12,6 +12,9 @@ use crate::services::atomic_file;
 pub enum InventorySource {
     /// Read from the running game with the built-in wf-api reader.
     Game,
+    /// Read from a wf-api-rust `serve` endpoint ([`Settings::wf_api_server`]):
+    /// for a game this app can't scan, e.g. in a Wine bottle on macOS or on another machine.
+    Server,
     /// An `inventory.json` the user imported.
     ImportedJson,
     /// AlecaFrame's encrypted `lastData.dat` cache.
@@ -25,6 +28,7 @@ impl InventorySource {
     pub fn label(self) -> &'static str {
         match self {
             InventorySource::Game => "Read from the running game",
+            InventorySource::Server => "Read from a wf-api server",
             InventorySource::ImportedJson => "Imported inventory JSON",
             InventorySource::AlecaFrame => "Imported AlecaFrame cache",
             InventorySource::None => "No inventory",
@@ -54,6 +58,8 @@ pub enum ValueScope {
 pub struct Settings {
     pub setup_complete: bool,
     pub inventory_source: InventorySource,
+    /// `<host>:<port>` of the wf-api server, for [`InventorySource::Server`].
+    pub wf_api_server: String,
     /// Minutes between automatic game reads.
     pub helper_poll_minutes: u32,
     /// Overrides EE.log discovery.
@@ -206,6 +212,7 @@ impl Default for Settings {
         Self {
             setup_complete: false,
             inventory_source: InventorySource::None,
+            wf_api_server: "127.0.0.1:8742".into(),
             helper_poll_minutes: 10,
             ee_log_path: None,
             theme: ThemeChoice::Dark,

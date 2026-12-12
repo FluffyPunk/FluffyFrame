@@ -10,7 +10,7 @@ name = "fluffyframe"
 path = "src/main.rs"
 
 [workspace]
-members = ["crates/wf-api", "crates/fluffyframe-core", "crates/fluffyframe-overlay"]
+members = ["crates/fluffyframe-core", "crates/fluffyframe-overlay"]
 
 # The app and fluffyframe-core share one version: core reports it as APP_VERSION
 # (User-Agent).
@@ -18,7 +18,8 @@ members = ["crates/wf-api", "crates/fluffyframe-core", "crates/fluffyframe-overl
 version = "0.7.2"
 
 [workspace.dependencies]
-wf-api = { path = "crates/wf-api" }
+# Game memory reading. Cargo.lock pins the commit; `cargo update -p wf-api-rust` pulls upstream.
+wf-api = { package = "wf-api-rust", git = "https://github.com/FluffyPunk/wf-api-rust", default-features = false }
 fluffyframe-core = { path = "crates/fluffyframe-core" }
 fluffyframe-overlay = { path = "crates/fluffyframe-overlay" }
 serde = { version = "1", features = ["derive"] }

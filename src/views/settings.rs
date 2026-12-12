@@ -8,6 +8,7 @@ use fluffyframe_core::config::settings::{InventorySource, OverlayKind, Settings,
 
 use super::ViewName;
 use crate::components::ui as kit;
+use crate::components::wf_api_server::ServerField;
 use crate::ipc::{Backend, DataCmd, InventoryCmd, LogCmd, PriceCmd};
 use crate::stores::{self, AppState};
 use crate::theme::{self, *};
@@ -27,6 +28,7 @@ enum Tab {
 pub struct SettingsView {
     tab: Tab,
     ee_log_edit: Option<String>,
+    server_field: ServerField,
     fissure_mission: String,
     /// The hotkey whose button waits for the new key.
     recording_hotkey: Option<crate::hotkey::Action>,
@@ -463,10 +465,13 @@ impl SettingsView {
 
     fn inventory(&mut self, m: &mut Masonry, state: &AppState, backend: &Backend, s: &mut Settings) {
         m.panel(tr("Inventory source"), |ui| {
-            for source in [InventorySource::Game, InventorySource::ImportedJson, InventorySource::AlecaFrame, InventorySource::None] {
+            for source in [InventorySource::Game, InventorySource::Server, InventorySource::ImportedJson, InventorySource::AlecaFrame, InventorySource::None] {
                 ui.radio_value(&mut s.inventory_source, source, tr(source.label()));
+                if source == InventorySource::Server {
+                    self.server_field.ui(ui, backend, s);
+                }
             }
-            if s.inventory_source == InventorySource::Game {
+            if matches!(s.inventory_source, InventorySource::Game | InventorySource::Server) {
                 ui.add_space(4.0);
                 row(ui, tr("Minutes between reads"), |ui| {
                     ui.add(egui::DragValue::new(&mut s.helper_poll_minutes).range(2..=120));
@@ -478,7 +483,9 @@ impl SettingsView {
                     ui.label(RichText::new(f.hint()).size(12.0).color(WARNING()));
                 }
                 #[cfg(target_os = "linux")]
-                ui.label(RichText::new(tr("Reading game memory needs ptrace access: `sudo setcap cap_sys_ptrace+ep <path to fluffyframe>`.")).size(11.5).color(TEXT_MUTED()));
+                if s.inventory_source == InventorySource::Game {
+                    ui.label(RichText::new(tr("Reading game memory needs ptrace access: `sudo setcap cap_sys_ptrace+ep <path to fluffyframe>`.")).size(11.5).color(TEXT_MUTED()));
+                }
             }
         });
         m.panel(tr("Import & export"), |ui| {

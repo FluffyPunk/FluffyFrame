@@ -35,7 +35,6 @@ At build time, `FLUFFYFRAME_BUILD_VERSION` replaces Cargo.toml's version in `app
 | `fluffyframe` (app) | `src/` | egui UI, worker threads, hotkeys, overlay panels, i18n |
 | `fluffyframe-core` | `crates/fluffyframe-core` | GUI-free services and config: game data, inventory, warframe.market, world state, EE.log, OCR |
 | `fluffyframe-overlay` | `crates/fluffyframe-overlay` | Click-through in-game overlay (software-drawn with tiny-skia) and game-window capture; Windows, X11, Wayland backends |
-| `wf-api` | `crates/wf-api` | Vendored library form of wf-api-rust: reads the auth token from the running game's memory and downloads the inventory. `process.rs` is kept verbatim from upstream — don't restyle it |
 
 The app and `fluffyframe-core` share `workspace.package.version` (core reports it as the
 User-Agent version). Release bumps are a `chore: bump to X.Y.Z` commit editing root `Cargo.toml`.
@@ -77,6 +76,11 @@ Core (`fluffyframe-core`):
   (Windows) get lines sooner than EE.log's ~10 s batching.
 - OCR (`ocr`, `relic_rewards`): ocrs/rten with ONNX models downloaded on first use and checked by SHA-256;
   engine is loaded only while reading a screen.
+
+Game memory reading (auth token, inventory download) is `wf_api`: the [wf-api-rust](https://github.com/FluffyPunk/wf-api-rust)
+library as a git dependency in the root `Cargo.toml` (package renamed to `wf-api`, default features off);
+`Cargo.lock` pins the commit. Fix it upstream, push, then `cargo update -p wf-api-rust`. For local work on both, add
+`[patch."https://github.com/FluffyPunk/wf-api-rust"] wf-api-rust = { path = "../wf-api-rust" }` (don't commit it).
 
 Platform-specific code is gated with `cfg(target_os = "linux")` / `cfg(windows)` in both
 `Cargo.toml` and source; keep Linux (X11 and Wayland) and Windows building.

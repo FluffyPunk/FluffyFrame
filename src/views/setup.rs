@@ -7,6 +7,7 @@ use fluffyframe_core::config::settings::InventorySource;
 use super::ViewName;
 use crate::assets;
 use crate::components::ui as kit;
+use crate::components::wf_api_server::ServerField;
 use crate::ipc::{Backend, InventoryCmd};
 use crate::stores::{self, AppState};
 use crate::theme::{self, *};
@@ -15,6 +16,7 @@ use crate::i18n::{tr, trf};
 #[derive(Default)]
 pub struct SetupView {
     step: usize,
+    server_field: ServerField,
 }
 
 impl SetupView {
@@ -54,6 +56,9 @@ impl SetupView {
                         ui.label(RichText::new(tr("Built in, nothing to install. Start Warframe and log in; refreshes every 10 minutes.")).size(12.0).color(TEXT_MUTED()));
                         #[cfg(target_os = "linux")]
                         ui.label(RichText::new(tr("Linux blocks reading another process's memory by default: `sudo setcap cap_sys_ptrace+ep <path to fluffyframe>`.")).size(12.0).color(TEXT_MUTED()));
+                        ui.add_space(6.0);
+                        ui.radio_value(&mut s.inventory_source, InventorySource::Server, tr("Read from a wf-api server"));
+                        self.server_field.ui(ui, backend, &mut s);
                         ui.add_space(6.0);
                         if kit::ghost_button(ui, tr("Import inventory JSON or AlecaFrame lastData.dat…")).clicked()
                             && let Some(path) = rfd::FileDialog::new().add_filter("Inventory", &["json", "dat", "txt"]).pick_file()

@@ -4,7 +4,7 @@
 //! - `src/` here     ≈ original `src/` (views, components, stores) + `main.ts`
 //! - `src/ipc/`      ≈ original `ipc/` + the Electron main process (worker threads)
 //! - `crates/fluffyframe-core` ≈ original `config/` + `services/`
-//! - `crates/wf-api` = FluffyPunk's wf-api-rust as a library (inventory from the game)
+//! - `wf_api`        = FluffyPunk's wf-api-rust (git dependency) as a library (inventory from the game)
 
 // Release builds on Windows run as a GUI app: no console window alongside it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
