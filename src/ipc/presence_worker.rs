@@ -34,6 +34,8 @@ struct Presence {
     /// Set while "In game" is the game's doing: the status to put back (None:
     /// unknown, so invisible).
     game_override: Option<Option<WfmStatus>>,
+    /// An automatic push failed and is being retried; its error was shown once.
+    retrying: bool,
 }
 
 pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<PresenceCmd>) {
@@ -67,31 +69,50 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<PresenceCmd>) {
             (s.inventory_source == InventorySource::Server).then(|| s.wf_api_server.clone())
         };
         let playing = shared.logged_in.load(Ordering::Relaxed) && game_running(server.as_deref());
+        // A failed push leaves `was_playing` as it was, so the next check sees
+        // the same edge and tries again (a network hiccup at launch would
+        // otherwise leave the status wrong until the game restarts).
+        let mut settled = true;
         if let Some(s) = &session
             && shared.settings.read().unwrap().wfm_auto_status
         {
             if playing && p.was_playing != Some(true) {
-                log::info!("Logged in to Warframe: warframe.market status in game");
-                p.game_override = Some(p.status.filter(|s| *s != WfmStatus::InGame));
+                if !p.retrying {
+                    log::info!("Logged in to Warframe: warframe.market status in game");
+                    p.game_override = Some(p.status.filter(|s| *s != WfmStatus::InGame));
+                }
                 if p.status != Some(WfmStatus::InGame) {
-                    push(&mut p, &emitter, &s.token, WfmStatus::InGame);
+                    settled = auto_push(&mut p, &emitter, &s.token, WfmStatus::InGame);
                 }
             } else if !playing && p.was_playing == Some(true)
-                && let Some(restore) = p.game_override.take()
+                && let Some(restore) = p.game_override
             {
                 let restore = restore.unwrap_or(WfmStatus::Invisible);
-                log::info!("Warframe closed: warframe.market status back to {}", restore.label());
-                push(&mut p, &emitter, &s.token, restore);
+                if !p.retrying {
+                    log::info!("Warframe closed: warframe.market status back to {}", restore.label());
+                }
+                settled = auto_push(&mut p, &emitter, &s.token, restore);
+                if settled {
+                    p.game_override = None;
+                }
             }
         }
-        p.was_playing = Some(playing);
+        if settled {
+            p.was_playing = Some(playing);
+            p.retrying = false;
+        }
 
         match rx.recv_timeout(POLL) {
             Ok(PresenceCmd::Set(status)) => match wfm_client::session() {
                 Some(s) => {
-                    // The user's pick wins: closing the game won't replace it.
+                    // The user's pick wins: closing the game won't replace it,
+                    // and a pending automatic retry is dropped.
                     p.game_override = None;
-                    push(&mut p, &emitter, &s.token, status);
+                    p.retrying = false;
+                    p.was_playing = Some(playing);
+                    if let Err(e) = push(&mut p, &emitter, &s.token, status) {
+                        emitter.toast(ToastKind::Error, trf("warframe.market status: {}", &[&e]));
+                    }
                 }
                 None => emitter.toast(ToastKind::Error, tr("Sign in to warframe.market first")),
             },
@@ -119,12 +140,24 @@ pub fn on_app_exit(shared: &Shared) {
     }
 }
 
-fn push(p: &mut Presence, emitter: &Emitter, token: &str, status: WfmStatus) {
-    match wfm_presence::set(token, status) {
-        Ok(()) => {
-            p.status = Some(status);
-            emitter.emit(Event::WfmStatus(p.status));
+fn push(p: &mut Presence, emitter: &Emitter, token: &str, status: WfmStatus) -> anyhow::Result<()> {
+    wfm_presence::set(token, status).inspect_err(|e| log::warn!("warframe.market status {}: {e:#}", status.label()))?;
+    p.status = Some(status);
+    emitter.emit(Event::WfmStatus(p.status));
+    Ok(())
+}
+
+/// A push the game's state asked for: the error is shown once per streak of
+/// retries, not at every check. Returns whether it went through.
+fn auto_push(p: &mut Presence, emitter: &Emitter, token: &str, status: WfmStatus) -> bool {
+    match push(p, emitter, token, status) {
+        Ok(()) => true,
+        Err(e) => {
+            if !p.retrying {
+                emitter.toast(ToastKind::Error, trf("warframe.market status: {}", &[&e]));
+                p.retrying = true;
+            }
+            false
         }
-        Err(e) => emitter.toast(ToastKind::Error, trf("warframe.market status: {}", &[&e])),
     }
 }

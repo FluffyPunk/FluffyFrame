@@ -51,7 +51,7 @@ const CORE_TEXT: &[&str] = &[
     tkey("Arbiters of Hexis"), tkey("Cephalon Suda"), tkey("New Loka"), tkey("The Perrin Sequence"),
     tkey("Red Veil"), tkey("Steel Meridian"), tkey("Ostrons"), tkey("Solaris United"), tkey("Entrati"),
     tkey("Necraloid"), tkey("The Quills"), tkey("Ventkids"), tkey("Vox Solaris"), tkey("The Holdfasts"),
-    tkey("Kahl's Garrison"), tkey("Cavia"), tkey("The Hex"), tkey("Conclave"), tkey("Cephalon Simaris"),
+    tkey("Kahl's Garrison"), tkey("Cavia"), tkey("The Hex"), tkey("Fornax Alliance"), tkey("Cleaving Glaive"), tkey("Conclave"), tkey("Cephalon Simaris"),
     tkey("Nightwave"),
     // Planets and Railjack regions (node labels' "(…)" part)
     tkey("Ceres"), tkey("Dark Refractory, Deimos"), tkey("Deimos"), tkey("Duviri"), tkey("Earth"), tkey("Eris"),

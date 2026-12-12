@@ -28,7 +28,7 @@ const ALIGNED: &[&str] = &[
 const INACTIVE: &[&str] = &["EventSyndicate"];
 
 /// Open-world syndicates and their sub-syndicates, in the order the tab shows
-/// them: Plains, Fortuna, Deimos, Zariman, Höllvania.
+/// them: Plains, Fortuna, Deimos, Zariman, Höllvania, Fornax, Perita.
 const OPEN_WORLDS: &[&str] = &[
     "CetusSyndicate",
     "QuillsSyndicate",
@@ -42,6 +42,8 @@ const OPEN_WORLDS: &[&str] = &[
     "EntratiLabSyndicate",
     "ZarimanSyndicate",
     "HexSyndicate",
+    "TauFornaxSyndicate",
+    "HighMoonSyndicate",
 ];
 
 /// Standing span of each rank (index = rank). Standing is cumulative: rank 5
@@ -260,6 +262,8 @@ fn earning_note(tag: &str) -> Option<(&'static str, bool)> {
         "EntratiLabSyndicate" => (tr("Sanctum Anatomica bounties; trade Voca to Loid."), false),
         "ZarimanSyndicate" => (tr("Zariman bounties; trade Voidplumes to Archimedean Yonta."), false),
         "HexSyndicate" => (tr("Höllvania bounties and Hex treasures."), false),
+        "TauFornaxSyndicate" => (tr("Fornax bounties; trade Portau Cards to Garvon in the Lastbloom Lounge."), false),
+        "HighMoonSyndicate" => (tr("Trade Rare Specimens from Perita missions to Catulast in the World-Seeder Oasis."), false),
         "ConclaveSyndicate" => (tr("Conclave matches and their daily and weekly challenges."), false),
         t if is_simaris(t) => (
             tr("No ranks: standing is a balance, capped at 125,000, spent on offerings. Scan targets with the Synthesis Scanner (more for higher-level enemies and while unseen), and turn in the daily synthesis target, which pays outside the daily cap."),

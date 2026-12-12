@@ -208,6 +208,8 @@ pub fn syndicate_label(tag: &str) -> String {
         "KahlSyndicate" => "Kahl's Garrison",
         "EntratiLabSyndicate" => "Cavia",
         "HexSyndicate" => "The Hex",
+        "TauFornaxSyndicate" => "Fornax Alliance",
+        "HighMoonSyndicate" => "Cleaving Glaive",
         "ConclaveSyndicate" => "Conclave",
         "CephalonSimarisSyndicate" | "LibrarySyndicate" => "Cephalon Simaris",
         "RadioLegionSyndicate" => "Nightwave",
@@ -235,6 +237,8 @@ pub fn daily_cap_syndicate(suffix: &str) -> Option<&'static str> {
         "Zariman" => "ZarimanSyndicate",
         "Cavia" => "EntratiLabSyndicate",
         "Hex" => "HexSyndicate",
+        "Taufornax" => "TauFornaxSyndicate",
+        "Glaive" => "HighMoonSyndicate",
         _ => return None,
     })
 }
@@ -410,6 +414,8 @@ mod tests {
     fn daily_caps() {
         assert_eq!(daily_cap_syndicate("Library"), Some("LibrarySyndicate"));
         assert_eq!(daily_cap_syndicate("Cavia"), Some("EntratiLabSyndicate"));
+        assert_eq!(daily_cap_syndicate("Taufornax"), Some("TauFornaxSyndicate"));
+        assert_eq!(daily_cap_syndicate("Glaive"), Some("HighMoonSyndicate"));
         assert_eq!(daily_cap_syndicate(""), None);
     }
 
