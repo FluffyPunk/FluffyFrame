@@ -69,6 +69,7 @@ pub mod proton_log;
 pub mod pt_run;
 pub mod run_log;
 pub mod run_tracker;
+pub mod server_log;
 pub mod stats_tracker;
 pub mod trade_tracker;
 

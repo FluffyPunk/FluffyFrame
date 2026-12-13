@@ -60,6 +60,9 @@ pub struct Settings {
     pub inventory_source: InventorySource,
     /// `<host>:<port>` of the wf-api server, for [`InventorySource::Server`].
     pub wf_api_server: String,
+    /// With [`InventorySource::Server`], also follow the game's live log lines
+    /// from the server's `/log` (EE.log reaches the disk ~10 s late).
+    pub wf_api_log: bool,
     /// Minutes between automatic game reads.
     pub helper_poll_minutes: u32,
     /// Overrides EE.log discovery.
@@ -213,6 +216,7 @@ impl Default for Settings {
             setup_complete: false,
             inventory_source: InventorySource::None,
             wf_api_server: "127.0.0.1:8742".into(),
+            wf_api_log: true,
             helper_poll_minutes: 10,
             ee_log_path: None,
             theme: ThemeChoice::Dark,

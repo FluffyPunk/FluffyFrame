@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 
 use chrono::Utc;
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
+use fluffyframe_core::config::settings::InventorySource;
 use fluffyframe_core::services::ee_log_monitor::{self, LogEvent, TradeKind};
 use fluffyframe_core::services::notifications;
 use fluffyframe_core::services::run_log::RunLog;
@@ -33,7 +34,14 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventor
     loop {
         let (tx, events) = unbounded();
         let path = shared.settings.read().unwrap().ee_log_path.clone();
-        let monitor = ee_log_monitor::spawn(path, tx);
+        let live_server = {
+            let shared = shared.clone();
+            move || {
+                let s = shared.settings.read().unwrap();
+                (s.inventory_source == InventorySource::Server && s.wf_api_log).then(|| s.wf_api_server.trim().to_string())
+            }
+        };
+        let monitor = ee_log_monitor::spawn(path, live_server, tx);
         let restart = loop {
             select! {
                 recv(events) -> ev => {
