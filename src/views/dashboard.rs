@@ -50,12 +50,16 @@ pub struct DashboardView {
 }
 
 /// Widget card with icon, title and an optional "open" link.
-fn widget(ui: &mut Ui, icon: egui::ImageSource<'static>, title: &str, go: Option<(&mut Option<ViewName>, ViewName)>, add: impl FnOnce(&mut Ui)) {
+fn widget(ui: &mut Ui, icon: egui::ImageSource<'static>, title: &str, timer: Option<String>, go: Option<(&mut Option<ViewName>, ViewName)>, add: impl FnOnce(&mut Ui)) {
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             kit::icon(ui, icon, 16.0);
             ui.label(RichText::new(title).font(FontId::new(16.0, theme::display_bold())));
+            if let Some(t) = &timer {
+                ui.add_space(4.0);
+                kit::timer(ui, t);
+            }
             if let Some((target, view)) = go {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.small_button("↗").on_hover_text(trf("Open {}", &[&view.label()])).clicked() {
@@ -124,13 +128,13 @@ impl DashboardView {
         let mut open = None;
         kit::responsive_columns(ui, 420.0, 2, |ui, col| match (col, ws) {
             (0, Some(ws)) => {
-                widget(ui, assets::view_icon(ViewName::World), tr("Rotations"), None, |ui| open = self.rotations(ui, state, ws));
-                widget(ui, assets::view_icon(ViewName::World), tr("Nightwave"), None, |ui| nightwave(ui, backend, ws));
+                widget(ui, assets::view_icon(ViewName::World), tr("Rotations"), None, None, |ui| open = self.rotations(ui, state, ws));
+                arbitration(ui, state, go);
+                widget(ui, assets::view_icon(ViewName::World), tr("Nightwave"), ws.nightwave.as_ref().map(|n| format::until(n.expiry)), None, |ui| nightwave(ui, backend, ws));
             }
             (1, Some(ws)) => {
-                arbitration(ui, state, go);
-                widget(ui, assets::view_icon(ViewName::World), tr("1999 Calendar"), None, |ui| calendar(ui, ws));
-                widget(ui, assets::view_icon(ViewName::World), tr("Helminth invigorations"), None, |ui| invigorations(ui, state, backend));
+                widget(ui, assets::view_icon(ViewName::World), tr("1999 Calendar"), ws.calendar.as_ref().map(|c| format::until(c.expiry)), None, |ui| calendar(ui, ws));
+                widget(ui, assets::view_icon(ViewName::World), tr("Helminth invigorations"), Some(invigoration_reset()), None, |ui| invigorations(ui, state, backend));
             }
             _ => {}
         });
@@ -278,17 +282,14 @@ fn calendar(ui: &mut Ui, ws: &WorldState) {
         kit::empty(ui, "", tr("No calendar season in the world state."));
         return;
     };
-    ui.horizontal(|ui| {
-        let season = match cal.season.as_str() {
-            "Winter" => tr("Winter").to_string(),
-            "Spring" => tr("Spring").to_string(),
-            "Summer" => tr("Summer").to_string(),
-            "Fall" => tr("Fall").to_string(),
-            other => crate::i18n::tr_any(other),
-        };
-        kit::caption(ui, &trf("{} season", &[&season]));
-        kit::timer(ui, &format::until(cal.expiry));
-    });
+    let season = match cal.season.as_str() {
+        "Winter" => tr("Winter").to_string(),
+        "Spring" => tr("Spring").to_string(),
+        "Summer" => tr("Summer").to_string(),
+        "Fall" => tr("Fall").to_string(),
+        other => crate::i18n::tr_any(other),
+    };
+    kit::caption(ui, &trf("{} season", &[&season]));
     for r in &cal.rewards {
         let date = NaiveDate::from_yo_opt(1999, r.day).map(|d| format!("{} {}", format::month(d.month()), d.day())).unwrap_or_else(|| r.day.to_string());
         ui.horizontal_top(|ui| {
@@ -321,10 +322,7 @@ fn nightwave(ui: &mut Ui, backend: &Backend, ws: &WorldState) {
     };
     let before = stores::settings(backend);
     let mut s = before.clone();
-    ui.horizontal(|ui| {
-        kit::caption(ui, &trf("Season {}", &[&nw.season]));
-        kit::timer(ui, &format::until(nw.expiry));
-    });
+    kit::caption(ui, &trf("Season {}", &[&nw.season]));
     for kind in [tkey("Daily"), tkey("Weekly"), tkey("Elite Weekly")] {
         let acts: Vec<_> = nw.challenges.iter().filter(|c| c.kind == kind).collect();
         if acts.is_empty() {
@@ -375,8 +373,6 @@ fn invigorations(ui: &mut Ui, state: &AppState, backend: &Backend) {
     let last_seen = state.inventory.as_ref().and_then(|i| i.invigoration_week.as_ref()).map(|(w, s)| (*w, s.as_slice()));
     let now = Utc::now();
     let weeks = invigorations::plan(&name, &db.invigoration_suits, last_seen, now, INVIGORATION_WEEKS);
-    let current = invigorations::week_index(now);
-    kit::caption(ui, &trf("For {} · resets in {}", &[&name, &format::until(Some(invigorations::week_start(current + 1)))]));
     for (i, w) in weeks.iter().enumerate() {
         ui.add_space(6.0);
         let start = invigorations::week_start(w.index).with_timezone(&chrono::Local);
@@ -388,7 +384,7 @@ fn invigorations(ui: &mut Ui, state: &AppState, backend: &Backend) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(title).family(theme::body_strong()));
             let (text, color, tip) = if w.from_inventory {
-                (tr("from your account"), POSITIVE(), tr("The warframes your account rolled this week."))
+                (&*trf("For {}", &[&name]), POSITIVE(), tr("The warframes your account rolled this week."))
             } else if i == 0 && last_seen.is_some() {
                 (tr("calculated"), INFO(), tr("Calculated from the offerings your account last rolled."))
             } else if i == 0 {
@@ -408,6 +404,12 @@ fn invigorations(ui: &mut Ui, state: &AppState, backend: &Backend) {
             }
         });
     }
+}
+
+/// Time left until the Helminth's weekly invigorations reset.
+fn invigoration_reset() -> String {
+    use fluffyframe_core::services::invigorations::{week_index, week_start};
+    format::until(Some(week_start(week_index(Utc::now()) + 1)))
 }
 
 /// An invigoration as the Helminth shows it.
@@ -441,7 +443,7 @@ fn invigoration_text(name: &str) -> &'static str {
 fn arbitration(ui: &mut Ui, state: &AppState, go: &mut Option<ViewName>) {
     let (Some(arbi), Some(db)) = (&state.arbi, &state.db) else { return };
     let Some(cur) = arbi.current(Utc::now()) else { return };
-    widget(ui, assets::view_icon(ViewName::World), tr("Arbitration"), Some((go, ViewName::World)), |ui| {
+    widget(ui, assets::view_icon(ViewName::World), tr("Arbitration"), None, Some((go, ViewName::World)), |ui| {
         let r = db.regions.get(&cur.node_id);
         kit::caption(ui, &crate::i18n::tr_any(r.map(|r| r.faction.as_str()).unwrap_or("")));
         kit::split_row(

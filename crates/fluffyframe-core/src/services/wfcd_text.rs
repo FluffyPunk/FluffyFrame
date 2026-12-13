@@ -85,6 +85,19 @@ pub fn load(code: &str, db: &ItemDb) -> Option<GameText> {
     Some(build(&en, &local, db))
 }
 
+/// Archimedea modifier tag → (English name, English description).
+pub type ModifierText = HashMap<String, (String, String)>;
+
+/// Archimedea modifiers' English names and descriptions from WFCD's `languages`
+/// (the game text table translates both); empty when the API and cache both fail.
+pub fn modifier_text() -> ModifierText {
+    let Value::Object(map) = fetch("languages", "en") else { return ModifierText::new() };
+    map.iter()
+        .filter(|(id, _)| !id.starts_with('/'))
+        .filter_map(|(id, v)| Some((id.clone(), (text(Some(v), "value")?.to_string(), text(Some(v), "desc")?.to_string()))))
+        .collect()
+}
+
 /// `field` of an entry, or the entry itself when it's a bare string.
 fn text<'a>(v: Option<&'a Value>, field: &str) -> Option<&'a str> {
     let v = v?;

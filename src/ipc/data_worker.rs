@@ -149,13 +149,14 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<DataCmd>) {
     let mut next_world = Instant::now();
     let mut sp_incursions: Option<SpIncursions> = None;
     let mut store_names: Option<StoreNames> = None;
+    let mut modifier_text = wfcd_text::ModifierText::new();
     loop {
         if Instant::now() >= next_world {
             if let Some(db) = &db {
                 match world_state::fetch_raw() {
                     Ok(raw) => {
                         let mut ws = world_state::parse(&raw, db);
-                        add_weekly_extras(&mut ws, db, &mut sp_incursions, &mut store_names);
+                        add_weekly_extras(&mut ws, db, &mut sp_incursions, &mut store_names, &mut modifier_text);
                         notify_fissures(&shared, &ws, &mut seen_fissures);
                         cetus_expiry = ws.bounties.iter().find(|b| b.tag == "CetusSyndicate").and_then(|b| b.expiry).or(cetus_expiry);
                         emitter.emit(Event::World(Arc::new(ws)));
@@ -235,8 +236,25 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<DataCmd>) {
 
 /// Weekly content from outside the world state: browse.wf's Steel Path
 /// Incursions (one download covers years), Acrithis's stock from the wiki, and
-/// names for the calendar's store-item rewards, which DE's export leaves unnamed.
-fn add_weekly_extras(ws: &mut WorldState, db: &ItemDb, sp: &mut Option<SpIncursions>, store_names: &mut Option<StoreNames>) {
+/// names for the calendar's store-item rewards, which DE's export leaves unnamed,
+/// and Archimedea modifiers' names and descriptions from WFCD (the world state
+/// gives only their tags).
+fn add_weekly_extras(
+    ws: &mut WorldState,
+    db: &ItemDb,
+    sp: &mut Option<SpIncursions>,
+    store_names: &mut Option<StoreNames>,
+    modifier_text: &mut wfcd_text::ModifierText,
+) {
+    if modifier_text.is_empty() {
+        *modifier_text = wfcd_text::modifier_text();
+    }
+    for m in ws.archimedea.iter_mut().flat_map(|a| a.modifiers_mut()) {
+        if let Some((name, desc)) = modifier_text.get(&m.tag) {
+            m.name.clone_from(name);
+            m.desc.clone_from(desc);
+        }
+    }
     if sp.is_none() {
         match SpIncursions::load() {
             Ok(s) => *sp = Some(s),

@@ -50,22 +50,49 @@ pub struct Task<'a> {
     pub period: Option<DateTime<Utc>>,
     /// Progress the inventory shows, if it shows any.
     pub detected: Option<u32>,
+    /// Named parts ticked one by one (display text, in a stable order); the
+    /// stored progress is then a bitmask over them and `target` is their count.
+    pub parts: Vec<String>,
+    /// Shown on hovering the title: what a compact card has no room to say.
+    pub hint: Option<&'a str>,
 }
 
 impl Task<'_> {
     pub fn done(&self, s: &Settings) -> u32 {
-        progress(s, self.id, self.period).max(self.detected.unwrap_or(0)).min(self.target)
+        let stored = progress(s, self.id, self.period);
+        let stored = if self.parts.is_empty() { stored } else { stored.count_ones() };
+        stored.max(self.detected.unwrap_or(0)).min(self.target)
     }
 }
 
+/// How a group of task cards is laid out and drawn.
+#[derive(Clone, Copy)]
+pub struct Cards {
+    /// Narrowest a card gets before the row wraps.
+    pub min_width: f32,
+    pub max_cols: usize,
+    /// Smaller title and icon, for cards that hold a line or two.
+    pub compact: bool,
+    /// The reset timer under the title. Off where the tasks reset together and
+    /// the tab label already counts down to it.
+    pub timer: bool,
+}
+
+impl Cards {
+    pub const FULL: Self = Self { min_width: 300.0, max_cols: 3, compact: false, timer: true };
+}
+
 /// A task card: icon, title, reset timer and its tick (or counter), then `body`.
-pub fn task_card(ui: &mut Ui, state: &AppState, s: &mut Settings, task: &Task, body: impl FnOnce(&mut Ui)) {
+/// The card is padded to `min_height` (to match its row); returns the height its
+/// contents need, so a row can shrink again when they do.
+pub fn task_card(ui: &mut Ui, state: &AppState, s: &mut Settings, task: &Task, style: Cards, min_height: f32, body: impl FnOnce(&mut Ui)) -> f32 {
+    let compact = style.compact;
     let done = task.done(s);
-    kit::card(ui, |ui| {
+    let height = kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             if task.icon.is_some() {
-                widgets::item_icon(ui, state, task.icon, 34.0);
+                widgets::item_icon(ui, state, task.icon, if compact { 24.0 } else { 34.0 });
             }
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
@@ -73,23 +100,63 @@ pub fn task_card(ui: &mut Ui, state: &AppState, s: &mut Settings, task: &Task, b
                     ui,
                     |ui| {
                         let color = if done >= task.target { TEXT_MUTED() } else { TEXT() };
-                        ui.label(RichText::new(task.title).font(FontId::new(16.0, theme::display_bold())).color(color));
+                        let size = if compact { 14.0 } else { 16.0 };
+                        let r = ui.label(RichText::new(task.title).font(FontId::new(size, theme::display_bold())).color(color));
+                        if let Some(hint) = task.hint {
+                            r.on_hover_text(hint);
+                        }
                     },
                     |ui| {
-                        if let Some(new) = tick_control(ui, done, task.target, task.detected) {
+                        if !task.parts.is_empty() {
+                            ui.label(count_text(done, task.target));
+                        } else if let Some(new) = tick_control(ui, done, task.target, task.detected) {
                             set_progress(s, task.id, task.period, new);
                         }
                     },
                 );
-                if let Some(p) = task.period {
+                if let Some(p) = task.period.filter(|_| style.timer) {
                     ui.horizontal(|ui| kit::timer(ui, &format::until(Some(p))));
                 }
             });
         });
         ui.add_space(2.0);
+        parts(ui, s, task);
         body(ui);
+        let height = ui.min_rect().height();
+        if height < min_height {
+            ui.add_space(min_height - height);
+        }
+        height
     });
     ui.add_space(8.0);
+    height
+}
+
+/// One row with a tick per part of a [`Task::parts`] task.
+fn parts(ui: &mut Ui, s: &mut Settings, task: &Task) {
+    let mask = progress(s, task.id, task.period);
+    for (i, part) in task.parts.iter().enumerate() {
+        let bit = 1u32 << i;
+        let done = mask & bit != 0;
+        kit::split_row(
+            ui,
+            |ui| {
+                let text = RichText::new(part).size(12.5).color(if done { TEXT_MUTED() } else { TEXT_SECONDARY() });
+                ui.label(if done { text.strikethrough() } else { text });
+            },
+            |ui| {
+                if kit::tick(ui, done).clicked() {
+                    set_progress(s, task.id, task.period, mask ^ bit);
+                }
+            },
+        );
+    }
+}
+
+/// `2/5`, green once complete.
+fn count_text(done: u32, target: u32) -> RichText {
+    let color = if done >= target { POSITIVE() } else { TEXT_SECONDARY() };
+    RichText::new(format!("{done}/{target}")).size(12.5).family(theme::body_strong()).color(color)
 }
 
 /// The tick, or for counted tasks a `−  2/5  +` counter; returns the new count.
@@ -100,8 +167,7 @@ fn tick_control(ui: &mut Ui, done: u32, target: u32, detected: Option<u32>) -> O
         if ui.small_button("+").clicked() && done < target {
             changed = Some(done + 1);
         }
-        let color = if done >= target { POSITIVE() } else { TEXT_SECONDARY() };
-        ui.label(RichText::new(format!("{done}/{target}")).size(12.5).family(theme::body_strong()).color(color));
+        ui.label(count_text(done, target));
         if ui.small_button("−").clicked() && done > 0 {
             changed = Some(done - 1);
         }
@@ -129,7 +195,7 @@ fn save(backend: &Backend, before: &Settings, after: &Settings) {
 }
 
 fn task<'a>(id: &'a str, title: &'a str, target: u32, period: Option<DateTime<Utc>>, detected: Option<u32>) -> Task<'a> {
-    Task { id, title, icon: None, target, period, detected }
+    Task { id, title, icon: None, target, period, detected, parts: Vec::new(), hint: None }
 }
 
 /// Daily tasks, in card order.
@@ -141,7 +207,10 @@ fn daily_tasks<'a>(state: &'a AppState, ws: &'a WorldState, now: DateTime<Utc>) 
         let claimed = p.map(|p| u32::from(!x.id.is_empty() && p.last_sortie.as_deref() == Some(x.id.as_str())));
         out.push(task("sortie", tr("Sortie"), 1, x.expiry, claimed));
     }
-    out.push(task("spIncursions", tr("Steel Path Incursions"), 5, day, None));
+    // One tick per node; Tau's incursion is in no published list, so it gets a tick of its own.
+    let mut parts: Vec<String> = ws.sp_incursions.iter().map(|n| format::node(n)).collect();
+    parts.push(tr("Tau Incursion").to_string());
+    out.push(Task { target: parts.len() as u32, parts, ..task("spIncursions", tr("Steel Path Incursions"), 0, day, None) });
     out.push(task("dailyFocus", tr("Daily Focus cap"), 1, day, p.and_then(|p| p.daily_focus).map(|l| u32::from(l <= 0))));
     out.push(task("syndicateStanding", tr("Syndicate standing"), 1, day, None));
     out
@@ -162,7 +231,7 @@ fn weekly_tasks<'a>(state: &'a AppState, ws: &'a WorldState, now: DateTime<Utc>)
     out.push(task("deepArchimedea", tr("Elite Deep Archimedea"), 1, archimedea(false), None));
     out.push(task("temporalArchimedea", tr("Elite Temporal Archimedea"), 1, archimedea(true), None));
     out.push(task("netracells", tr("Netracells"), 5, week, p.map(|p| p.netracells_done(now))));
-    out.push(task("icebind", tr("The Icebind"), 3, week, None));
+    out.push(Task { hint: Some(tr("Three Cryobells per week; unused ones keep, up to six.")), ..task("icebind", tr("The Icebind"), 3, week, None) });
     out.push(task("descendia", tr("Descendia"), 1, ws.descendia.as_ref().and_then(|d| d.expiry).or(week), None));
     out.push(task("calendar1999", tr("1999 Calendar"), 1, ws.calendar.as_ref().and_then(|c| c.expiry).or(week), None));
     out.push(Task { icon: Some(weekly::maroo_sculpture(now).1), ..task("ayatanHunt", tr("Maroo's Ayatan Hunt"), 1, week, None) });
@@ -180,14 +249,7 @@ fn task_body(ui: &mut Ui, state: &AppState, ws: &WorldState, id: &str, now: Date
                 note(ui, &parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · "));
             }
         }
-        "spIncursions" => {
-            if ws.sp_incursions.is_empty() {
-                note(ui, tr("Today's missions are unknown."));
-            }
-            for n in &ws.sp_incursions {
-                note(ui, &format::node(n));
-            }
-        }
+        "spIncursions" if ws.sp_incursions.is_empty() => note(ui, tr("Today's missions are unknown.")),
         "dailyFocus" => match state.inventory.as_ref().and_then(|i| i.progress.daily_focus) {
             Some(l) => note(ui, &trf("{} focus left today", &[&format::int(l.max(0) as u64)])),
             None => note(ui, tr("Needs an inventory to show what's left.")),
@@ -196,10 +258,8 @@ fn task_body(ui: &mut Ui, state: &AppState, ws: &WorldState, id: &str, now: Date
         "archonHunt" => {
             let Some(x) = &ws.archon_hunt else { return };
             let shard = world_state::archon_shard(&x.boss);
-            note(ui, &trf("Boss: {} - {} Archon Shard this week", &[&tr_any(&x.boss), &tr_any(shard)]));
-            for m in &x.missions {
-                note(ui, &format!("{} · {}", tr_any(&m.mission_type), format::node(&m.node)));
-            }
+            let missions = x.missions.iter().map(|m| tr_any(&m.mission_type)).collect::<Vec<_>>().join(" · ");
+            note(ui, &format!("{} - {} | {missions}", tr_any(&x.boss), tr_any(shard)));
         }
         "circuitNormal" => note(ui, &ws.circuit.as_ref().map(|c| names(&c.normal)).unwrap_or_default()),
         "circuitSteelPath" => note(ui, &ws.circuit.as_ref().map(|c| names(&c.steel_path)).unwrap_or_default()),
@@ -207,18 +267,8 @@ fn task_body(ui: &mut Ui, state: &AppState, ws: &WorldState, id: &str, now: Date
             Some(a) => archimedea(ui, a),
             None => note(ui, tr("Not in the world state this week.")),
         },
-        "netracells" => note(ui, tr("Five Netracell rewards per week.")),
-        "icebind" => note(ui, tr("Three Cryobells per week; unused ones keep, up to six.")),
         "descendia" => match &ws.descendia {
-            Some(d) => {
-                egui::CollapsingHeader::new(RichText::new(trn("{} floor", "{} floors", d.floors.len() as u64, &[&d.floors.len()])).size(12.5))
-                    .id_salt("descendia-floors")
-                    .show(ui, |ui| {
-                        for (floor, kind, challenge) in &d.floors {
-                            note(ui, &format!("{floor}. {} · {}", tr_any(kind), tr_any(challenge)));
-                        }
-                    });
-            }
+            Some(d) => descendia(ui, d),
             None => note(ui, tr("Not in the world state this week.")),
         },
         "calendar1999" => {
@@ -232,25 +282,52 @@ fn task_body(ui: &mut Ui, state: &AppState, ws: &WorldState, id: &str, now: Date
 }
 
 /// Task cards in responsive columns; ticks are saved when they change.
-fn task_tab(ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState, tasks: &[Task]) {
+fn task_tab(ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState, tasks: &[Task], style: Cards) {
+    if tasks.is_empty() {
+        return;
+    }
     let before = stores::settings(backend);
     let mut s = before.clone();
     let now = Utc::now();
-    let per_row = kit::balanced(kit::fit_columns(ui, 300.0, 3), tasks.len());
+    let per_row = kit::balanced(kit::fit_columns(ui, style.min_width, style.max_cols), tasks.len());
+    // Cards of a row share the tallest one's height, measured the frame before.
+    let id = egui::Id::unique(("task-rows", tasks[0].id, per_row));
+    let heights: Vec<f32> = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let mut measured = vec![0.0f32; tasks.len().div_ceil(per_row)];
     ui.columns(per_row, |cols| {
         for (i, t) in tasks.iter().enumerate() {
-            task_card(&mut cols[i % per_row], state, &mut s, t, |ui| task_body(ui, state, ws, t.id, now));
+            let row = i / per_row;
+            let h = task_card(&mut cols[i % per_row], state, &mut s, t, style, heights.get(row).copied().unwrap_or(0.0), |ui| {
+                task_body(ui, state, ws, t.id, now)
+            });
+            measured[row] = measured[row].max(h);
         }
     });
+    if measured.len() != heights.len() || measured.iter().zip(&heights).any(|(a, b)| (a - b).abs() > 0.5) {
+        ui.data_mut(|d| d.insert_temp(id, measured));
+        ui.ctx().request_repaint();
+    }
     save(backend, &before, &s);
 }
 
 pub fn daily(ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState) {
-    task_tab(ui, state, backend, ws, &daily_tasks(state, ws, Utc::now()));
+    // Daily cards hold little, so they get narrower cells and fit one row.
+    task_tab(ui, state, backend, ws, &daily_tasks(state, ws, Utc::now()), Cards { min_width: 220.0, max_cols: 4, ..Cards::FULL });
 }
 
+/// Weekly tasks that need only a line or two, drawn as compact cards.
+const COMPACT_WEEKLY: [&str; 6] = ["circuitNormal", "circuitSteelPath", "netracells", "icebind", "calendar1999", "ayatanHunt"];
+
+/// Compact cards first, then the rest, then the two Archimedea side by side
+/// (their grids need the width). No card timers: all reset with the week, which
+/// the tab label counts down to.
 pub fn weekly(ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState) {
-    task_tab(ui, state, backend, ws, &weekly_tasks(state, ws, Utc::now()));
+    let (compact, rest): (Vec<_>, Vec<_>) = weekly_tasks(state, ws, Utc::now()).into_iter().partition(|t| COMPACT_WEEKLY.contains(&t.id));
+    let (archimedea, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|t| t.id.ends_with("Archimedea"));
+    let style = Cards { timer: false, ..Cards::FULL };
+    task_tab(ui, state, backend, ws, &compact, Cards { min_width: 200.0, max_cols: 6, compact: true, ..style });
+    task_tab(ui, state, backend, ws, &rest, style);
+    task_tab(ui, state, backend, ws, &archimedea, Cards { min_width: 520.0, max_cols: 2, ..style });
 }
 
 /// Standing left today: the aligned syndicates' shared pool, then each
@@ -285,20 +362,68 @@ fn syndicate_standing(ui: &mut Ui, state: &AppState) {
         });
 }
 
+/// Floors per row of the Descendia grid: its 21 floors make 3 rows.
+const DESCENDIA_COLUMNS: usize = 7;
+
+/// Each floor's task, in floor order along the rows; its challenge, named and
+/// described, on hover.
+fn descendia(ui: &mut Ui, d: &world_state::Descendia) {
+    egui::Grid::new("descendia-floors").num_columns(DESCENDIA_COLUMNS).spacing([14.0, 2.0]).show(ui, |ui| {
+        for (i, (floor, kind, tag)) in d.floors.iter().enumerate() {
+            let (name, desc) = super::descendia_text::challenge(tag);
+            ui.label(RichText::new(tr_any(kind)).size(12.5).color(TEXT_SECONDARY())).on_hover_cursor(egui::CursorIcon::Help).on_hover_ui(|ui| {
+                ui.label(RichText::new(format!("{floor}. {name}")).family(theme::body_strong()));
+                if let Some(desc) = desc {
+                    ui.label(desc);
+                }
+            });
+            if (i + 1) % DESCENDIA_COLUMNS == 0 {
+                ui.end_row();
+            }
+        }
+    });
+}
+
 /// Game names in the interface language, comma-separated.
 fn names(list: &[String]) -> String {
     list.iter().map(|n| tr_any(n)).collect::<Vec<_>>().join(", ")
 }
 
+/// Columns of an Archimedea's grids: mission type, deviation and two risks.
+const ARCHIMEDEA_COLUMNS: usize = 4;
+
+/// An Archimedea as browse.wf lays it out: a row per mission (its type, the
+/// deviation, the risks), then the personal modifiers, each described on hover.
 fn archimedea(ui: &mut Ui, a: &Archimedea) {
-    for m in &a.missions {
-        ui.label(RichText::new(format!("{} · {}", tr_any(&m.mission_type), tr_any(&m.deviation))).size(12.5).family(theme::body_strong()));
-        if !m.risks.is_empty() {
-            ui.label(RichText::new(names(&m.risks)).size(11.5).color(TEXT_MUTED()));
+    let kind = if a.temporal { "eta" } else { "eda" };
+    egui::Grid::new(("archimedea-missions", kind)).num_columns(ARCHIMEDEA_COLUMNS).spacing([14.0, 4.0]).show(ui, |ui| {
+        for m in &a.missions {
+            ui.label(RichText::new(tr_any(&m.mission_type)).size(12.5).family(theme::body_strong()));
+            for x in std::iter::once(&m.deviation).chain(&m.risks) {
+                modifier(ui, x);
+            }
+            ui.end_row();
         }
-    }
+    });
     if !a.personal.is_empty() {
-        ui.label(RichText::new(trf("Personal: {}", &[&names(&a.personal)])).size(11.5).color(TEXT_MUTED()));
+        ui.add_space(4.0);
+        ui.separator();
+        egui::Grid::new(("archimedea-personal", kind)).num_columns(ARCHIMEDEA_COLUMNS).spacing([14.0, 4.0]).show(ui, |ui| {
+            for (i, x) in a.personal.iter().enumerate() {
+                modifier(ui, x);
+                if (i + 1) % ARCHIMEDEA_COLUMNS == 0 {
+                    ui.end_row();
+                }
+            }
+        });
+    }
+}
+
+/// An Archimedea modifier's name, with its description on hover.
+fn modifier(ui: &mut Ui, m: &world_state::Modifier) {
+    let r = ui.label(RichText::new(tr_any(&m.name)).size(12.5).color(TEXT_SECONDARY()));
+    if !m.desc.is_empty() {
+        r.on_hover_cursor(egui::CursorIcon::Help).on_hover_text(tr_any(&m.desc));
     }
 }
 
@@ -398,7 +523,8 @@ pub fn vendors(ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState
     kit::responsive_columns(ui, 280.0, 3, |ui, col| {
         for &i in columns[col] {
             let t = &tasks[i];
-            task_card(ui, state, &mut s, t, |ui| vendor_body(ui, state, ws, t.id, now));
+            // No card timers: vendors restock with the week, which the tab label counts down to.
+            task_card(ui, state, &mut s, t, Cards { timer: false, ..Cards::FULL }, 0.0, |ui| vendor_body(ui, state, ws, t.id, now));
         }
     });
     save(backend, &before, &s);

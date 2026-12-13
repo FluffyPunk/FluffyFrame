@@ -69,22 +69,47 @@ pub struct Archimedea {
     pub temporal: bool,
     pub missions: Vec<ArchimedeaMission>,
     /// Personal modifiers ("Variables").
-    pub personal: Vec<String>,
+    pub personal: Vec<Modifier>,
     pub expiry: Option<DateTime<Utc>>,
+}
+
+impl Archimedea {
+    /// Every deviation, risk and personal modifier, for naming them.
+    pub fn modifiers_mut(&mut self) -> impl Iterator<Item = &mut Modifier> {
+        self.missions.iter_mut().flat_map(|m| std::iter::once(&mut m.deviation).chain(m.risks.iter_mut())).chain(self.personal.iter_mut())
+    }
 }
 
 #[derive(Debug, Clone)]
 pub struct ArchimedeaMission {
     pub mission_type: String,
-    pub deviation: String,
+    pub deviation: Modifier,
     /// Elite (`CD_HARD`) risks.
-    pub risks: Vec<String>,
+    pub risks: Vec<Modifier>,
+}
+
+/// An Archimedea deviation, risk or personal modifier. The world state gives only
+/// the tag; the data worker names it from WFCD (`wfcd_text::modifier_text`).
+#[derive(Debug, Clone, Default)]
+pub struct Modifier {
+    pub tag: String,
+    /// English name; the tag as words until WFCD's name is known.
+    pub name: String,
+    /// English description; empty until WFCD's is known.
+    pub desc: String,
+}
+
+impl Modifier {
+    fn from_tag(tag: &str) -> Self {
+        Self { tag: tag.to_string(), name: modifier_name(tag), desc: String::new() }
+    }
 }
 
 /// The week's Descendia floors.
 #[derive(Debug, Clone)]
 pub struct Descendia {
-    /// (floor, challenge type, challenge) in floor order.
+    /// (floor, challenge type, challenge tag) in floor order. The tag is DE's as is
+    /// ("FireAndIce", "NC_Darkness"): the interface names and describes it.
     pub floors: Vec<(u32, String, String)>,
     pub expiry: Option<DateTime<Utc>>,
 }
@@ -720,12 +745,12 @@ pub fn parse(raw: &Value, db: &ItemDb) -> WorldState {
                 let hard = arr(m, "difficulties").iter().find(|d| s(d, "type") == "CD_HARD");
                 ArchimedeaMission {
                     mission_type: game_tables::mission_type_label(s(m, "missionType")),
-                    deviation: hard.map(|d| modifier_name(s(d, "deviation"))).unwrap_or_default(),
-                    risks: hard.map(|d| arr(d, "risks").iter().filter_map(Value::as_str).map(modifier_name).collect()).unwrap_or_default(),
+                    deviation: hard.map(|d| Modifier::from_tag(s(d, "deviation"))).unwrap_or_default(),
+                    risks: hard.map(|d| arr(d, "risks").iter().filter_map(Value::as_str).map(Modifier::from_tag).collect()).unwrap_or_default(),
                 }
             })
             .collect();
-        let personal = arr(c, "Variables").iter().filter_map(Value::as_str).map(modifier_name).collect();
+        let personal = arr(c, "Variables").iter().filter_map(Value::as_str).map(Modifier::from_tag).collect();
         ws.archimedea.push(Archimedea { temporal, missions, personal, expiry: date(c, "Expiry") });
     }
     ws.archimedea.sort_by_key(|a| a.temporal);
@@ -733,7 +758,7 @@ pub fn parse(raw: &Value, db: &ItemDb) -> WorldState {
     if let Some(d) = active(arr(raw, "Descents"), now) {
         let mut floors: Vec<(u32, String, String)> = arr(d, "Challenges")
             .iter()
-            .map(|c| (c.get("Index").and_then(Value::as_u64).unwrap_or(0) as u32, enum_tail(s(c, "Type"), "DT_"), split_camel(s(c, "Challenge").trim_start_matches("NC_"))))
+            .map(|c| (c.get("Index").and_then(Value::as_u64).unwrap_or(0) as u32, enum_tail(s(c, "Type"), "DT_"), s(c, "Challenge").to_string()))
             .collect();
         floors.sort_by_key(|f| f.0);
         ws.descendia = Some(Descendia { floors, expiry: date(d, "Expiry") });
@@ -846,9 +871,9 @@ mod tests {
         assert_eq!(ws.sortie.unwrap().id, "s1");
         assert_eq!(ws.archimedea.iter().map(|a| a.temporal).collect::<Vec<_>>(), [false, true]);
         let eta = &ws.archimedea[1];
-        assert_eq!((eta.missions[0].deviation.as_str(), eta.missions[0].risks.len(), eta.personal[0].as_str()), ("Gestating Tumors", 2, "Time Dilation"));
+        assert_eq!((eta.missions[0].deviation.name.as_str(), eta.missions[0].risks.len(), eta.personal[0].name.as_str()), ("Gestating Tumors", 2, "Time Dilation"));
         let floors = ws.descendia.unwrap().floors;
-        assert_eq!((floors[0].0, floors[0].1.as_str(), floors[0].2.as_str()), (1, "Shrine Defense", "Darkness"));
+        assert_eq!((floors[0].0, floors[0].1.as_str(), floors[0].2.as_str()), (1, "Shrine Defense", "NC_Darkness"));
         let cal = ws.calendar.unwrap();
         assert_eq!((cal.season.as_str(), cal.rewards.len(), cal.rewards[0].day), ("Summer", 1, 189));
         assert_eq!(cal.rewards[0].choices[1].unique_name, "/Lotus/Types/Items/MiscItems/Kuva");

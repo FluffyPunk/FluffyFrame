@@ -6,6 +6,7 @@
 pub mod arbi;
 mod bounties;
 mod checklist;
+mod descendia_text;
 mod dashboard;
 mod foundry;
 mod inventory;
