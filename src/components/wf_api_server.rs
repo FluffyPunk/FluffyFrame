@@ -37,6 +37,12 @@ impl ServerField {
         });
         if selected {
             ui.label(RichText::new(tr("Run `wf-api-rust serve [ADDR]` where the game runs; its /inventory and /health are read from here.")).size(11.5).color(TEXT_MUTED()));
+            // The log monitor asks for this every ~10 s: no restart needed.
+            ui.horizontal(|ui| {
+                ui.add_space(24.0);
+                ui.checkbox(&mut s.wf_api_log, tr("Follow the game's live log from it"))
+                    .on_hover_text(tr("Game events arrive at once through the server's /log instead of with EE.log, ~10 s late. Needs a Windows build of the server, run in the game's prefix."));
+            });
         }
     }
 }

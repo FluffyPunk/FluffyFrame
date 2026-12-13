@@ -145,7 +145,7 @@ pub fn server_addr_valid(addr: &str) -> bool {
     server_url(addr, "").is_some()
 }
 
-fn server_url(addr: &str, path: &str) -> Option<String> {
+pub(crate) fn server_url(addr: &str, path: &str) -> Option<String> {
     let addr = addr.trim();
     let (host, port) = addr.rsplit_once(':')?;
     let host_ok = !host.is_empty() && !host.contains(['/', '@', ' ']);

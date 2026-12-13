@@ -10,6 +10,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod app_nap;
 mod arbi_overlay;
 mod assets;
 mod components;
@@ -37,6 +38,7 @@ fn main() -> eframe::Result<()> {
     ipc::limit_ocr_threads();
     console::attach_parent();
     memory::limit_arenas();
+    app_nap::disable();
     fluffyframe_core::services::logger::init();
     log::info!("starting FluffyFrame {}", app_meta::APP_VERSION);
 

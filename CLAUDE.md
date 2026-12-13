@@ -72,8 +72,9 @@ Core (`fluffyframe-core`):
   `atomic_file::write` (temp + rename) for anything persisted, `wfm_client::request` for every
   warframe.market call (it enforces the ~3 req/s gap and cooldown).
 - EE.log: `ee_log_path` discovers the log (Steam/Proton, Heroic, Lutris, Bottles, Wine, Windows);
-  `ee_log_monitor` parses it into `LogEvent`s; `proton_log` (non-Windows) and `debug_output`
-  (Windows) get lines sooner than EE.log's ~10 s batching.
+  `ee_log_monitor` parses it into `LogEvent`s; `proton_log` (non-Windows), `debug_output`
+  (Windows) and `server_log` (a wf-api server's `/log`, with the server as inventory source and
+  `Settings::wf_api_log` on: the macOS path) get lines sooner than EE.log's ~10 s batching.
 - OCR (`ocr`, `relic_rewards`): ocrs/rten with ONNX models downloaded on first use and checked by SHA-256;
   engine is loaded only while reading a screen.
 

@@ -14,6 +14,7 @@ use crossbeam_channel::Sender;
 use serde::{Deserialize, Serialize};
 
 use super::ee_log_path;
+use super::server_log::ServerLog;
 use crate::config::constants::EE_LOG_POLL;
 
 const MAX_READ_BYTES: u64 = 256 * 1024;
@@ -619,17 +620,20 @@ impl MonitorHandle {
 }
 
 /// Starts following EE.log. History is skipped: only lines written from now on count.
-pub fn spawn(override_path: Option<String>, tx: Sender<LogEvent>) -> MonitorHandle {
+/// `live_server`: the wf-api server to follow the game's live log from
+/// (`<host>:<port>`), if any; asked again every ~10 s, so a settings change
+/// applies without a restart.
+pub fn spawn(override_path: Option<String>, live_server: impl Fn() -> Option<String> + Send + 'static, tx: Sender<LogEvent>) -> MonitorHandle {
     let stop = Arc::new(AtomicBool::new(false));
     let stop_flag = stop.clone();
     let thread = std::thread::Builder::new()
         .name("ee-log".into())
-        .spawn(move || run(override_path, tx, stop_flag))
+        .spawn(move || run(override_path, &live_server, tx, stop_flag))
         .expect("spawn ee-log thread");
     MonitorHandle { stop, thread: Some(thread) }
 }
 
-fn run(override_path: Option<String>, tx: Sender<LogEvent>, stop: Arc<AtomicBool>) {
+fn run(override_path: Option<String>, live_server: &dyn Fn() -> Option<String>, tx: Sender<LogEvent>, stop: Arc<AtomicBool>) {
     let mut path: Option<PathBuf> = None;
     let mut offset = 0u64;
     let mut remainder = String::new();
@@ -642,6 +646,7 @@ fn run(override_path: Option<String>, tx: Sender<LogEvent>, stop: Arc<AtomicBool
     let mut game_pid: Option<u32> = None;
     #[cfg(not(windows))]
     let mut proton = super::proton_log::ProtonLog::default();
+    let mut server: Option<ServerLog> = None;
     let mut ticks_since_resolve = u32::MAX;
     while !stop.load(Ordering::Relaxed) {
         // Re-resolve every ~10 s: the newest log wins when several prefixes exist.
@@ -653,6 +658,10 @@ fn run(override_path: Option<String>, tx: Sender<LogEvent>, stop: Arc<AtomicBool
             }
             #[cfg(not(windows))]
             proton.resolve();
+            let addr = live_server();
+            if addr.as_deref() != server.as_ref().map(ServerLog::addr) {
+                server = addr.map(ServerLog::new);
+            }
             let found = ee_log_path::resolve(override_path.as_deref());
             if found != path {
                 offset = found.as_ref().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()).unwrap_or(0);
@@ -710,7 +719,32 @@ fn run(override_path: Option<String>, tx: Sender<LogEvent>, stop: Arc<AtomicBool
             }
         }
         // Between EE.log checks: the game's live debug output where there is
-        // one (handled as it comes), else just the pause.
+        // one (handled as it comes), else just the pause. A wf-api server's
+        // first: chosen in settings, it is how a game in Wine on macOS is heard.
+        if let Some(server) = server.as_mut().filter(|s| s.available()) {
+            let until = std::time::Instant::now() + EE_LOG_POLL;
+            loop {
+                let mut events = Vec::new();
+                for text in server.read() {
+                    for line in debug_lines(&text) {
+                        seen.add(line);
+                        parser.handle(line, &mut events);
+                    }
+                }
+                for e in events {
+                    if tx.send(e).is_err() {
+                        return;
+                    }
+                }
+                if !server.available() || std::time::Instant::now() >= until {
+                    break;
+                }
+                std::thread::sleep(LIVE_POLL);
+            }
+            if server.available() {
+                continue;
+            }
+        }
         #[cfg(windows)]
         if let Some(capture) = &capture {
             let until = std::time::Instant::now() + EE_LOG_POLL;
@@ -757,7 +791,7 @@ fn run(override_path: Option<String>, tx: Sender<LogEvent>, stop: Arc<AtomicBool
                 if std::time::Instant::now() >= until {
                     break;
                 }
-                std::thread::sleep(PROTON_POLL);
+                std::thread::sleep(LIVE_POLL);
             }
             continue;
         }
@@ -765,9 +799,8 @@ fn run(override_path: Option<String>, tx: Sender<LogEvent>, stop: Arc<AtomicBool
     }
 }
 
-/// How often Proton's log is read for new lines.
-#[cfg(not(windows))]
-const PROTON_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+/// How often Proton's log, or a wf-api server's, is read for new lines.
+const LIVE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// One debug string's lines, as EE.log splits them (a dialog's text spans
 /// several, each ending in `\n`).

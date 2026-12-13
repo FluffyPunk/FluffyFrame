@@ -1261,6 +1261,8 @@
     "Rows": "列表",
     "On macOS the game runs in Wine, whose memory can't be read from outside its bottle: run a wf-api server in the game's bottle and read from it instead.": "在 macOS 上，游戏运行于 Wine 中，其内存无法从容器（bottle）外读取：请在游戏的容器中运行 wf-api 服务器，并从它读取。",
     "Run `wf-api-rust serve [ADDR]` where the game runs; its /inventory and /health are read from here.": "在运行游戏的地方运行 `wf-api-rust serve [ADDR]`；将从这里读取它的 /inventory 和 /health。",
+    "Follow the game's live log from it": "从此处跟随游戏的实时日志",
+    "Game events arrive at once through the server's /log instead of with EE.log, ~10 s late. Needs a Windows build of the server, run in the game's prefix.": "游戏事件通过服务器的 /log 即时到达，而不是随 EE.log 晚约 10 秒。需要在游戏前缀中运行的 Windows 版服务器。",
     "Run setup again": "重新运行初始设置",
     "Sharp": "锐利",
     "Sidebar views": "侧边栏页面",
