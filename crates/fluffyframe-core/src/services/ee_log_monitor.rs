@@ -351,7 +351,14 @@ pub struct LineParser {
     /// An arbitration's level is loaded: its drones count.
     in_arbitration: bool,
     pt: super::pt_run::PtLines,
+    /// The newest line's log time: one well before it starts another game
+    /// session (a restart, or another EE.log picked in settings).
+    last_at: f64,
 }
+
+/// How far a line's time may fall behind the newest one in the same session:
+/// EE.log's lines come up to ~10 s after the live output's.
+const SESSION_CLOCK_SLACK: f64 = 120.0;
 
 impl LineParser {
     /// An arbitration starting and its drones.
@@ -440,6 +447,15 @@ impl LineParser {
     }
 
     pub fn handle(&mut self, line: &str, out: &mut Vec<LogEvent>) {
+        // Log time counts from the game's start: a clock gone back is a new
+        // session, and an open arbitration, reroll or dialog of the old one
+        // would otherwise run on against it.
+        if let Some(at) = line_time(line) {
+            if at + SESSION_CLOCK_SLACK < self.last_at {
+                *self = Self::default();
+            }
+            self.last_at = self.last_at.max(at);
+        }
         self.relic_rewards(line, out);
         self.arbitration(line, out);
         let mission_ended = line.contains(MISSION_END) || line.contains(MISSION_ABORT);
@@ -612,7 +628,8 @@ pub struct MonitorHandle {
 }
 
 impl MonitorHandle {
-    /// Switch the file without losing an open reroll, the live cursor or pending duplicates.
+    /// Switch the file without losing an open reroll, the live cursor or pending duplicates
+    /// (a file from another game session still resets the parser: see [`LineParser::handle`]).
     pub fn set_path(&self, path: Option<String>) {
         let _ = self.paths.send(path);
     }
@@ -663,12 +680,16 @@ fn run(mut override_path: Option<String>, changes: Receiver<Option<String>>, liv
         // Re-resolve every ~10 s: the newest log wins when several prefixes exist.
         if ticks_since_resolve >= 20 {
             ticks_since_resolve = 0;
+            // Tests follow only the files they write: the running game's live
+            // output would mix its own events in.
             #[cfg(windows)]
-            {
+            if !cfg!(test) {
                 game_pid = wf_api::game_pid();
             }
             #[cfg(not(windows))]
-            proton.resolve();
+            if !cfg!(test) {
+                proton.resolve();
+            }
             let addr = live_server();
             if addr.as_deref() != server.as_ref().map(ServerLog::addr) {
                 server = addr.map(ServerLog::new);
@@ -912,6 +933,27 @@ mod tests {
         assert!(matches!(&arbi[1], LogEvent::Arbi(t, ArbiStep::Spawn(s)) if *t == 413.161 && s.is_drone()));
         assert!(matches!(arbi[2], LogEvent::Arbi(t, ArbiStep::DroneDespawned) if t == 473.162));
         assert!(matches!(arbi[3], LogEvent::ArbitrationEnded { at, completed: true } if at == 1960.384));
+    }
+
+    #[test]
+    fn a_new_session_drops_the_old_ones_arbitration() {
+        let lines = [
+            r#"5000.000 Net [Info]: Set squad mission: {"name":"ClanNode21_EliteAlert"}"#,
+            "5010.000 Sys [Info]: ===[ Game successfully connected to: /Lotus/Levels/Proc/Infestation/InfestedCorpusShipSurvival/VIZ.lp ]===",
+            // Another game's log: its clock started over.
+            "90.000 AI [Info]: OnAgentCreated /Npc/CorpusEliteShieldDroneAgent14 Live 9 Spawned 2 Ticking 5 Paused 4",
+            "100.000 Sys [Info]: EOM missionLocationUnlocked=1",
+        ];
+        let mut parser = LineParser::default();
+        let mut out = Vec::new();
+        for line in lines {
+            parser.handle(line, &mut out);
+        }
+        let arbi: Vec<_> = out
+            .iter()
+            .filter(|e| matches!(e, LogEvent::ArbitrationStarted { .. } | LogEvent::Arbi(..) | LogEvent::ArbitrationEnded { .. }))
+            .collect();
+        assert!(matches!(arbi[..], [LogEvent::ArbitrationStarted { at, .. }] if *at == 5010.0), "{arbi:?}");
     }
 
     #[test]
