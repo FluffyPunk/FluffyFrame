@@ -31,20 +31,19 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventor
     let mut trades = TradeLog::load();
     let mut runs = RunLog::load();
     let mut tracker = RunTracker::default();
-    let (tx, events) = unbounded();
-    let path = shared.settings.read().unwrap().ee_log_path.clone();
-    let live_server = {
-        let shared = shared.clone();
-        move || {
-            let s = shared.settings.read().unwrap();
-            (s.inventory_source == InventorySource::Server && s.wf_api_log).then(|| s.wf_api_server.trim().to_string())
-        }
-    };
-    let monitor = ee_log_monitor::spawn(path, live_server, tx);
+    let (mut monitor, mut events) = start_monitor(&shared);
     loop {
         select! {
             recv(events) -> ev => {
-                let Ok(ev) = ev else { break };
+                // The monitor only hangs up on its own when its thread died (a
+                // panic): follow the log again rather than drop every later command.
+                let Ok(ev) = ev else {
+                    log::error!("EE.log monitor stopped; restarting it");
+                    monitor.stop();
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    (monitor, events) = start_monitor(&shared);
+                    continue;
+                };
                 handle(&shared, &emitter, &inventory, &rewards, &mut trades, &ev);
                 let update = tracker.apply(&ev, Utc::now());
                 if let Some(run) = update.arbitration {
@@ -75,6 +74,21 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventor
         }
     }
     monitor.stop();
+}
+
+/// Follows the EE.log the settings name (or the one found), plus the wf-api
+/// server's live log when that is the inventory source and its log is on.
+fn start_monitor(shared: &Arc<Shared>) -> (ee_log_monitor::MonitorHandle, Receiver<LogEvent>) {
+    let (tx, events) = unbounded();
+    let path = shared.settings.read().unwrap().ee_log_path.clone();
+    let live_server = {
+        let shared = shared.clone();
+        move || {
+            let s = shared.settings.read().unwrap();
+            (s.inventory_source == InventorySource::Server && s.wf_api_log).then(|| s.wf_api_server.trim().to_string())
+        }
+    };
+    (ee_log_monitor::spawn(path, live_server, tx), events)
 }
 
 fn handle(
