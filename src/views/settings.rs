@@ -194,7 +194,7 @@ impl SettingsView {
             backend.inventory(InventoryCmd::SourceChanged);
         }
         if log_changed {
-            backend.log(LogCmd::Restart);
+            backend.log(LogCmd::PathChanged);
         }
     }
 

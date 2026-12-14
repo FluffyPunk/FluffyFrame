@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 
-use crossbeam_channel::Sender;
+use crossbeam_channel::{Receiver, Sender, unbounded};
 use serde::{Deserialize, Serialize};
 
 use super::ee_log_path;
@@ -606,11 +606,17 @@ impl Seen {
 }
 
 pub struct MonitorHandle {
+    paths: Sender<Option<String>>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl MonitorHandle {
+    /// Switch the file without losing an open reroll, the live cursor or pending duplicates.
+    pub fn set_path(&self, path: Option<String>) {
+        let _ = self.paths.send(path);
+    }
+
     pub fn stop(mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
@@ -626,14 +632,15 @@ impl MonitorHandle {
 pub fn spawn(override_path: Option<String>, live_server: impl Fn() -> Option<String> + Send + 'static, tx: Sender<LogEvent>) -> MonitorHandle {
     let stop = Arc::new(AtomicBool::new(false));
     let stop_flag = stop.clone();
+    let (paths, changes) = unbounded();
     let thread = std::thread::Builder::new()
         .name("ee-log".into())
-        .spawn(move || run(override_path, &live_server, tx, stop_flag))
+        .spawn(move || run(override_path, changes, &live_server, tx, stop_flag))
         .expect("spawn ee-log thread");
-    MonitorHandle { stop, thread: Some(thread) }
+    MonitorHandle { paths, stop, thread: Some(thread) }
 }
 
-fn run(override_path: Option<String>, live_server: &dyn Fn() -> Option<String>, tx: Sender<LogEvent>, stop: Arc<AtomicBool>) {
+fn run(mut override_path: Option<String>, changes: Receiver<Option<String>>, live_server: &dyn Fn() -> Option<String>, tx: Sender<LogEvent>, stop: Arc<AtomicBool>) {
     let mut path: Option<PathBuf> = None;
     let mut offset = 0u64;
     let mut remainder = String::new();
@@ -647,8 +654,12 @@ fn run(override_path: Option<String>, live_server: &dyn Fn() -> Option<String>, 
     #[cfg(not(windows))]
     let mut proton = super::proton_log::ProtonLog::default();
     let mut server: Option<ServerLog> = None;
-    let mut ticks_since_resolve = u32::MAX;
+    let mut ticks_since_resolve = 20;
     while !stop.load(Ordering::Relaxed) {
+        if let Some(latest) = changes.try_iter().last() {
+            override_path = latest;
+            ticks_since_resolve = 20;
+        }
         // Re-resolve every ~10 s: the newest log wins when several prefixes exist.
         if ticks_since_resolve >= 20 {
             ticks_since_resolve = 0;
@@ -812,6 +823,42 @@ fn debug_lines(text: &str) -> impl Iterator<Item = &str> {
 mod tests {
     use super::*;
     use crate::services::arbi_run::ArbiStep;
+
+    #[test]
+    fn changing_the_file_keeps_an_open_reroll() {
+        use std::fs;
+        use std::time::Duration;
+
+        let dir = std::env::temp_dir().join(format!("ff-reroll-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let first = dir.join("first.log");
+        let second = dir.join("second.log");
+        fs::write(&first, "").unwrap();
+        fs::write(&second, "1.000 Sys [Info]: OnInventoryResults completed\n").unwrap();
+        let (tx, rx) = unbounded();
+        let monitor = spawn(Some(first.to_string_lossy().into_owned()), || None, tx);
+        let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(next(), LogEvent::Attached(Some(path)) if path == first));
+        // The sync event confirms the monitor has processed the screen opening.
+        fs::write(&first, concat!(
+            "5.000 Sys [Info]: Created /Lotus/Interface/OmegaRerollSelection.swf\n",
+            "5.100 Sys [Info]: OnInventoryResults completed\n",
+        )).unwrap();
+        assert!(matches!(next(), LogEvent::InventorySynced));
+        monitor.set_path(Some(second.to_string_lossy().into_owned()));
+        assert!(matches!(next(), LogEvent::Attached(Some(path)) if path == second));
+        use std::io::Write;
+        let mut file = fs::OpenOptions::new().append(true).open(&second).unwrap();
+        file.write_all(concat!(
+            "6.000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Cycle it for 900?, title= Confirm)\n",
+            "6.500 Script [Info]: Dialog.lua: Dialog::SendResult(4)\n",
+            "6.625 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=/Lotus/Language/Menu/NavBar_QuickMatchPleaseWait, title= wait)\n",
+        ).as_bytes()).unwrap();
+        assert!(matches!(next(), LogEvent::RivenCycled));
+        monitor.stop();
+        drop(file);
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn finds_an_earlier_login() {

@@ -20,7 +20,7 @@ use crate::i18n::{tr, trf};
 
 pub enum LogCmd {
     /// The EE.log path setting changed.
-    Restart,
+    PathChanged,
     /// Read a saved EE.log and keep the arbitrations in it not kept yet.
     ImportArbitrations(std::path::PathBuf),
     /// The Vitus Essence the player got from the arbitration that ended then.
@@ -31,55 +31,50 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventor
     let mut trades = TradeLog::load();
     let mut runs = RunLog::load();
     let mut tracker = RunTracker::default();
+    let (tx, events) = unbounded();
+    let path = shared.settings.read().unwrap().ee_log_path.clone();
+    let live_server = {
+        let shared = shared.clone();
+        move || {
+            let s = shared.settings.read().unwrap();
+            (s.inventory_source == InventorySource::Server && s.wf_api_log).then(|| s.wf_api_server.trim().to_string())
+        }
+    };
+    let monitor = ee_log_monitor::spawn(path, live_server, tx);
     loop {
-        let (tx, events) = unbounded();
-        let path = shared.settings.read().unwrap().ee_log_path.clone();
-        let live_server = {
-            let shared = shared.clone();
-            move || {
-                let s = shared.settings.read().unwrap();
-                (s.inventory_source == InventorySource::Server && s.wf_api_log).then(|| s.wf_api_server.trim().to_string())
-            }
-        };
-        let monitor = ee_log_monitor::spawn(path, live_server, tx);
-        let restart = loop {
-            select! {
-                recv(events) -> ev => {
-                    let Ok(ev) = ev else { break false };
-                    handle(&shared, &emitter, &inventory, &rewards, &mut trades, &ev);
-                    let update = tracker.apply(&ev, Utc::now());
-                    if let Some(run) = update.arbitration {
-                        emitter.emit(Event::ArbiRun(run));
-                    }
-                    if let Some(run) = update.profit_taker {
-                        emitter.emit(Event::ProfitTaker(run));
-                    }
-                    if let Some(hunt) = update.hunt {
-                        emitter.emit(Event::EidolonHunt(hunt));
-                    }
-                    for done in update.finished {
-                        save_run(&emitter, &mut runs, done);
-                    }
-                    emitter.emit(Event::Log(ev));
+        select! {
+            recv(events) -> ev => {
+                let Ok(ev) = ev else { break };
+                handle(&shared, &emitter, &inventory, &rewards, &mut trades, &ev);
+                let update = tracker.apply(&ev, Utc::now());
+                if let Some(run) = update.arbitration {
+                    emitter.emit(Event::ArbiRun(run));
                 }
-                recv(rx) -> cmd => match cmd {
-                    Ok(LogCmd::Restart) => break true,
-                    Ok(LogCmd::ImportArbitrations(path)) => import_arbitrations(&emitter, &mut runs, &path),
-                    Ok(LogCmd::SetActualVitus { ended_at, vitus }) => {
-                        if let Some(run) = runs.set_actual_vitus(ended_at, vitus) {
-                            emitter.emit(Event::ArbiRunUpdated(run.clone()));
-                            runs.save();
-                        }
-                    }
-                    Err(_) => break false,
-                },
+                if let Some(run) = update.profit_taker {
+                    emitter.emit(Event::ProfitTaker(run));
+                }
+                if let Some(hunt) = update.hunt {
+                    emitter.emit(Event::EidolonHunt(hunt));
+                }
+                for done in update.finished {
+                    save_run(&emitter, &mut runs, done);
+                }
+                emitter.emit(Event::Log(ev));
             }
-        };
-        monitor.stop();
-        if !restart {
-            return;
+            recv(rx) -> cmd => match cmd {
+                Ok(LogCmd::PathChanged) => monitor.set_path(shared.settings.read().unwrap().ee_log_path.clone()),
+                Ok(LogCmd::ImportArbitrations(path)) => import_arbitrations(&emitter, &mut runs, &path),
+                Ok(LogCmd::SetActualVitus { ended_at, vitus }) => {
+                    if let Some(run) = runs.set_actual_vitus(ended_at, vitus) {
+                        emitter.emit(Event::ArbiRunUpdated(run.clone()));
+                        runs.save();
+                    }
+                }
+                Err(_) => break,
+            },
         }
     }
+    monitor.stop();
 }
 
 fn handle(
