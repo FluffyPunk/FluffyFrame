@@ -107,3 +107,13 @@ libXi = "*"
 opt-level = 3
 lto = "thin"
 strip = true
+
+[package.metadata.bundle]
+name = "FluffyFrame"
+identifier = "fyi.fluffypunk.fluffyframe"
+icon = ["assets/brand/icon-256.png"]
+category = "Game"
+
+[package.metadata.bundle.osx]
+minimum_system_version = "11.0"
+
