@@ -116,4 +116,5 @@ Everything under `assets/` is embedded at build time (`include_image!`/`include_
   (scopes in use: `riven`, `relic`, `inv`, `ui`, `app`, `back`, `world`, `settings`, `gh`).
 - Releases: `.github/workflows/release.yml` (manual dispatch with a tag) builds Linux, Windows and macOS and
   packages `.deb`/`.rpm`/tarball from `[package.metadata.*]` in `Cargo.toml`; Arch PKGBUILD in `packaging/arch/`;
-  a universal `FluffyFrame.app` in a `.dmg`, from `packaging/macos/Info.plist`.
+  a universal `FluffyFrame.app` in a `.dmg`, made by `packaging/macos/bundle.sh` (from `packaging/macos/Info.plist`;
+  on a Mac, `packaging/macos/bundle.sh target/release/fluffyframe` makes one locally).
