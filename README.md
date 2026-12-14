@@ -53,6 +53,8 @@ memory is read by a [wf-api](https://github.com/FluffyPunk/wf-api-rust) server
 running in the game's bottle (Settings → Inventory source → "Read from a wf-api server").
 The relic reward reader needs Screen Recording access (System Settings → Privacy &
 Security → Screen Recording); macOS asks the first time a reward screen is read.
+To build the app yourself: `cargo build --release && packaging/macos/bundle.sh target/release/fluffyframe`
+(it lands in `target/macos/FluffyFrame.app`).
 
 Environment overrides (the pre-rename `WFHELPER_*` names still work):
 
