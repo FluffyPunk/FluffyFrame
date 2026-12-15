@@ -141,7 +141,13 @@
     "{} sent you a message": "{}이(가) 메시지를 보냈습니다",
     "{} {} starts at {}": "{} {} {} 시작",
     "{} {}{} on {}": "{} {}{} ({})",
-    "Syndicate offerings unavailable: {}": "신디케이트 제공품을 사용할 수 없음: {}"
+    "Syndicate offerings unavailable: {}": "신디케이트 제공품을 사용할 수 없음: {}",
+    "Updated {} listings": "목록 {}개 업데이트됨",
+    "Traded: removed your sell order for {}": "거래 완료: {} 판매 주문 삭제됨",
+    "Traded: removed your buy order for {}": "거래 완료: {} 구매 주문 삭제됨",
+    "Traded: your sell order for {0} now lists {1}": "거래 완료: {0} 판매 주문 수량이 이제 {1}개입니다",
+    "Traded: your buy order for {0} now lists {1}": "거래 완료: {0} 구매 주문 수량이 이제 {1}개입니다",
+    "Traded: closed your riven contract for {}": "거래 완료: {} 리벤 계약 종료됨"
   },
   "Time and cycles": {
     "Anger": "분노",
@@ -968,7 +974,16 @@
     "The password goes to warframe.market once and is never stored.": "비밀번호는 warframe.market에 한 번만 전송되며 저장되지 않습니다.",
     "top bid {} p": "최고 입찰 {} p",
     "WFM account settings": "WFM 계정 설정",
-    "you@example.com": "you@example.com"
+    "you@example.com": "you@example.com",
+    "Sync with inventory": "인벤토리와 동기화",
+    "Load your inventory first": "먼저 인벤토리를 불러오세요",
+    "Qty {0} → {1}": "수량 {0} → {1}",
+    "  Apply {} changes  ": "  변경 {}개 적용  ",
+    "Record sell orders as sold, and close riven contracts, for what your inventory no longer holds": "인벤토리에 더 이상 없는 항목에 대해 판매 주문을 판매 완료로 기록하고 리벤 계약을 종료합니다",
+    "Update listings after trades": "거래 후 목록 업데이트",
+    "Items you give away are recorded as sold on your sell orders and close their riven contracts, items you receive as bought on your buy orders": "건넨 아이템은 판매 주문에 판매 완료로 기록되고 해당 리벤 계약이 종료되며, 받은 아이템은 구매 주문에 구매 완료로 기록됩니다",
+    "Your sell orders and riven contracts match your inventory.": "판매 주문과 리벤 계약이 인벤토리와 일치합니다.",
+    "These listings are no longer covered by your inventory. Missing units are recorded as sold on warframe.market. Uncheck any you want to keep.": "이 목록은 더 이상 인벤토리와 맞지 않습니다. 부족한 수량은 warframe.market에 판매 완료로 기록됩니다. 유지할 항목은 체크를 해제하세요."
   },
   "Market: Statistics": {
     "Trade stats": "거래 통계",

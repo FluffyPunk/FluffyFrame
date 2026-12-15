@@ -141,7 +141,13 @@
     "{} sent you a message": "{} size mesaj gönderdi",
     "{} {} starts at {}": "{} {}: başlangıç {}",
     "{} {}{} on {}": "{} {}{}: {}",
-    "Syndicate offerings unavailable: {}": "Sendika teklifleri kullanılamıyor: {}"
+    "Syndicate offerings unavailable: {}": "Sendika teklifleri kullanılamıyor: {}",
+    "Updated {} listings": "{} ilan güncellendi",
+    "Traded: removed your sell order for {}": "Takas edildi: {} satış siparişin kaldırıldı",
+    "Traded: removed your buy order for {}": "Takas edildi: {} alım siparişin kaldırıldı",
+    "Traded: your sell order for {0} now lists {1}": "Takas edildi: {0} satış siparişinde artık {1} adet var",
+    "Traded: your buy order for {0} now lists {1}": "Takas edildi: {0} alım siparişinde artık {1} adet var",
+    "Traded: closed your riven contract for {}": "Takas edildi: {} Riven sözleşmen kapatıldı"
   },
   "Time and cycles": {
     "Anger": "Öfke",
@@ -968,7 +974,16 @@
     "The password goes to warframe.market once and is never stored.": "Şifre warframe.market'e bir kez gönderilir ve asla saklanmaz.",
     "top bid {} p": "en yüksek teklif {} p",
     "WFM account settings": "WFM hesap ayarları",
-    "you@example.com": "siz@ornek.com"
+    "you@example.com": "siz@ornek.com",
+    "Sync with inventory": "Envanterle eşitle",
+    "Load your inventory first": "Önce envanterini yükle",
+    "Qty {0} → {1}": "Adet {0} → {1}",
+    "  Apply {} changes  ": "  {} değişikliği uygula  ",
+    "Record sell orders as sold, and close riven contracts, for what your inventory no longer holds": "Envanterinde artık olmayanlar için satış emirlerini satıldı olarak kaydeder ve riven sözleşmelerini kapatır",
+    "Update listings after trades": "Takaslardan sonra ilanları güncelle",
+    "Items you give away are recorded as sold on your sell orders and close their riven contracts, items you receive as bought on your buy orders": "Verdiğin eşyalar satış emirlerinde satıldı olarak kaydedilir ve riven sözleşmelerini kapatır, aldığın eşyalar alış emirlerinde alındı olarak kaydedilir",
+    "Your sell orders and riven contracts match your inventory.": "Satış siparişlerin ve Riven sözleşmelerin envanterinle uyuşuyor.",
+    "These listings are no longer covered by your inventory. Missing units are recorded as sold on warframe.market. Uncheck any you want to keep.": "Envanterin artık bu ilanları karşılamıyor. Eksik adetler warframe.market'te satıldı olarak kaydedilir. Tutmak istediklerinin işaretini kaldır."
   },
   "Market: Statistics": {
     "Trade stats": "Takas istatistikleri",

@@ -9,13 +9,13 @@ use std::sync::atomic::Ordering;
 use chrono::Utc;
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
 use fluffyframe_core::config::settings::InventorySource;
-use fluffyframe_core::services::ee_log_monitor::{self, LogEvent, TradeKind};
+use fluffyframe_core::services::ee_log_monitor::{self, Direction, LogEvent, TradeKind};
 use fluffyframe_core::services::notifications;
 use fluffyframe_core::services::run_log::RunLog;
 use fluffyframe_core::services::run_tracker::{Finished, RunTracker, read_log};
 use fluffyframe_core::services::trade_tracker::{TradeEvent, TradeLog};
 
-use super::{Emitter, Event, InventoryCmd, RewardCmd, Shared, ToastKind};
+use super::{Emitter, Event, InventoryCmd, MarketCmd, RewardCmd, Shared, ToastKind};
 use crate::i18n::{tr, trf};
 
 pub enum LogCmd {
@@ -27,8 +27,17 @@ pub enum LogCmd {
     SetActualVitus { ended_at: chrono::DateTime<Utc>, vitus: Option<u32> },
 }
 
-pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventory: Sender<InventoryCmd>, rewards: Sender<RewardCmd>) {
+/// The workers log events are passed on to.
+pub struct Workers {
+    pub inventory: Sender<InventoryCmd>,
+    pub rewards: Sender<RewardCmd>,
+    pub market: Sender<MarketCmd>,
+}
+
+pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, workers: Workers) {
     let mut trades = TradeLog::load();
+    // The game's language, from the log: trade dialogs name items in it.
+    let mut game_language = None;
     let mut runs = RunLog::load();
     let mut tracker = RunTracker::default();
     let (mut monitor, mut events) = start_monitor(&shared);
@@ -44,7 +53,7 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, inventor
                     (monitor, events) = start_monitor(&shared);
                     continue;
                 };
-                handle(&shared, &emitter, &inventory, &rewards, &mut trades, &ev);
+                handle(&shared, &emitter, &workers, &mut trades, &mut game_language, &ev);
                 let update = tracker.apply(&ev, Utc::now());
                 if let Some(run) = update.arbitration {
                     emitter.emit(Event::ArbiRun(run));
@@ -91,14 +100,8 @@ fn start_monitor(shared: &Arc<Shared>) -> (ee_log_monitor::MonitorHandle, Receiv
     (ee_log_monitor::spawn(path, live_server, tx), events)
 }
 
-fn handle(
-    shared: &Shared,
-    emitter: &Emitter,
-    inventory: &Sender<InventoryCmd>,
-    rewards: &Sender<RewardCmd>,
-    trades: &mut TradeLog,
-    ev: &LogEvent,
-) {
+fn handle(shared: &Shared, emitter: &Emitter, workers: &Workers, trades: &mut TradeLog, game_language: &mut Option<String>, ev: &LogEvent) {
+    let Workers { inventory, rewards, market } = workers;
     match ev {
         LogEvent::LoginComplete => {
             shared.logged_in.store(true, Ordering::Relaxed);
@@ -133,6 +136,13 @@ fn handle(
                 }
                 emitter.emit(Event::Trade(TradeEvent { at, trade: trade.clone() }));
                 let _ = inventory.send(InventoryCmd::GameChanged("trade"));
+                if shared.settings.read().unwrap().wfm_orders_follow_trades {
+                    let moved = |d: Direction| trade.items.iter().filter(|i| i.direction == d).map(|i| (i.name.clone(), i.count)).collect::<Vec<_>>();
+                    let (given, received) = (moved(Direction::Given), moved(Direction::Received));
+                    if !given.is_empty() || !received.is_empty() {
+                        let _ = market.send(MarketCmd::Traded { given, received, language: game_language.clone() });
+                    }
+                }
             }
         }
         // Things that change the inventory: re-read it (debounced by the worker).
@@ -164,6 +174,7 @@ fn handle(
             let _ = rewards.send(RewardCmd::Closed);
         }
         LogEvent::GameLanguage(language) => {
+            *game_language = Some(language.clone());
             let _ = rewards.send(RewardCmd::Language(language.clone()));
         }
         LogEvent::Attached(_)

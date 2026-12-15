@@ -83,6 +83,15 @@ impl Catalog {
     pub fn by_name(&self, name: &str) -> Option<&CatalogItem> {
         self.by_name.get(&name.trim().to_lowercase()).map(|&i| &self.items[i])
     }
+
+    /// The item a trade dialog names: by its English name, or by its name in the
+    /// game's language (`local`: lowercase name → DE unique name, empty for
+    /// English). A trailing "(…)" or "[…]" (a rank or refinement the dialog may
+    /// add) is tried off too.
+    pub fn by_trade_name(&self, name: &str, local: &HashMap<String, String>) -> Option<&CatalogItem> {
+        let find = |n: &str| self.by_name(n).or_else(|| self.by_game_ref(local.get(&n.trim().to_lowercase())?));
+        find(name).or_else(|| find(without_trailing_tag(name)?))
+    }
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -143,6 +152,48 @@ pub fn trading_tax(slug: &str) -> crate::Result<Option<u32>> {
     Ok(data.get("tradingTax").and_then(Value::as_u64).map(|n| n as u32))
 }
 
+/// An item of a set, as v2 `/item/{slug}/set` lists it: the set itself (`root`)
+/// or one of its parts, with how many of it one set needs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetMember {
+    pub id: String,
+    pub root: bool,
+    pub quantity: u32,
+}
+
+/// The set the item belongs to, the set itself included; just the item when it
+/// isn't part of one. A set's makeup doesn't change, so it is cached like the catalog.
+pub fn item_set(slug: &str) -> crate::Result<Vec<SetMember>> {
+    let text = json_cache::fetch_cached(&format!("wfm/set-{slug}.json"), WFM_CATALOG_TTL, || {
+        let data = wfm_client::unwrap_v2(wfm_client::get(Api::V2, &format!("/item/{slug}/set"))?)?;
+        Ok(serde_json::to_string(&set_members(&data))?)
+    })?;
+    Ok(serde_json::from_str(&text)?)
+}
+
+fn set_members(data: &Value) -> Vec<SetMember> {
+    data.get("items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            Some(SetMember {
+                id: item.get("id")?.as_str()?.to_string(),
+                root: item.get("setRoot").and_then(Value::as_bool).unwrap_or(false),
+                quantity: item.get("quantityInSet").and_then(Value::as_u64).unwrap_or(1).max(1) as u32,
+            })
+        })
+        .collect()
+}
+
+/// A trade dialog name without the "(…)" or "[…]" it may end in (a rank or
+/// refinement); `None` when it ends in neither.
+pub fn without_trailing_tag(name: &str) -> Option<&str> {
+    let n = name.trim_end();
+    let (base, _) = n.strip_suffix(')').and_then(|b| b.rsplit_once('(')).or_else(|| n.strip_suffix(']')?.rsplit_once('['))?;
+    Some(base.trim_end())
+}
+
 pub fn load() -> crate::Result<Catalog> {
     let text = json_cache::fetch_cached(CACHE, WFM_CATALOG_TTL, || {
         Ok(wfm_client::get(Api::V2, "/items")?.to_string())
@@ -195,5 +246,45 @@ mod localized_tests {
         let names = names_in(&items, "de");
         assert_eq!(names.len(), 1);
         assert_eq!(names["/Lotus/Types/Recipes/Weapons/WeaponParts/PrimeDaikyuGrip"], "Daikyu Prime: Griff");
+    }
+
+    #[test]
+    fn reads_a_set() {
+        let data: Value = serde_json::from_str(
+            r#"{"id":"p1","items":[
+                {"id":"s","slug":"xaku_prime_set","setRoot":true,"setParts":["p1","p2"]},
+                {"id":"p1","slug":"xaku_prime_blueprint","setRoot":false,"quantityInSet":1},
+                {"id":"p2","slug":"akstiletto_prime_barrel","quantityInSet":2}]}"#,
+        )
+        .unwrap();
+        let member = |id: &str, root, quantity| SetMember { id: id.into(), root, quantity };
+        assert_eq!(set_members(&data), vec![member("s", true, 1), member("p1", false, 1), member("p2", false, 2)]);
+    }
+
+    #[test]
+    fn finds_traded_items() {
+        let item = |id: &str, name: &str, game_ref: &str| CatalogItem {
+            id: id.into(),
+            slug: id.into(),
+            name: name.into(),
+            game_ref: Some(game_ref.into()),
+            ducats: None,
+            max_rank: None,
+            tags: Vec::new(),
+            thumb: None,
+            bulk_tradable: false,
+        };
+        let catalog = Catalog::from_items(vec![
+            item("grip", "Daikyu Prime Grip", "/Lotus/Grip"),
+            item("relic", "Lith A1 Relic", "/Lotus/Projections/A1"),
+            item("mod", "Serration", "/Lotus/Serration"),
+        ]);
+        let german: HashMap<String, String> = [("daikyu prime: griff".to_string(), "/Lotus/Grip".to_string())].into();
+        let found = |name: &str, local: &HashMap<String, String>| catalog.by_trade_name(name, local).map(|i| i.id.as_str());
+        assert_eq!(found("Daikyu Prime Grip", &HashMap::new()), Some("grip"));
+        assert_eq!(found("Daikyu Prime: Griff", &german), Some("grip"));
+        assert_eq!(found("Lith A1 Relic [Radiant]", &HashMap::new()), Some("relic"));
+        assert_eq!(found("Serration (Rank 10)", &HashMap::new()), Some("mod"));
+        assert_eq!(found("Unknown Thing", &german), None);
     }
 }

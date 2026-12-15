@@ -284,6 +284,39 @@ pub fn close_auction(id: &str) -> crate::Result<()> {
     Ok(())
 }
 
+/// The contracts whose riven the user no longer has (sold, or rerolled to
+/// another name). `owned`: each owned riven's weapon (DE unique name) and
+/// generated name, both lowercase; a riven whose name couldn't be worked out
+/// (`None`) keeps every contract on its weapon, and so does a weapon
+/// warframe.market gives no game reference for.
+pub fn unowned_auctions(auctions: &[RivenAuction], weapons: &RivenWeapons, owned: &[(String, Option<String>)]) -> Vec<RivenAuction> {
+    auctions
+        .iter()
+        .filter(|a| {
+            let Some(weapon) = weapons.weapons.iter().find(|w| w.slug == a.weapon_slug).and_then(|w| w.game_ref.as_deref()) else { return false };
+            let (weapon, name) = (weapon.to_lowercase(), a.name.to_lowercase());
+            !owned.iter().any(|(w, n)| *w == weapon && n.as_ref().is_none_or(|n| *n == name))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The contract for a riven a trade dialog names ("Soma Prime Crita-visicron"):
+/// the one whose generated name ends it, if exactly one does.
+pub fn traded_auction<'a>(auctions: &'a [RivenAuction], name: &str) -> Option<&'a RivenAuction> {
+    let name = name.trim().to_lowercase();
+    let names = [Some(name.as_str()), super::wfm_catalog::without_trailing_tag(&name)];
+    let named = |a: &&RivenAuction| {
+        let suffix = a.name.to_lowercase();
+        !suffix.is_empty() && names.iter().flatten().any(|n| n.strip_suffix(suffix.as_str()).is_some_and(|rest| rest.is_empty() || rest.ends_with(' ')))
+    };
+    let mut hits = auctions.iter().filter(named);
+    match (hits.next(), hits.next()) {
+        (Some(a), None) => Some(a),
+        _ => None,
+    }
+}
+
 /// How a riven goes up for sale on warframe.market.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListingKind {
@@ -442,5 +475,63 @@ mod listing_tests {
         let mut l = listing(ListingKind::Direct { price: 1 });
         l.attributes.push(("NotAStat".into(), 1.0, true));
         assert!(l.body().is_err());
+    }
+
+    fn auction(id: &str, weapon: &str, name: &str) -> RivenAuction {
+        RivenAuction {
+            id: id.into(),
+            buyout: None,
+            starting: Some(10),
+            owner: String::new(),
+            owner_status: String::new(),
+            name: name.into(),
+            rerolls: 0,
+            mastery: 8,
+            polarity: String::new(),
+            attributes: Vec::new(),
+            direct_sell: true,
+            weapon_slug: weapon.into(),
+            mod_rank: 0,
+            top_bid: None,
+            min_reputation: 0,
+            note: String::new(),
+            visible: true,
+            private: false,
+            closed: false,
+        }
+    }
+
+    #[test]
+    fn contracts_without_their_riven() {
+        let weapon = |slug: &str, game_ref: Option<&str>| RivenWeapon {
+            slug: slug.into(),
+            name: slug.into(),
+            game_ref: game_ref.map(str::to_string),
+            riven_type: None,
+            disposition: None,
+        };
+        let weapons = RivenWeapons {
+            weapons: vec![weapon("soma", Some("/Lotus/Soma")), weapon("torid", Some("/Lotus/Torid")), weapon("odd", None)],
+            ..Default::default()
+        };
+        let auctions = vec![
+            auction("kept", "soma", "crita-visicron"),
+            auction("sold", "soma", "acri-tron"),
+            auction("unnamed", "torid", "vexi-tis"),
+            auction("no-ref", "odd", "pura-dex"),
+        ];
+        let owned = vec![("/lotus/soma".to_string(), Some("crita-visicron".to_string())), ("/lotus/torid".to_string(), None)];
+        let gone: Vec<_> = unowned_auctions(&auctions, &weapons, &owned).into_iter().map(|a| a.id).collect();
+        assert_eq!(gone, vec!["sold"]);
+    }
+
+    #[test]
+    fn finds_the_traded_riven_contract() {
+        let auctions = vec![auction("a", "soma", "crita-visicron"), auction("b", "torid", "acri-tron"), auction("c", "lex", "acri-tron")];
+        let found = |name: &str| traded_auction(&auctions, name).map(|a| a.id.as_str());
+        assert_eq!(found("Soma Prime Crita-visicron"), Some("a"));
+        assert_eq!(found("Soma Crita-visicron (Rank 8)"), Some("a"));
+        assert_eq!(found("Torid Acri-tron"), None, "two contracts share the name");
+        assert_eq!(found("Soma Visicron"), None);
     }
 }

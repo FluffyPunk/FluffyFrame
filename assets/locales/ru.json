@@ -141,7 +141,13 @@
     "{} sent you a message": "{} отправил(а) вам сообщение",
     "{} {} starts at {}": "{} {} начнётся в {}",
     "{} {}{} on {}": "{} {}{} на {}",
-    "Syndicate offerings unavailable: {}": "Предложения синдикатов недоступны: {}"
+    "Syndicate offerings unavailable: {}": "Предложения синдикатов недоступны: {}",
+    "Updated {} listings": ["Обновлено {} объявление", "Обновлено {} объявления", "Обновлено {} объявлений"],
+    "Traded: removed your sell order for {}": "Обменяно: заказ на продажу {} удалён",
+    "Traded: removed your buy order for {}": "Обменяно: заказ на покупку {} удалён",
+    "Traded: your sell order for {0} now lists {1}": "Обменяно: в заказе на продажу {0} теперь {1}",
+    "Traded: your buy order for {0} now lists {1}": "Обменяно: в заказе на покупку {0} теперь {1}",
+    "Traded: closed your riven contract for {}": "Обменяно: контракт на мод Разлома {} закрыт"
   },
   "Time and cycles": {
     "Anger": "Гнев",
@@ -968,7 +974,16 @@
     "The password goes to warframe.market once and is never stored.": "Пароль отправляется на warframe.market один раз и нигде не сохраняется.",
     "top bid {} p": "лучшая ставка {} p",
     "WFM account settings": "настройках аккаунта WFM",
-    "you@example.com": "you@example.com"
+    "you@example.com": "you@example.com",
+    "Sync with inventory": "Сверить с инвентарём",
+    "Load your inventory first": "Сначала загрузите инвентарь",
+    "Qty {0} → {1}": "Кол. {0} → {1}",
+    "  Apply {} changes  ": ["  Применить {} изменение  ", "  Применить {} изменения  ", "  Применить {} изменений  "],
+    "Record sell orders as sold, and close riven contracts, for what your inventory no longer holds": "Отмечает заказы на продажу как проданные и закрывает контракты на моды Разлома для того, чего больше нет в инвентаре",
+    "Update listings after trades": "Обновлять объявления после обменов",
+    "Items you give away are recorded as sold on your sell orders and close their riven contracts, items you receive as bought on your buy orders": "Отданное отмечается как проданное в заказах на продажу и закрывает свои контракты на моды Разлома, полученное — как купленное в заказах на покупку",
+    "Your sell orders and riven contracts match your inventory.": "Заказы на продажу и контракты на моды Разлома совпадают с инвентарём.",
+    "These listings are no longer covered by your inventory. Missing units are recorded as sold on warframe.market. Uncheck any you want to keep.": "Инвентарь больше не покрывает эти объявления. Недостающее будет отмечено на warframe.market как проданное. Снимите отметку с тех, что хотите оставить."
   },
   "Market: Statistics": {
     "Trade stats": "Статистика сделок",

@@ -141,7 +141,13 @@
     "{} sent you a message": "{} からメッセージが届きました",
     "{} {} starts at {}": "{} {} は {} に開始",
     "{} {}{} on {}": "{} {}{}（{}）",
-    "Syndicate offerings unavailable: {}": "シンジケートの提供品を利用できません: {}"
+    "Syndicate offerings unavailable: {}": "シンジケートの提供品を利用できません: {}",
+    "Updated {} listings": "{} 件の出品を更新しました",
+    "Traded: removed your sell order for {}": "トレード済み: {} の売り注文を削除しました",
+    "Traded: removed your buy order for {}": "トレード済み: {} の買い注文を削除しました",
+    "Traded: your sell order for {0} now lists {1}": "トレード済み: {0} の売り注文は残り {1} 個です",
+    "Traded: your buy order for {0} now lists {1}": "トレード済み: {0} の買い注文は残り {1} 個です",
+    "Traded: closed your riven contract for {}": "トレード済み: {} の Riven 契約を終了しました"
   },
   "Time and cycles": {
     "Anger": "怒り",
@@ -968,7 +974,16 @@
     "The password goes to warframe.market once and is never stored.": "パスワードは warframe.market に一度だけ送信され、保存されません。",
     "top bid {} p": "最高入札 {} p",
     "WFM account settings": "WFM アカウント設定",
-    "you@example.com": "you@example.com"
+    "you@example.com": "you@example.com",
+    "Sync with inventory": "インベントリと同期",
+    "Load your inventory first": "先にインベントリを読み込んでください",
+    "Qty {0} → {1}": "数 {0} → {1}",
+    "  Apply {} changes  ": "  {} 件の変更を適用  ",
+    "Record sell orders as sold, and close riven contracts, for what your inventory no longer holds": "インベントリにもうないものについて、売り注文を売却済みとして記録し、Riven 契約を終了します",
+    "Update listings after trades": "トレード後に出品を更新",
+    "Items you give away are recorded as sold on your sell orders and close their riven contracts, items you receive as bought on your buy orders": "渡したアイテムは売り注文で売却済みとして記録され、その Riven 契約は終了します。受け取ったアイテムは買い注文で購入済みとして記録されます",
+    "Your sell orders and riven contracts match your inventory.": "売り注文と Riven 契約はインベントリと一致しています。",
+    "These listings are no longer covered by your inventory. Missing units are recorded as sold on warframe.market. Uncheck any you want to keep.": "これらの出品はインベントリと合わなくなっています。足りない分は warframe.market で売却済みとして記録されます。残したいものはチェックを外してください。"
   },
   "Market: Statistics": {
     "Trade stats": "取引統計",

@@ -141,7 +141,13 @@
     "{} sent you a message": "{} te envió un mensaje",
     "{} {} starts at {}": "{} {} empieza a las {}",
     "{} {}{} on {}": "{} {}{} en {}",
-    "Syndicate offerings unavailable: {}": "Ofertas de sindicatos no disponibles: {}"
+    "Syndicate offerings unavailable: {}": "Ofertas de sindicatos no disponibles: {}",
+    "Updated {} listings": ["{} anuncio actualizado", "{} anuncios actualizados"],
+    "Traded: removed your sell order for {}": "Intercambiado: se eliminó tu orden de venta de {}",
+    "Traded: removed your buy order for {}": "Intercambiado: se eliminó tu orden de compra de {}",
+    "Traded: your sell order for {0} now lists {1}": "Intercambiado: tu orden de venta de {0} ahora ofrece {1}",
+    "Traded: your buy order for {0} now lists {1}": "Intercambiado: tu orden de compra de {0} ahora pide {1}",
+    "Traded: closed your riven contract for {}": "Intercambiado: se cerró tu contrato de riven de {}"
   },
   "Time and cycles": {
     "Anger": "Ira",
@@ -968,7 +974,16 @@
     "The password goes to warframe.market once and is never stored.": "La contraseña se envía una vez a warframe.market y nunca se guarda.",
     "top bid {} p": "puja más alta {} p",
     "WFM account settings": "configuración de la cuenta de WFM",
-    "you@example.com": "tu@ejemplo.com"
+    "you@example.com": "tu@ejemplo.com",
+    "Sync with inventory": "Sincronizar con el inventario",
+    "Load your inventory first": "Carga primero tu inventario",
+    "Qty {0} → {1}": "Cant. {0} → {1}",
+    "  Apply {} changes  ": ["  Aplicar {} cambio  ", "  Aplicar {} cambios  "],
+    "Record sell orders as sold, and close riven contracts, for what your inventory no longer holds": "Registra como vendidas las órdenes de venta y cierra contratos de riven de lo que tu inventario ya no tiene",
+    "Update listings after trades": "Actualizar anuncios tras intercambios",
+    "Items you give away are recorded as sold on your sell orders and close their riven contracts, items you receive as bought on your buy orders": "Lo que entregas se registra como vendido en tus órdenes de venta y cierra sus contratos de riven; lo que recibes, como comprado en tus órdenes de compra",
+    "Your sell orders and riven contracts match your inventory.": "Tus órdenes de venta y contratos de riven coinciden con tu inventario.",
+    "These listings are no longer covered by your inventory. Missing units are recorded as sold on warframe.market. Uncheck any you want to keep.": "Tu inventario ya no cubre estos anuncios. Las unidades que faltan se registran como vendidas en warframe.market. Desmarca los que quieras conservar."
   },
   "Market: Statistics": {
     "Trade stats": "Estadísticas de intercambio",

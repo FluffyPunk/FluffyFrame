@@ -187,8 +187,9 @@ impl Backend {
             move || market_worker::run(e, market_rx)
         });
         spawn("log-router", {
-            let (s, e, inv, rw) = (shared.clone(), emitter.clone(), inventory.clone(), rewards);
-            move || log_router::run(s, e, log_rx, inv, rw)
+            let (s, e) = (shared.clone(), emitter.clone());
+            let workers = log_router::Workers { inventory: inventory.clone(), rewards, market: market.clone() };
+            move || log_router::run(s, e, log_rx, workers)
         });
         spawn("relic-rewards", {
             let (s, e) = (shared.clone(), emitter.clone());

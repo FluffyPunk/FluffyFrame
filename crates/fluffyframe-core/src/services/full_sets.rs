@@ -42,6 +42,16 @@ impl FullSet {
 /// Sets for every tradable main blueprint (`include_incomplete` keeps partial ones
 /// with at least one owned part).
 pub fn compute(inv: &Inventory, db: &ItemDb, catalog: &Catalog, include_incomplete: bool) -> Vec<FullSet> {
+    let mut out: Vec<FullSet> = every_set(inv, db, catalog)
+        .into_iter()
+        .filter(|s| s.complete > 0 || (include_incomplete && s.parts.iter().any(|p| p.owned > 0)))
+        .collect();
+    out.sort_by(|a, b| b.complete.cmp(&a.complete).then(a.name.cmp(&b.name)));
+    out
+}
+
+/// Every set the game data builds and warframe.market trades, owned or not.
+pub fn every_set(inv: &Inventory, db: &ItemDb, catalog: &Catalog) -> Vec<FullSet> {
     let counts: HashMap<&str, u64> = inv.count_map();
     let mut memo = HashMap::new();
     let mut out = Vec::new();
@@ -64,10 +74,6 @@ pub fn compute(inv: &Inventory, db: &ItemDb, catalog: &Catalog, include_incomple
             continue;
         }
         let (complete, tradable_complete) = counts_of(&parts);
-        let any_owned = parts.iter().any(|p| p.owned > 0);
-        if complete == 0 && !(include_incomplete && any_owned) {
-            continue;
-        }
         let name = format!("{} Set", result.name);
         out.push(FullSet {
             slug: catalog.by_name(&name).map(|c| c.slug.clone()),
@@ -78,7 +84,6 @@ pub fn compute(inv: &Inventory, db: &ItemDb, catalog: &Catalog, include_incomple
             name,
         });
     }
-    out.sort_by(|a, b| b.complete.cmp(&a.complete).then(a.name.cmp(&b.name)));
     out
 }
 

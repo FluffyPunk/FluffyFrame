@@ -1,9 +1,12 @@
 //! Order books and the user's own listings (original: `services/wfmOrders.ts`).
 
+use std::collections::HashMap;
+
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::wfm_catalog::SetMember;
 use super::wfm_client::{self, Api};
 use super::wfm_stats_price::Variant;
 
@@ -205,6 +208,95 @@ pub fn delete_order(id: &str) -> crate::Result<()> {
     Ok(())
 }
 
+/// Closes `quantity` units of an order as traded (v2 `/order/{id}/close`): unlike
+/// lowering the quantity or deleting the order, this records the sale or purchase
+/// in the user's warframe.market history. The order shrinks by that much and is
+/// removed once nothing is left.
+pub fn close_order(id: &str, quantity: u32) -> crate::Result<()> {
+    wfm_client::request(Api::V2, Method::POST, &format!("/order/{id}/close"), Some(&json!({ "quantity": quantity })), true)?;
+    Ok(())
+}
+
+/// An order cut down: a sell order to what the user still has (inventory sync,
+/// or a trade that gave the units away), a buy order by what a trade brought in.
+#[derive(Debug, Clone)]
+pub struct OrderFix {
+    pub order: Order,
+    /// Units the order keeps; 0 removes it.
+    pub quantity: u32,
+}
+
+/// Counts the whole sets among traded parts as the set: the trade dialog lists a
+/// set's parts one by one, while the order the trade filled is for the set. `set`
+/// is what [`wfm_catalog::item_set`](super::wfm_catalog::item_set) gives; each
+/// whole set takes its parts' units off them and adds one unit of the set.
+pub fn fold_set(units: &mut HashMap<String, u64>, set: &[SetMember]) {
+    let Some(root) = set.iter().find(|m| m.root) else { return };
+    let parts: Vec<&SetMember> = set.iter().filter(|m| !m.root).collect();
+    let whole = parts.iter().map(|p| units.get(&p.id).copied().unwrap_or(0) / u64::from(p.quantity)).min().unwrap_or(0);
+    if parts.is_empty() || whole == 0 {
+        return;
+    }
+    for part in parts {
+        let left = units[&part.id] - whole * u64::from(part.quantity);
+        if left == 0 {
+            units.remove(&part.id);
+        } else {
+            units.insert(part.id.clone(), left);
+        }
+    }
+    *units.entry(root.id.clone()).or_default() += whole;
+}
+
+/// The sell orders listing more than the user owns, each cut to what they have.
+/// `owned` gives the units owned by warframe.market item id, or `None` when that
+/// isn't known (the order is then left alone). It counts every rank and
+/// refinement, as the inventory can't tell which pool an order was listed from.
+pub fn excess_sell_orders(orders: &[Order], owned: impl Fn(&str) -> Option<u64>) -> Vec<OrderFix> {
+    orders
+        .iter()
+        .filter(|o| o.order_type == OrderType::Sell)
+        .filter_map(|o| {
+            let have = owned(&o.item_id)?;
+            (have < u64::from(o.quantity)).then(|| OrderFix { order: o.clone(), quantity: have as u32 })
+        })
+        .collect()
+}
+
+/// The orders of `kind` a trade filled: `units` by warframe.market item id, the
+/// items it gave away (sell orders) or brought in (buy orders). An item with
+/// orders in several pools (ranks, refinements) is left alone, since the trade
+/// dialog doesn't say which pool the units belong to.
+pub fn traded_orders(orders: &[Order], kind: OrderType, units: &HashMap<String, u64>) -> Vec<OrderFix> {
+    units
+        .iter()
+        .filter_map(|(item_id, &units)| {
+            let mut listed = orders.iter().filter(|o| o.order_type == kind && &o.item_id == item_id);
+            let (Some(order), None) = (listed.next(), listed.next()) else { return None };
+            let left = u64::from(order.quantity).saturating_sub(units) as u32;
+            Some(OrderFix { order: order.clone(), quantity: left })
+        })
+        .collect()
+}
+
+/// Closes the units the order no longer covers as traded (see [`close_order`]),
+/// which lowers it or removes it. `bulk`: the item trades in batches, and a batch
+/// can't be larger than what is left, so a larger one is cut to fit and priced at
+/// the same rate per unit.
+pub fn apply_fix(fix: &OrderFix, bulk: bool) -> crate::Result<()> {
+    let o = &fix.order;
+    let traded = o.quantity.saturating_sub(fix.quantity);
+    if traded > 0 {
+        close_order(&o.id, traded)?;
+    }
+    if bulk && fix.quantity > 0 && o.per_trade > fix.quantity {
+        let per_trade = fix.quantity;
+        let platinum = (o.unit_price() * f64::from(per_trade)).round().max(1.0) as u32;
+        update_order(&o.id, platinum, fix.quantity, Some(per_trade), o.visible)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod best_orders_tests {
     use super::*;
@@ -246,5 +338,62 @@ mod best_orders_tests {
         let book = order_book(orders, Some(Variant::Rank(5)));
         assert_eq!(prices(&book.sell), vec![35, 40, 30, 11, 12, 13, 14, 15, 16, 17, 18]);
         assert_eq!(prices(&book.buy), vec![7, 9, 12]);
+    }
+
+    fn listing(item: &str, quantity: u32, kind: OrderType, rank: Option<u32>) -> Order {
+        Order { item_id: item.into(), quantity, id: format!("{item}-{rank:?}-{kind:?}"), ..order(kind, 10, rank, "ingame") }
+    }
+
+    fn fixes(list: Vec<OrderFix>) -> Vec<(String, u32)> {
+        let mut out: Vec<_> = list.into_iter().map(|f| (f.order.id, f.quantity)).collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn cuts_sell_orders_to_what_is_owned() {
+        let orders = vec![
+            listing("gone", 2, OrderType::Sell, None),
+            listing("fewer", 3, OrderType::Sell, None),
+            listing("enough", 2, OrderType::Sell, None),
+            listing("unknown", 2, OrderType::Sell, None),
+            listing("gone", 1, OrderType::Buy, None),
+        ];
+        let owned = |id: &str| match id {
+            "gone" => Some(0),
+            "fewer" => Some(1),
+            "enough" => Some(5),
+            _ => None,
+        };
+        assert_eq!(fixes(excess_sell_orders(&orders, owned)), vec![("fewer-None-Sell".into(), 1), ("gone-None-Sell".into(), 0)]);
+    }
+
+    #[test]
+    fn a_trade_fills_the_one_order_of_an_item() {
+        let orders = vec![
+            listing("part", 3, OrderType::Sell, None),
+            listing("relic", 1, OrderType::Sell, None),
+            listing("mod", 1, OrderType::Sell, Some(0)),
+            listing("mod", 1, OrderType::Sell, Some(10)),
+            listing("part", 2, OrderType::Buy, None),
+        ];
+        let units: HashMap<String, u64> = [("part", 1), ("relic", 4), ("mod", 1), ("unlisted", 1)].map(|(k, v)| (k.to_string(), v)).into();
+        assert_eq!(fixes(traded_orders(&orders, OrderType::Sell, &units)), vec![("part-None-Sell".into(), 2), ("relic-None-Sell".into(), 0)]);
+        assert_eq!(fixes(traded_orders(&orders, OrderType::Buy, &units)), vec![("part-None-Buy".into(), 1)]);
+    }
+
+    #[test]
+    fn whole_sets_of_traded_parts_count_as_the_set() {
+        let member = |id: &str, root, quantity| SetMember { id: id.into(), root, quantity };
+        let set = [member("set", true, 1), member("bp", false, 1), member("chassis", false, 1), member("barrel", false, 2)];
+        let units = |pairs: &[(&str, u64)]| pairs.iter().map(|&(k, v)| (k.to_string(), v)).collect::<HashMap<_, _>>();
+
+        let mut traded = units(&[("bp", 2), ("chassis", 1), ("barrel", 3), ("other", 1)]);
+        fold_set(&mut traded, &set);
+        assert_eq!(traded, units(&[("set", 1), ("bp", 1), ("barrel", 1), ("other", 1)]));
+
+        let mut partial = units(&[("bp", 1), ("chassis", 1), ("barrel", 1)]);
+        fold_set(&mut partial, &set);
+        assert_eq!(partial, units(&[("bp", 1), ("chassis", 1), ("barrel", 1)]));
     }
 }

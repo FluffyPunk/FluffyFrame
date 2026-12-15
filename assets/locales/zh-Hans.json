@@ -141,7 +141,13 @@
     "{} sent you a message": "{} 给你发了消息",
     "{} {} starts at {}": "{} {} 于 {} 开始",
     "{} {}{} on {}": "{} {}{}（{}）",
-    "Syndicate offerings unavailable: {}": "集团供品不可用：{}"
+    "Syndicate offerings unavailable: {}": "集团供品不可用：{}",
+    "Updated {} listings": "已更新 {} 个挂单",
+    "Traded: removed your sell order for {}": "已交易：已删除 {} 的卖单",
+    "Traded: removed your buy order for {}": "已交易：已删除 {} 的买单",
+    "Traded: your sell order for {0} now lists {1}": "已交易：{0} 的卖单现为 {1} 个",
+    "Traded: your buy order for {0} now lists {1}": "已交易：{0} 的买单现为 {1} 个",
+    "Traded: closed your riven contract for {}": "已交易：已关闭 {} 的裂罅 Mod 合约"
   },
   "Time and cycles": {
     "Anger": "愤怒",
@@ -968,7 +974,16 @@
     "The password goes to warframe.market once and is never stored.": "密码只会发送给 warframe.market 一次，不会被保存。",
     "top bid {} p": "最高出价 {} p",
     "WFM account settings": "WFM 账号设置",
-    "you@example.com": "you@example.com"
+    "you@example.com": "you@example.com",
+    "Sync with inventory": "与库存同步",
+    "Load your inventory first": "请先加载库存",
+    "Qty {0} → {1}": "数量 {0} → {1}",
+    "  Apply {} changes  ": "  应用 {} 项更改  ",
+    "Record sell orders as sold, and close riven contracts, for what your inventory no longer holds": "对于库存中已没有的物品，将出售订单记为已售出，并关闭裂罅 Mod 合约",
+    "Update listings after trades": "交易后更新挂单",
+    "Items you give away are recorded as sold on your sell orders and close their riven contracts, items you receive as bought on your buy orders": "交出的物品会在出售订单中记为已售出并关闭其裂罅 Mod 合约，收到的物品会在购买订单中记为已购买",
+    "Your sell orders and riven contracts match your inventory.": "你的卖单和裂罅 Mod 合约与库存一致。",
+    "These listings are no longer covered by your inventory. Missing units are recorded as sold on warframe.market. Uncheck any you want to keep.": "这些挂单已与库存不符。缺少的数量会在 warframe.market 上记为已售出。取消勾选想保留的挂单。"
   },
   "Market: Statistics": {
     "Trade stats": "交易统计",

@@ -1,7 +1,10 @@
 //! Market (original: `src/views/MarketView.svelte`, `src/components/market/*`).
 
 use egui::{Align, FontId, Layout, Margin, RichText, Stroke, Ui, vec2};
-use fluffyframe_core::services::wfm_orders::OrderType;
+use std::collections::HashMap;
+
+use fluffyframe_core::services::{full_sets, rivens};
+use fluffyframe_core::services::wfm_orders::{self, OrderFix, OrderType};
 use fluffyframe_core::services::wfm_presence as rivens_presence;
 use fluffyframe_core::services::wfm_riven_search as rivens_wfm;
 use fluffyframe_core::services::wfm_catalog::CatalogItem;
@@ -30,12 +33,22 @@ pub struct MarketView {
     password: String,
     search: String,
     looked_up: Option<String>,
-    edits: std::collections::HashMap<String, u32>,
+    edits: HashMap<String, u32>,
     /// Pending batch sizes of the user's bulk orders, by order id.
-    per_trade_edits: std::collections::HashMap<String, u32>,
+    per_trade_edits: HashMap<String, u32>,
     requested_orders: bool,
+    /// The inventory sync awaiting confirmation: each change, and whether to make it.
+    sync: Option<Vec<(SyncChange, bool)>>,
     /// The looked-up item's order book (Browse).
     order_book: OrderBook,
+}
+
+/// A listing the inventory no longer covers.
+enum SyncChange {
+    /// A sell order cut down to what is owned.
+    Order(OrderFix),
+    /// A riven contract whose riven is gone (sold or rerolled), to close.
+    Contract(rivens_wfm::RivenAuction),
 }
 
 /// Catalog matches listed in Browse.
@@ -87,11 +100,12 @@ impl MarketView {
                         backend.market(MarketCmd::MyOrders);
                         backend.market(MarketCmd::MyAuctions);
                     }
-                    // Weapon names and images for the contracts.
-                    if self.tab == Tab::Contracts && state.riven_weapons.is_none() && !state.riven_weapons_requested {
+                    // Weapon names and images for the contracts, and their weapons for the sync.
+                    if (self.tab == Tab::Contracts || !state.my_auctions.is_empty()) && state.riven_weapons.is_none() && !state.riven_weapons_requested {
                         state.riven_weapons_requested = true;
                         backend.market(MarketCmd::RivenWeapons);
                     }
+                    self.sync_bar(ui, state, backend);
                     match self.tab {
                         Tab::Contracts => self.contracts(ui, state, backend),
                         Tab::Sell => self.orders(ui, state, backend, OrderType::Sell),
@@ -206,6 +220,89 @@ impl MarketView {
                 ui.add_space(6.0);
             }
         });
+    }
+
+    /// Above the user's listings: the inventory sync, and whether trades update them.
+    fn sync_bar(&mut self, ui: &mut Ui, state: &AppState, backend: &Backend) {
+        ui.horizontal(|ui| {
+            let ready = state.inventory.is_some() && state.db.is_some() && state.catalog.is_some();
+            let sync = ui
+                .add_enabled_ui(ready, |ui| kit::ghost_button(ui, tr("Sync with inventory")))
+                .inner
+                .on_hover_text(tr("Record sell orders as sold, and close riven contracts, for what your inventory no longer holds"))
+                .on_disabled_hover_text(tr("Load your inventory first"));
+            if sync.clicked() {
+                self.sync = uncovered_listings(state).map(|changes| changes.into_iter().map(|c| (c, true)).collect());
+            }
+            let mut follow = stores::settings(backend).wfm_orders_follow_trades;
+            if ui
+                .checkbox(&mut follow, tr("Update listings after trades"))
+                .on_hover_text(tr("Items you give away are recorded as sold on your sell orders and close their riven contracts, items you receive as bought on your buy orders"))
+                .changed()
+            {
+                stores::update_settings(backend, |s| s.wfm_orders_follow_trades = follow);
+            }
+        });
+        ui.add_space(6.0);
+        self.sync_dialog(ui, state, backend);
+    }
+
+    /// Lists the changes the inventory sync would make, to confirm.
+    fn sync_dialog(&mut self, ui: &mut Ui, state: &AppState, backend: &Backend) {
+        let Some(changes) = &mut self.sync else { return };
+        let mut apply = false;
+        let mut close = false;
+        egui::Modal::new(egui::Id::unique("order-sync")).show(ui.ctx(), |ui| {
+            ui.set_width(520.0);
+            ui.label(RichText::new(tr("Sync with inventory")).font(FontId::new(24.0, theme::display_bold())));
+            if changes.is_empty() {
+                ui.label(tr("Your sell orders and riven contracts match your inventory."));
+                close = ui.button(tr("Close")).clicked();
+                return;
+            }
+            ui.label(RichText::new(tr("These listings are no longer covered by your inventory. Missing units are recorded as sold on warframe.market. Uncheck any you want to keep.")).color(TEXT_SECONDARY()));
+            egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                egui::Grid::new("order-sync-grid").striped(true).num_columns(3).show(ui, |ui| {
+                    for (change, include) in changes.iter_mut() {
+                        ui.checkbox(include, "");
+                        let (name, quantity) = match change {
+                            SyncChange::Order(fix) => {
+                                let o = &fix.order;
+                                let name = state.catalog.as_ref().and_then(|c| c.items.iter().find(|i| i.id == o.item_id)).map_or_else(|| o.item_id.clone(), |i| tr_any(&i.name));
+                                let variant = o.variant().label();
+                                (if variant.is_empty() { name } else { format!("{name}  ({variant})") }, Some((o.quantity, fix.quantity)))
+                            }
+                            SyncChange::Contract(a) => (format!("{} {}", contract_weapon(state, a), capitalize(&a.name)), None),
+                        };
+                        ui.label(name);
+                        match quantity {
+                            Some((from, to)) if to > 0 => ui.label(RichText::new(trf("Qty {0} → {1}", &[&from, &to])).color(WARNING())),
+                            _ => ui.label(RichText::new(tr("Remove")).color(NEGATIVE())),
+                        };
+                        ui.end_row();
+                    }
+                });
+            });
+            let n = changes.iter().filter(|(_, include)| *include).count();
+            ui.horizontal(|ui| {
+                apply = n > 0 && kit::primary_button(ui, &trn("  Apply {} change  ", "  Apply {} changes  ", n as u64, &[&n])).clicked();
+                close = kit::ghost_button(ui, tr("Cancel")).clicked();
+            });
+        });
+        if apply {
+            let (mut orders, mut contracts) = (Vec::new(), Vec::new());
+            for (change, include) in changes.drain(..) {
+                match change {
+                    _ if !include => {}
+                    SyncChange::Order(fix) => orders.push(fix),
+                    SyncChange::Contract(a) => contracts.push(a.id),
+                }
+            }
+            backend.market(MarketCmd::SyncListings { orders, contracts });
+        }
+        if apply || close {
+            self.sync = None;
+        }
     }
 
     /// The user's open riven listings: price, visibility, remove.
@@ -361,6 +458,48 @@ impl MarketView {
         }
         self.order_book.dialog(ui, state, backend);
     }
+}
+
+/// The user's listings the inventory no longer covers; `None` until the
+/// inventory, game data and catalog are loaded.
+///
+/// Sell orders are cut to what is owned. Items count in every rank and
+/// refinement, and sets as the complete tradable sets the parts make; an order
+/// for a set the game data doesn't build is left alone. Riven contracts close
+/// when no owned riven has their weapon and generated name (rerolling renames
+/// it); they wait for the market's weapon list to load.
+fn uncovered_listings(state: &AppState) -> Option<Vec<SyncChange>> {
+    let (inv, db, catalog) = (state.inventory.as_ref()?, state.db.as_ref()?, state.catalog.as_ref()?);
+    let mut owned: HashMap<&str, u64> = HashMap::new();
+    for row in &state.rows {
+        if let Some(slug) = &row.wfm_slug {
+            *owned.entry(slug).or_default() += row.count;
+        }
+    }
+    let sets: HashMap<String, u64> = full_sets::every_set(inv, db, catalog).into_iter().filter_map(|s| Some((s.slug?, s.tradable_complete))).collect();
+    let items: HashMap<&str, &CatalogItem> = catalog.items.iter().map(|i| (i.id.as_str(), i)).collect();
+    let orders = wfm_orders::excess_sell_orders(&state.my_orders, |id| {
+        let item = items.get(id)?;
+        if item.is_set() { sets.get(&item.slug).copied() } else { Some(owned.get(item.slug.as_str()).copied().unwrap_or(0)) }
+    });
+    let mut changes: Vec<SyncChange> = orders.into_iter().map(SyncChange::Order).collect();
+    if let Some(weapons) = &state.riven_weapons {
+        // Each riven by weapon and name, and by the name a pending reroll would give it.
+        let named: Vec<(String, Option<String>)> = inv
+            .rivens
+            .iter()
+            .flat_map(|r| std::iter::once(r).chain(r.pending.as_deref()))
+            .filter_map(|r| Some((r.weapon.as_ref()?.to_lowercase(), rivens::decode(r, &db.rivens, None).map(|d| d.suffix.to_lowercase()))))
+            .collect();
+        changes.extend(rivens_wfm::unowned_auctions(&state.my_auctions, weapons, &named).into_iter().map(SyncChange::Contract));
+    }
+    Some(changes)
+}
+
+/// A contract's weapon name, or its slug before the weapon list loads.
+fn contract_weapon(state: &AppState, auction: &rivens_wfm::RivenAuction) -> String {
+    let weapon = state.riven_weapons.as_ref().and_then(|w| w.weapons.iter().find(|x| x.slug == auction.weapon_slug));
+    weapon.map_or_else(|| auction.weapon_slug.clone(), |w| tr_any(&w.name))
 }
 
 /// The warframe.market status, as a dropdown that sets it.
