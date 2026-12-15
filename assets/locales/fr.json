@@ -1341,7 +1341,14 @@
     "Survival": "Survie",
     "Void Armageddon": "Apocalypse du Néant",
     "Void Cascade": "Cascade du Néant",
-    "Void Flood": "Déluge du Néant"
+    "Void Flood": "Déluge du Néant",
+    "Convoy": "Convoi",
+    "Shrine Defense": "Défense du sanctuaire",
+    "Follie's Hunt": "La chasse de Follie",
+    "Faceoff": "Face-à-face",
+    "The Perita Rebellion": "La rébellion de Perita",
+    "Racket": "Racket",
+    "Mayhem": "Chaos"
   },
   "Game: planets and regions": {
     "Ceres": "Cérès",
@@ -1372,7 +1379,9 @@
     "Venus": "Vénus",
     "Venus Proxima": "Proxima de Vénus",
     "Void": "Néant",
-    "Zariman": "Zariman"
+    "Zariman": "Zariman",
+    "Fornax": "Fornax",
+    "Perita": "Perita"
   },
   "Game: syndicates": {
     "Arbiters of Hexis": "Les Arbitres de Hexis",

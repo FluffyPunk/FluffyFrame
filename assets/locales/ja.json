@@ -1341,7 +1341,14 @@
     "Survival": "耐久",
     "Void Armageddon": "アルマゲドン",
     "Void Cascade": "カスケード",
-    "Void Flood": "フラッド"
+    "Void Flood": "フラッド",
+    "Convoy": "護送",
+    "Shrine Defense": "祭壇防衛",
+    "Follie's Hunt": "フォリーの狩り",
+    "Faceoff": "対決",
+    "The Perita Rebellion": "ペリタの反乱",
+    "Racket": "特攻",
+    "Mayhem": "乱闘"
   },
   "Game: planets and regions": {
     "Ceres": "ケレス",
@@ -1372,7 +1379,9 @@
     "Venus": "金星",
     "Venus Proxima": "金星プロキシマ",
     "Void": "Void",
-    "Zariman": "Zariman"
+    "Zariman": "Zariman",
+    "Fornax": "フォルナックス",
+    "Perita": "ペリタ"
   },
   "Game: syndicates": {
     "Arbiters of Hexis": "アービターズ・オブ・ヘクシス",

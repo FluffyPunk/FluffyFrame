@@ -705,17 +705,14 @@ impl ItemDb {
 
         for v in exports.array("ExportRegions", "ExportRegions") {
             let Some(id) = str_field(v, "uniqueName") else { continue };
-            let mt = v
-                .get("missionIndex")
-                .and_then(Value::as_i64)
-                .and_then(game_tables::mission_index_to_mt);
+            let mission_type = v.get("missionIndex").and_then(Value::as_i64).and_then(game_tables::mission_index_label);
             db.regions.insert(
                 id.clone(),
                 Region {
                     // Some names come in capitals ("VOID CASCADE"), like item names.
                     name: str_field(v, "name").map_or_else(|| id.clone(), |n| sanitize_name(&n)),
                     system: str_field(v, "systemName").map(|n| sanitize_name(&n)).unwrap_or_default(),
-                    mission_type: mt.map(game_tables::mission_type_label).unwrap_or_default(),
+                    mission_type: mission_type.unwrap_or_default(),
                     faction: game_tables::faction_index_label(
                         v.get("factionIndex").and_then(Value::as_i64).unwrap_or(-1),
                     )

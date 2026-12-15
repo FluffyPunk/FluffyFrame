@@ -1341,7 +1341,14 @@
     "Survival": "Выживание",
     "Void Armageddon": "Армагеддон Бездны",
     "Void Cascade": "Каскад Бездны",
-    "Void Flood": "Потоп Бездны"
+    "Void Flood": "Потоп Бездны",
+    "Convoy": "Конвой",
+    "Shrine Defense": "Защита святилища",
+    "Follie's Hunt": "Охота Фолли",
+    "Faceoff": "Противостояние",
+    "The Perita Rebellion": "Восстание на Перите",
+    "Racket": "Рэкет",
+    "Mayhem": "Погром"
   },
   "Game: planets and regions": {
     "Ceres": "Церера",
@@ -1372,7 +1379,9 @@
     "Venus": "Венера",
     "Venus Proxima": "Проксима Венеры",
     "Void": "Бездна",
-    "Zariman": "Зариман"
+    "Zariman": "Зариман",
+    "Fornax": "Форнакс",
+    "Perita": "Перита"
   },
   "Game: syndicates": {
     "Arbiters of Hexis": "Арбитры Гексиса",

@@ -1341,7 +1341,14 @@
     "Survival": "Przetrwanie",
     "Void Armageddon": "Armagedon Pustki",
     "Void Cascade": "Kaskada Pustki",
-    "Void Flood": "Powódź Pustki"
+    "Void Flood": "Powódź Pustki",
+    "Convoy": "Konwój",
+    "Shrine Defense": "Obrona kapliczki",
+    "Follie's Hunt": "Polowanie Follie",
+    "Faceoff": "Starcie",
+    "The Perita Rebellion": "Rebelia na Pericie",
+    "Racket": "Szwindel",
+    "Mayhem": "Rozróba"
   },
   "Game: planets and regions": {
     "Ceres": "Ceres",
@@ -1372,7 +1379,9 @@
     "Venus": "Wenus",
     "Venus Proxima": "Proxima Wenus",
     "Void": "Pustka",
-    "Zariman": "Zariman"
+    "Zariman": "Zariman",
+    "Fornax": "Fornax",
+    "Perita": "Perita"
   },
   "Game: syndicates": {
     "Arbiters of Hexis": "Arbitrzy Hexis",

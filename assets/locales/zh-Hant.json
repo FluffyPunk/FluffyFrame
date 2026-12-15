@@ -1341,7 +1341,14 @@
     "Survival": "生存",
     "Void Armageddon": "虛空決戰",
     "Void Cascade": "虛空連崩",
-    "Void Flood": "虛空洪潮"
+    "Void Flood": "虛空洪潮",
+    "Convoy": "護送",
+    "Shrine Defense": "神龕防禦",
+    "Follie's Hunt": "Follie 的狩獵",
+    "Faceoff": "對決",
+    "The Perita Rebellion": "佩麗塔叛亂",
+    "Racket": "追討",
+    "Mayhem": "搗毀"
   },
   "Game: planets and regions": {
     "Ceres": "穀神星",
@@ -1372,7 +1379,9 @@
     "Venus": "金星",
     "Venus Proxima": "金星毗鄰星",
     "Void": "虛空",
-    "Zariman": "扎日曼"
+    "Zariman": "扎日曼",
+    "Fornax": "焚市",
+    "Perita": "佩麗塔"
   },
   "Game: syndicates": {
     "Arbiters of Hexis": "均衡仲裁者",

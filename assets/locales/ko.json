@@ -1341,7 +1341,14 @@
     "Survival": "생존",
     "Void Armageddon": "보이드 대격전",
     "Void Cascade": "보이드 범람",
-    "Void Flood": "보이드 홍수"
+    "Void Flood": "보이드 홍수",
+    "Convoy": "호송",
+    "Shrine Defense": "성소 방어",
+    "Follie's Hunt": "폴리의 사냥",
+    "Faceoff": "대결",
+    "The Perita Rebellion": "페리타 반란",
+    "Racket": "갈취",
+    "Mayhem": "난동"
   },
   "Game: planets and regions": {
     "Ceres": "세레스",
@@ -1372,7 +1379,9 @@
     "Venus": "금성",
     "Venus Proxima": "금성 프록시마",
     "Void": "보이드",
-    "Zariman": "자리만"
+    "Zariman": "자리만",
+    "Fornax": "포르낙스",
+    "Perita": "페리타"
   },
   "Game: syndicates": {
     "Arbiters of Hexis": "아비터즈 오브 헥시스",

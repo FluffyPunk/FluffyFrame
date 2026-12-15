@@ -11,10 +11,13 @@ pub fn mission_type_label(mt: &str) -> String {
         "MT_ASSASSINATION" => "Assassination",
         "MT_ASSAULT" => "Assault",
         "MT_CAPTURE" => "Capture",
+        "MT_CONVOY_DEFENSE" => "Convoy",
         "MT_CORRUPTION" => "Void Flood",
         "MT_COUNTER_INTEL" => "Deception",
         "MT_DEFENSE" => "Defense",
+        "MT_DESCENT" => "Descendia",
         "MT_ENDLESS_CAPTURE" => "Legacyte Harvest",
+        "MT_ENDLESS_DUVIRI" => "The Circuit",
         "MT_ENDLESS_EXTERMINATION" => "Sanctuary Onslaught",
         "MT_EVACUATION" => "Defection",
         "MT_EXCAVATE" => "Excavation",
@@ -24,15 +27,19 @@ pub fn mission_type_label(mt: &str) -> String {
         "MT_JUNCTION" => "Solar Rail Junction",
         "MT_LANDSCAPE" => "Free Roam",
         "MT_MOBILE_DEFENSE" => "Mobile Defense",
+        "MT_OFFERING" => "Shrine Defense",
+        "MT_PAINT_FLOOD" => "Follie's Hunt",
         "MT_PURIFY" => "Infested Salvage",
         "MT_PURSUIT" => "Pursuit",
         "MT_PVP" => "Conclave",
+        "MT_PVPVE" => "Faceoff",
         "MT_RACE" => "Rush",
         "MT_RAILJACK" => "Railjack",
         "MT_RESCUE" => "Rescue",
         "MT_RETRIEVAL" => "Hijack",
         "MT_SABOTAGE" => "Sabotage",
         "MT_SURVIVAL" => "Survival",
+        "MT_TAU_WAR" => "The Perita Rebellion",
         "MT_TERRITORY" => "Interception",
         "MT_VAULTS" => "Netracell",
         "MT_VOID_CASCADE" => "Void Cascade",
@@ -65,21 +72,49 @@ pub fn mission_index_to_mt(index: i64) -> Option<&'static str> {
         26 => "MT_ASSAULT",
         27 => "MT_EVACUATION",
         28 => "MT_LANDSCAPE",
+        31 => "MT_ENDLESS_DUVIRI",
         33 => "MT_ARTIFACT",
         34 => "MT_CORRUPTION",
         35 => "MT_VOID_CASCADE",
         36 => "MT_ARMAGEDDON",
         38 => "MT_ALCHEMY",
+        40 => "MT_ENDLESS_CAPTURE",
+        41 => "MT_OFFERING",
+        42 => "MT_PVPVE",
+        43 => "MT_DESCENT",
+        44 => "MT_TAU_WAR",
+        45 => "MT_PAINT_FLOOD",
+        48 => "MT_CONVOY_DEFENSE",
         _ => return None,
     })
 }
 
+/// ExportRegions `missionIndex` → mission type label. Racket and Mayhem (Fornax,
+/// Update 45) have no MT_* enum seen anywhere yet, so they're named by index.
+pub fn mission_index_label(index: i64) -> Option<String> {
+    match index {
+        47 => Some("Racket".into()),
+        49 => Some("Mayhem".into()),
+        _ => mission_index_to_mt(index).map(mission_type_label),
+    }
+}
+
+/// ExportRegions `factionIndex` → faction, as `faction_label` names the same
+/// faction. 10 and 11 are the Tau factions, whose FC_* enums aren't known yet.
 pub fn faction_index_label(index: i64) -> &'static str {
     match index {
         0 => "Grineer",
         1 => "Corpus",
         2 => "Infested",
         3 => "Corrupted",
+        5 => "Sentient",
+        7 => "Murmur",
+        8 => "Scaldra",
+        9 => "Techrot",
+        10 => "Sump Dazannah",
+        11 => "Fornax Drowners",
+        12 => "Duviri",
+        13 => "Tenno",
         _ => "",
     }
 }
@@ -92,6 +127,7 @@ pub fn faction_label(fc: &str) -> String {
         "FC_OROKIN" => "Corrupted".into(),
         "FC_SENTIENT" => "Sentient".into(),
         "FC_NARMER" => "Narmer".into(),
+        "FC_MITW" => "Murmur".into(),
         other => title_case(&other.trim_start_matches("FC_").replace('_', " ")),
     }
 }
@@ -441,6 +477,11 @@ mod tests {
     fn labels() {
         assert_eq!(mission_type_label("MT_TERRITORY"), "Interception");
         assert_eq!(mission_type_label("MT_NEW_THING"), "New Thing");
+        assert_eq!(mission_index_label(48).as_deref(), Some("Convoy"));
+        assert_eq!(mission_index_label(49).as_deref(), Some("Mayhem"));
+        assert_eq!(mission_index_label(46), None);
+        assert_eq!(faction_index_label(11), "Fornax Drowners");
+        assert_eq!(faction_label("FC_MITW"), "Murmur");
         assert_eq!(void_tier("VoidT4Hard"), Some("Axi"));
         assert_eq!(syndicate_label("ArbitersSyndicate"), "Arbiters of Hexis");
         assert_eq!(railjack_node("CrewBattleNode502"), Some(("Sover Strait", "Earth Proxima")));

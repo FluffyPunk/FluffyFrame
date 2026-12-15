@@ -1341,7 +1341,14 @@
     "Survival": "Hayatta Kalma",
     "Void Armageddon": "Void Mahşeri",
     "Void Cascade": "Void Çağlayanı",
-    "Void Flood": "Void Dalgası"
+    "Void Flood": "Void Dalgası",
+    "Convoy": "Konvoy",
+    "Shrine Defense": "Tapınak Savunması",
+    "Follie's Hunt": "Follie'nin Avı",
+    "Faceoff": "Karşılaşma",
+    "The Perita Rebellion": "Perita İsyanı",
+    "Racket": "Raket",
+    "Mayhem": "Kıyım"
   },
   "Game: planets and regions": {
     "Ceres": "Ceres",
@@ -1372,7 +1379,9 @@
     "Venus": "Venüs",
     "Venus Proxima": "Venüs Proxima",
     "Void": "Void",
-    "Zariman": "Zariman"
+    "Zariman": "Zariman",
+    "Fornax": "Fornax",
+    "Perita": "Perita"
   },
   "Game: syndicates": {
     "Arbiters of Hexis": "Arbiters of Hexis",
