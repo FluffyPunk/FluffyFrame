@@ -317,6 +317,35 @@ pub fn popup(ctx: &egui::Context, id: &str, title: &str, add: impl FnOnce(&mut U
     !(close || resp.should_close())
 }
 
+/// Below this width a [`report_columns`] body stacks.
+const REPORT_TWO_COLUMNS: f32 = 980.0;
+
+/// Two top-aligned columns on a detail page (an arbitration's report, a
+/// syndicate's overview), the left one taking `left_share` of the width (at
+/// least 380 px), stacked when the window is too narrow for both. Kept in one
+/// place so those pages read alike.
+pub fn report_columns(ui: &mut Ui, left_share: f32, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
+    let width = ui.available_width();
+    if width < REPORT_TWO_COLUMNS {
+        left(ui);
+        right(ui);
+        return;
+    }
+    let left_width = (width * left_share).max(380.0);
+    let gap = 12.0;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        ui.allocate_ui_with_layout(vec2(left_width, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(left_width);
+            left(ui);
+        });
+        ui.allocate_ui_with_layout(vec2(width - left_width - gap, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(width - left_width - gap);
+            right(ui);
+        });
+    });
+}
+
 /// Thin progress bar.
 pub fn progress(ui: &mut Ui, frac: f32, color: Color32, height: f32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
@@ -610,22 +639,6 @@ pub fn split_row(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mu
             });
         });
     });
-}
-
-/// [`split_row`] whose whole row is clickable (a list entry that opens something).
-pub fn split_row_response(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) -> Response {
-    let rect = ui.horizontal(|ui| {
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            right(ui);
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                left(ui);
-            });
-        });
-    })
-    .response
-    .rect;
-    ui.interact(rect, ui.next_auto_id(), Sense::click())
 }
 
 pub fn labelled<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {

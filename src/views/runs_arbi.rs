@@ -24,9 +24,6 @@ pub struct VitusEntry {
     editing: bool,
 }
 
-/// Below this width the report's two columns stack.
-const TWO_COLUMNS: f32 = 980.0;
-
 pub fn ui(ui: &mut Ui, run: &ArbiRecord, all: &[ArbiRecord], db: Option<&ItemDb>, entry: &mut VitusEntry, backend: &Backend) {
     let changed = entry.saved != run.actual_vitus && !entry.editing;
     if entry.run != Some(run.ended_at) || changed {
@@ -39,25 +36,7 @@ pub fn ui(ui: &mut Ui, run: &ArbiRecord, all: &[ArbiRecord], db: Option<&ItemDb>
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         header(ui, run, db);
         ui.add_space(12.0);
-        let width = ui.available_width();
-        if width >= TWO_COLUMNS {
-            let left = (width * 0.36).max(380.0);
-            let gap = 12.0;
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                ui.allocate_ui_with_layout(vec2(left, 0.0), Layout::top_down(Align::Min), |ui| {
-                    ui.set_width(left);
-                    left_column(ui, run, &avg, entry, backend);
-                });
-                ui.allocate_ui_with_layout(vec2(width - left - gap, 0.0), Layout::top_down(Align::Min), |ui| {
-                    ui.set_width(width - left - gap);
-                    right_column(ui, run, mission_type);
-                });
-            });
-        } else {
-            left_column(ui, run, &avg, entry, backend);
-            right_column(ui, run, mission_type);
-        }
+        kit::report_columns(ui, 0.36, |ui| left_column(ui, run, &avg, entry, backend), |ui| right_column(ui, run, mission_type));
     });
 }
 
