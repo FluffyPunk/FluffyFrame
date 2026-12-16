@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::public_export::ExportSet;
+use super::public_export::array;
 use crate::config::constants::PUBLIC_EXPORT_IMAGE_BASE;
 use crate::config::game_tables::{self, split_camel};
 
@@ -438,88 +438,195 @@ fn kind_for(file: &str, category: Option<&str>) -> ItemKind {
     }
 }
 
-impl ItemDb {
-    pub fn build(exports: &ExportSet) -> Self {
-        let mut db = ItemDb { rivens: super::riven_data::RivenTables::build(exports), ..Default::default() };
+/// Builds an [`ItemDb`] one export manifest at a time, so only one parsed
+/// manifest is in memory at once (all of them together peaked at ~75 MB).
+/// Manifests must arrive in [`public_export::WANTED`](super::public_export::WANTED) order:
+/// `ExportManifest` first (its textures go into every item), `ExportRecipes` after
+/// the item manifests (blueprints are named after what they build).
+#[derive(Default)]
+pub struct ItemDbBuilder {
+    db: ItemDb,
+    /// uniqueName → texture path, from `ExportManifest`.
+    textures: HashMap<String, String>,
+}
 
-        let textures: HashMap<&str, &str> = exports
-            .array("ExportManifest", "Manifest")
+impl ItemDbBuilder {
+    /// Takes in manifest `file` (`ExportWeapons`, …), the parsed JSON of one export file.
+    pub fn add(&mut self, file: &str, manifest: &Value) {
+        let entries = |key: &str| array(manifest, key);
+        match file {
+            "ExportManifest" => self.add_textures(entries("Manifest")),
+            "ExportWarframes" => {
+                self.add_suits(entries(file));
+                self.add_equipment(file, entries(file));
+            }
+            "ExportWeapons" => {
+                self.db.rivens.add_weapons(entries(file));
+                self.add_equipment(file, entries(file));
+                for v in entries("ExportRailjackWeapons") {
+                    self.add_item(v, ItemKind::Other);
+                }
+            }
+            "ExportSentinels" => self.add_equipment(file, entries(file)),
+            "ExportUpgrades" => {
+                self.db.rivens.add_mods(entries(file));
+                for v in entries(file) {
+                    self.add_item(v, ItemKind::Mod);
+                }
+                // Railjack mods ("avionics") are mods like any other: Mods tab, rank,
+                // card art. "Unfused Artifact" entries are the fusion-material templates.
+                for v in entries("ExportAvionics") {
+                    let template = v.get("name").and_then(Value::as_str) == Some("Unfused Artifact");
+                    self.add_item(v, if template { ItemKind::Other } else { ItemKind::Mod });
+                }
+            }
+            "ExportResources" => {
+                for v in entries(file) {
+                    let unique = v.get("uniqueName").and_then(Value::as_str).unwrap_or("");
+                    let kind = if unique.contains("/Recipes/") || unique.contains("/WeaponParts/") {
+                        ItemKind::Component
+                    } else {
+                        ItemKind::Resource
+                    };
+                    self.add_item(v, kind);
+                }
+            }
+            "ExportGear" | "ExportKeys" | "ExportDrones" | "ExportFusionBundles" => {
+                let kind = match file {
+                    "ExportGear" => ItemKind::Gear,
+                    "ExportKeys" => ItemKind::Key,
+                    "ExportDrones" => ItemKind::Drone,
+                    _ => ItemKind::Endo,
+                };
+                for v in entries(file) {
+                    self.add_item(v, kind);
+                }
+            }
+            "ExportRelicArcane" => self.add_relics_and_arcanes(entries(file)),
+            "ExportRecipes" => self.add_recipes(entries(file)),
+            "ExportRegions" => self.add_regions(entries(file)),
+            _ => log::warn!("item db: unexpected manifest {file}"),
+        }
+    }
+
+    pub fn finish(self) -> ItemDb {
+        let db = self.db;
+        log::info!(
+            "item db: {} items, {} recipes, {} relics, {} nodes",
+            db.items.len(),
+            db.recipes.len(),
+            db.relics.len(),
+            db.regions.len()
+        );
+        db
+    }
+
+    fn add_textures(&mut self, entries: &[Value]) {
+        self.textures = entries
             .iter()
-            .filter_map(|v| Some((v.get("uniqueName")?.as_str()?, v.get("textureLocation")?.as_str()?)))
+            .filter_map(|v| Some((v.get("uniqueName")?.as_str()?.to_string(), v.get("textureLocation")?.as_str()?.to_string())))
             .collect();
-        db.sigil_textures = textures
+        self.db.sigil_textures = self
+            .textures
             .iter()
             .filter(|(u, _)| u.starts_with("/Lotus/Upgrades/Skins/Sigils/"))
-            .map(|(u, t)| (u.to_string(), t.to_string()))
+            .map(|(u, t)| (u.clone(), t.clone()))
             .collect();
+    }
 
-        let add = |v: &Value, kind: ItemKind, db: &mut ItemDb| {
-            let Some(unique) = str_field(v, "uniqueName") else { return };
-            let raw_name = str_field(v, "name").unwrap_or_default();
-            let name = if raw_name.trim().is_empty() {
-                fallback_name(&unique)
-            } else {
-                sanitize_name(&raw_name)
-            };
-            let description = match v.get("description") {
-                Some(Value::String(s)) => s.clone(),
-                Some(Value::Array(lines)) => lines
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-                // Mods carry their text per rank: the max rank's describes the mod.
-                _ => v
-                    .get("levelStats")
-                    .and_then(Value::as_array)
-                    .and_then(|l| l.last()?.get("stats")?.as_array().cloned())
-                    .map(|stats| stats.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n"))
-                    .unwrap_or_default(),
-            };
-            let category = str_field(v, "productCategory");
-            let max_rank = match kind {
-                ItemKind::Mod => u64_field(v, "fusionLimit").map(|n| n as u32),
-                ItemKind::Arcane => v
-                    .get("levelStats")
-                    .and_then(Value::as_array)
-                    .map(|a| a.len().saturating_sub(1) as u32),
-                _ => None,
-            };
-            let masterable = kind.is_equipment()
-                && v.get("excludeFromCodex") != Some(&Value::Bool(true))
-                && !is_modular_component(&unique, &name);
-            let max_level = u64_field(v, "maxLevelCap")
-                .map(|n| n as u32)
-                .unwrap_or_else(|| {
-                    let forty = kind == ItemKind::Necramech
-                        || ["Kuva ", "Tenet ", "Coda "].iter().any(|p| name.starts_with(p))
-                        || name == "Paracesis";
-                    if forty { 40 } else { 30 }
-                });
-            let info = ItemInfo {
-                texture: textures.get(unique.as_str()).map(|t| t.to_string()),
-                ducats: u64_field(v, "primeSellingPrice").map(|n| n as u32),
-                mastery_req: u64_field(v, "masteryReq").unwrap_or(0) as u32,
-                rarity: str_field(v, "rarity"),
-                polarity: str_field(v, "polarity"),
-                base_drain: v.get("baseDrain").and_then(Value::as_i64).map(|d| d as i32),
-                mod_type: str_field(v, "type"),
-                compat_name: str_field(v, "compatName"),
-                vaulted: v.get("vaulted").and_then(Value::as_bool).unwrap_or(false),
-                unique_name: unique.clone(),
-                name,
-                description,
-                kind,
-                product_category: category,
-                max_rank,
-                masterable,
-                max_level,
-            };
-            db.items.insert(unique, info);
+    fn add_item(&mut self, v: &Value, kind: ItemKind) {
+        let Some(unique) = str_field(v, "uniqueName") else { return };
+        let raw_name = str_field(v, "name").unwrap_or_default();
+        let name = if raw_name.trim().is_empty() {
+            fallback_name(&unique)
+        } else {
+            sanitize_name(&raw_name)
         };
+        let description = match v.get("description") {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Array(lines)) => lines
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join("\n"),
+            // Mods carry their text per rank: the max rank's describes the mod.
+            _ => v
+                .get("levelStats")
+                .and_then(Value::as_array)
+                .and_then(|l| l.last()?.get("stats")?.as_array())
+                .map(|stats| stats.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n"))
+                .unwrap_or_default(),
+        };
+        let category = str_field(v, "productCategory");
+        let max_rank = match kind {
+            ItemKind::Mod => u64_field(v, "fusionLimit").map(|n| n as u32),
+            ItemKind::Arcane => v
+                .get("levelStats")
+                .and_then(Value::as_array)
+                .map(|a| a.len().saturating_sub(1) as u32),
+            _ => None,
+        };
+        let masterable = kind.is_equipment()
+            && v.get("excludeFromCodex") != Some(&Value::Bool(true))
+            && !is_modular_component(&unique, &name);
+        let max_level = u64_field(v, "maxLevelCap")
+            .map(|n| n as u32)
+            .unwrap_or_else(|| {
+                let forty = kind == ItemKind::Necramech
+                    || ["Kuva ", "Tenet ", "Coda "].iter().any(|p| name.starts_with(p))
+                    || name == "Paracesis";
+                if forty { 40 } else { 30 }
+            });
+        let info = ItemInfo {
+            texture: self.textures.get(unique.as_str()).cloned(),
+            ducats: u64_field(v, "primeSellingPrice").map(|n| n as u32),
+            mastery_req: u64_field(v, "masteryReq").unwrap_or(0) as u32,
+            rarity: str_field(v, "rarity"),
+            polarity: str_field(v, "polarity"),
+            base_drain: v.get("baseDrain").and_then(Value::as_i64).map(|d| d as i32),
+            mod_type: str_field(v, "type"),
+            compat_name: str_field(v, "compatName"),
+            vaulted: v.get("vaulted").and_then(Value::as_bool).unwrap_or(false),
+            unique_name: unique.clone(),
+            name,
+            description,
+            kind,
+            product_category: category,
+            max_rank,
+            masterable,
+            max_level,
+        };
+        self.db.items.insert(unique, info);
+    }
 
-        let suits: Vec<(&str, &str, &str)> = exports
-            .array("ExportWarframes", "ExportWarframes")
+    /// Warframes, weapons and companions, filed by product category.
+    fn add_equipment(&mut self, file: &str, entries: &[Value]) {
+        for v in entries {
+            let mut kind = kind_for(file, v.get("productCategory").and_then(Value::as_str));
+            // DE files modular parts under "Pistols"; each masters as what it builds.
+            // Only those: MOA guns and hound weapons share the pet paths but are
+            // SentinelWeapons and master at weapon rate.
+            if kind == ItemKind::Secondary
+                && let Some(u) = v.get("uniqueName").and_then(Value::as_str)
+            {
+                if u.contains("/OperatorAmplifiers/") {
+                    kind = ItemKind::Amp;
+                } else if u.contains("/Friendly/Pets/") {
+                    kind = ItemKind::Companion;
+                } else if u.contains("/ModularMelee") {
+                    kind = ItemKind::Melee;
+                } else if u.contains("/HoverboardParts/") {
+                    kind = ItemKind::KDrive;
+                }
+            }
+            self.add_item(v, kind);
+        }
+    }
+
+    /// Invigoration order, base warframe names and abilities.
+    fn add_suits(&mut self, entries: &[Value]) {
+        let db = &mut self.db;
+        let suits: Vec<(&str, &str, &str)> = entries
             .iter()
             .filter_map(|v| {
                 let s = |k: &str| v.get(k).and_then(Value::as_str);
@@ -534,7 +641,7 @@ impl ItemDb {
             }
         }
 
-        for v in exports.array("ExportWarframes", "ExportWarframes") {
+        for v in entries {
             let Some(suit) = v.get("uniqueName").and_then(Value::as_str) else { continue };
             let abilities: Vec<String> = v
                 .get("abilities")
@@ -551,96 +658,47 @@ impl ItemDb {
                 db.suit_abilities.insert(suit.to_string(), abilities);
             }
         }
+    }
 
-        for file in ["ExportWarframes", "ExportWeapons", "ExportSentinels"] {
-            for v in exports.array(file, file) {
-                let mut kind = kind_for(file, v.get("productCategory").and_then(Value::as_str));
-                // DE files modular parts under "Pistols"; each masters as what it builds.
-                // Only those: MOA guns and hound weapons share the pet paths but are
-                // SentinelWeapons and master at weapon rate.
-                if kind == ItemKind::Secondary
-                    && let Some(u) = v.get("uniqueName").and_then(Value::as_str)
-                {
-                    if u.contains("/OperatorAmplifiers/") {
-                        kind = ItemKind::Amp;
-                    } else if u.contains("/Friendly/Pets/") {
-                        kind = ItemKind::Companion;
-                    } else if u.contains("/ModularMelee") {
-                        kind = ItemKind::Melee;
-                    } else if u.contains("/HoverboardParts/") {
-                        kind = ItemKind::KDrive;
-                    }
-                }
-                add(v, kind, &mut db);
-            }
-        }
-        for v in exports.array("ExportWeapons", "ExportRailjackWeapons") {
-            add(v, ItemKind::Other, &mut db);
-        }
-        for v in exports.array("ExportUpgrades", "ExportUpgrades") {
-            add(v, ItemKind::Mod, &mut db);
-        }
-        // Railjack mods ("avionics") are mods like any other: Mods tab, rank,
-        // card art. "Unfused Artifact" entries are the fusion-material templates.
-        for v in exports.array("ExportUpgrades", "ExportAvionics") {
-            let template = v.get("name").and_then(Value::as_str) == Some("Unfused Artifact");
-            add(v, if template { ItemKind::Other } else { ItemKind::Mod }, &mut db);
-        }
-        for v in exports.array("ExportResources", "ExportResources") {
-            let unique = v.get("uniqueName").and_then(Value::as_str).unwrap_or("");
-            let kind = if unique.contains("/Recipes/") || unique.contains("/WeaponParts/") {
-                ItemKind::Component
-            } else {
-                ItemKind::Resource
+    /// Relics and arcanes share one manifest; only relicRewards tells them apart.
+    fn add_relics_and_arcanes(&mut self, entries: &[Value]) {
+        for v in entries {
+            let Some(rewards) = v.get("relicRewards").and_then(Value::as_array) else {
+                self.add_item(v, ItemKind::Arcane);
+                continue;
             };
-            add(v, kind, &mut db);
-        }
-        for (file, kind) in [
-            ("ExportGear", ItemKind::Gear),
-            ("ExportKeys", ItemKind::Key),
-            ("ExportDrones", ItemKind::Drone),
-            ("ExportFusionBundles", ItemKind::Endo),
-        ] {
-            for v in exports.array(file, file) {
-                add(v, kind, &mut db);
-            }
-        }
-
-        // Relics and arcanes share one manifest; only relicRewards tells them apart.
-        for v in exports.array("ExportRelicArcane", "ExportRelicArcane") {
-            if let Some(rewards) = v.get("relicRewards").and_then(Value::as_array) {
-                add(v, ItemKind::Relic, &mut db);
-                let Some(unique) = str_field(v, "uniqueName") else { continue };
-                let (refinement, family) = Refinement::from_unique_name(&unique);
-                let full = sanitize_name(&str_field(v, "name").unwrap_or_default());
-                let name = full.strip_suffix(" Relic").unwrap_or(&full).to_string();
-                let rewards = rewards
-                    .iter()
-                    .filter_map(|r| {
-                        Some(RelicReward {
-                            unique_name: store_item_path(r.get("rewardName")?.as_str()?),
-                            rarity: Rarity::parse(r.get("rarity").and_then(Value::as_str).unwrap_or("")),
-                            count: u64_field(r, "itemCount").unwrap_or(1) as u32,
-                        })
+            self.add_item(v, ItemKind::Relic);
+            let Some(unique) = str_field(v, "uniqueName") else { continue };
+            let (refinement, family) = Refinement::from_unique_name(&unique);
+            let full = sanitize_name(&str_field(v, "name").unwrap_or_default());
+            let name = full.strip_suffix(" Relic").unwrap_or(&full).to_string();
+            let rewards = rewards
+                .iter()
+                .filter_map(|r| {
+                    Some(RelicReward {
+                        unique_name: store_item_path(r.get("rewardName")?.as_str()?),
+                        rarity: Rarity::parse(r.get("rarity").and_then(Value::as_str).unwrap_or("")),
+                        count: u64_field(r, "itemCount").unwrap_or(1) as u32,
                     })
-                    .collect();
-                db.relics.insert(
-                    unique.clone(),
-                    RelicInfo {
-                        era: RelicEra::from_name(&name),
-                        family: family.to_string(),
-                        unique_name: unique,
-                        name,
-                        refinement,
-                        rewards,
-                    },
-                );
-            } else {
-                add(v, ItemKind::Arcane, &mut db);
-            }
+                })
+                .collect();
+            self.db.relics.insert(
+                unique.clone(),
+                RelicInfo {
+                    era: RelicEra::from_name(&name),
+                    family: family.to_string(),
+                    unique_name: unique,
+                    name,
+                    refinement,
+                    rewards,
+                },
+            );
         }
+    }
 
-        for v in exports.array("ExportRecipes", "ExportRecipes") {
+    fn add_recipes(&mut self, entries: &[Value]) {
+        let db = &mut self.db;
+        for v in entries {
             let (Some(unique), Some(result)) = (str_field(v, "uniqueName"), str_field(v, "resultType")) else {
                 continue;
             };
@@ -685,10 +743,7 @@ impl ItemDb {
                     product_category: None,
                     mastery_req: 0,
                     ducats: u64_field(v, "primeSellingPrice").map(|n| n as u32),
-                    texture: textures
-                        .get(unique.as_str())
-                        .or_else(|| textures.get(result.as_str()))
-                        .map(|t| t.to_string()),
+                    texture: self.textures.get(unique.as_str()).or_else(|| self.textures.get(result.as_str())).cloned(),
                     max_rank: None,
                     rarity: None,
                     polarity: None,
@@ -702,38 +757,31 @@ impl ItemDb {
                 db.items.insert(unique, info);
             }
         }
+    }
 
-        for v in exports.array("ExportRegions", "ExportRegions") {
+    fn add_regions(&mut self, entries: &[Value]) {
+        for v in entries {
             let Some(id) = str_field(v, "uniqueName") else { continue };
             let mission_type = v.get("missionIndex").and_then(Value::as_i64).and_then(game_tables::mission_index_label);
-            db.regions.insert(
+            self.db.regions.insert(
                 id.clone(),
                 Region {
                     // Some names come in capitals ("VOID CASCADE"), like item names.
                     name: str_field(v, "name").map_or_else(|| id.clone(), |n| sanitize_name(&n)),
                     system: str_field(v, "systemName").map(|n| sanitize_name(&n)).unwrap_or_default(),
                     mission_type: mission_type.unwrap_or_default(),
-                    faction: game_tables::faction_index_label(
-                        v.get("factionIndex").and_then(Value::as_i64).unwrap_or(-1),
-                    )
-                    .to_string(),
+                    faction: game_tables::faction_index_label(v.get("factionIndex").and_then(Value::as_i64).unwrap_or(-1))
+                        .to_string(),
                     min_level: u64_field(v, "minEnemyLevel").unwrap_or(0) as u32,
                     max_level: u64_field(v, "maxEnemyLevel").unwrap_or(0) as u32,
                     id,
                 },
             );
         }
-
-        log::info!(
-            "item db: {} items, {} recipes, {} relics, {} nodes",
-            db.items.len(),
-            db.recipes.len(),
-            db.relics.len(),
-            db.regions.len()
-        );
-        db
     }
+}
 
+impl ItemDb {
     pub fn get(&self, unique: &str) -> Option<&ItemInfo> {
         self.items.get(unique)
     }
@@ -927,24 +975,29 @@ mod tests {
 
     #[test]
     fn translated_names_cover_blueprints_and_sets() {
-        let files = HashMap::from([
+        // In WANTED order, as the builder needs: recipes after the items they build.
+        let files = [
             (
-                "ExportWarframes".to_string(),
+                "ExportWarframes",
                 serde_json::json!({"ExportWarframes": [{
                     "uniqueName": "/Saryn", "name": "Saryn Prime", "productCategory": "Suits", "parentName": "/Base",
                     "abilities": [{"abilityUniqueName": "/Miasma", "abilityName": "Miasma"}]
                 }]}),
             ),
             (
-                "ExportResources".to_string(),
+                "ExportResources",
                 serde_json::json!({"ExportResources": [{"uniqueName": "/Recipes/Helmet", "name": "Saryn Prime Neuroptics"}]}),
             ),
             (
-                "ExportRecipes".to_string(),
+                "ExportRecipes",
                 serde_json::json!({"ExportRecipes": [{"uniqueName": "/Recipes/HelmetBp", "resultType": "/Recipes/Helmet"}]}),
             ),
-        ]);
-        let db = ItemDb::build(&ExportSet { files });
+        ];
+        let mut builder = ItemDbBuilder::default();
+        for (file, manifest) in &files {
+            builder.add(file, manifest);
+        }
+        let db = builder.finish();
         let local = HashMap::from([
             ("/Saryn".to_string(), "Зарина-прайм".to_string()),
             ("/Recipes/Helmet".to_string(), "Зарина-прайм: нейроптика".to_string()),

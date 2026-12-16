@@ -612,21 +612,15 @@ mod tests {
     #[test]
     fn ammo_efficiency_reads_like_heavy_attack_efficiency() {
         use super::{OwnedRiven, RivenStat, decode};
-        use crate::services::public_export::ExportSet;
         use serde_json::json;
         let rifle = "/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare";
         let entry = |tag: &str, value: f64, loc: &str| json!({"tag": tag, "upgradeValues": [{"value": value, "locTag": loc}]});
-        let exports = ExportSet {
-            files: [
-                ("ExportWeapons".to_string(), json!({"ExportWeapons": [{"uniqueName": "/W/Gun", "name": "Gun", "omegaAttenuation": 1.2}]})),
-                ("ExportUpgrades".to_string(), json!({"ExportUpgrades": [{"uniqueName": rifle, "upgradeEntries": [
-                    entry("WeaponAmmoEfficiency", -0.005, "|val|% Ammo Efficiency"),
-                    entry("WeaponRecoilReductionMod", -0.0099, "|val|% Weapon Recoil"),
-                ]}]})),
-            ]
-            .into(),
-        };
-        let tables = crate::services::riven_data::RivenTables::build(&exports);
+        let mut tables = crate::services::riven_data::RivenTables::default();
+        tables.add_weapons(&[json!({"uniqueName": "/W/Gun", "name": "Gun", "omegaAttenuation": 1.2})]);
+        tables.add_mods(&[json!({"uniqueName": rifle, "upgradeEntries": [
+            entry("WeaponAmmoEfficiency", -0.005, "|val|% Ammo Efficiency"),
+            entry("WeaponRecoilReductionMod", -0.0099, "|val|% Weapon Recoil"),
+        ]})]);
         let stat = |tag: &str| RivenStat { tag: tag.into(), roll: 0.5 };
         let riven = |buffs: Vec<RivenStat>, curses: Vec<RivenStat>| OwnedRiven {
             item_id: None,

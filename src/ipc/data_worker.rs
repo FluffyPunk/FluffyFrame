@@ -9,7 +9,7 @@ use chrono::Utc;
 use crossbeam_channel::{Receiver, RecvTimeoutError};
 use fluffyframe_core::config::constants::WORLD_STATE_REFRESH;
 use fluffyframe_core::services::arbi_schedule::ArbiSchedule;
-use fluffyframe_core::services::item_database::ItemDb;
+use fluffyframe_core::services::item_database::{ItemDb, ItemDbBuilder};
 use fluffyframe_core::services::store_names::StoreNames;
 use fluffyframe_core::services::syndicate_offers::SyndicateOffers;
 use fluffyframe_core::services::weekly::{AcrithisStock, SpIncursions};
@@ -46,12 +46,14 @@ const ARBI_LEAD: chrono::Duration = chrono::Duration::minutes(5);
 
 fn load_game_data(shared: &Shared, emitter: &Emitter) -> Option<Arc<ItemDb>> {
     emitter.emit(Event::Loading(Some(tr("Loading game data from DE…").into())));
-    let result = public_export::load(&|name| {
-        emitter.emit(Event::Loading(Some(trf("Loading game data: {}", &[&name]))));
-    });
+    let mut builder = ItemDbBuilder::default();
+    let result = public_export::load(
+        &|name| emitter.emit(Event::Loading(Some(trf("Loading game data: {}", &[&name])))),
+        |name, manifest| builder.add(name, manifest),
+    );
     match result {
-        Ok(exports) => {
-            let mut db = ItemDb::build(&exports);
+        Ok(()) => {
+            let mut db = builder.finish();
             db.market_blueprints = market_blueprints::load();
             db.node_mastery = region_mastery::load();
             let db = Arc::new(db);
@@ -167,6 +169,9 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<DataCmd>) {
             if let (Some(arbi), Some(db)) = (&arbi, &db) {
                 notify_arbitration(&shared, arbi, db, &mut notified_arbi);
             }
+            // Once a minute, hand back what every thread freed since (the world state
+            // just parsed, inventory reloads, price lookups): glibc keeps it otherwise.
+            crate::memory::trim();
             next_world = Instant::now() + WORLD_STATE_REFRESH;
         }
         if Instant::now() >= next_update {

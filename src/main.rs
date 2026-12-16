@@ -17,6 +17,8 @@ mod components;
 mod console;
 mod core_text;
 mod eidolon_overlay;
+#[cfg(any(windows, target_os = "linux"))]
+mod graphics;
 mod hotkey;
 mod i18n;
 mod image_loader;
@@ -29,8 +31,6 @@ mod stores;
 mod theme;
 mod theme_presets;
 mod views;
-#[cfg(windows)]
-mod windows_graphics;
 
 use fluffyframe_core::config::app_meta;
 
@@ -59,10 +59,10 @@ fn main() -> eframe::Result<()> {
             .with_decorations(false),
         ..Default::default()
     };
-    #[cfg(windows)]
-    return windows_graphics::run(options);
+    #[cfg(any(windows, target_os = "linux"))]
+    return graphics::run(options);
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     run_gui(options, || {})
 }
 

@@ -15,21 +15,23 @@ use serde_json::Value;
 use super::{http, json_cache};
 use crate::config::constants::{PUBLIC_EXPORT_INDEX_URL, PUBLIC_EXPORT_MANIFEST_BASE};
 
-/// Manifests the app reads. Cosmetics (ExportCustoms/ExportFlavour) are left out.
+/// Manifests the app reads, in the order [`load`] hands them over: the order
+/// [`ItemDbBuilder`](super::item_database::ItemDbBuilder) needs (textures first, recipes
+/// after the items they build). Cosmetics (ExportCustoms/ExportFlavour) are left out.
 pub const WANTED: &[&str] = &[
+    "ExportManifest",
     "ExportWarframes",
     "ExportWeapons",
     "ExportSentinels",
     "ExportUpgrades",
     "ExportResources",
-    "ExportRelicArcane",
-    "ExportRecipes",
     "ExportGear",
     "ExportKeys",
     "ExportDrones",
     "ExportFusionBundles",
+    "ExportRelicArcane",
+    "ExportRecipes",
     "ExportRegions",
-    "ExportManifest",
 ];
 
 /// Manifests whose entries carry a name worth translating.
@@ -67,21 +69,9 @@ pub fn export_language(code: &str) -> Option<&'static str> {
     })
 }
 
-/// Parsed manifests keyed by export name (`ExportWeapons`, …).
-pub struct ExportSet {
-    pub files: HashMap<String, Value>,
-}
-
-impl ExportSet {
-    /// The array under `key` inside manifest `file` (e.g. `ExportRelicArcane`).
-    pub fn array<'a>(&'a self, file: &str, key: &str) -> &'a [Value] {
-        self.files
-            .get(file)
-            .and_then(|v| v.get(key))
-            .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-    }
+/// The array under `key` in a parsed manifest (`ExportRelicArcane` in `ExportRelicArcane`, …).
+pub fn array<'a>(manifest: &'a Value, key: &str) -> &'a [Value] {
+    manifest.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
 }
 
 /// `ExportWeapons_en.json!00_hash` → (`ExportWeapons`, the full line), for an index in `lang`.
@@ -128,18 +118,19 @@ fn cache_name(line: &str) -> String {
     format!("export/{safe}")
 }
 
-/// Downloads (or reads from cache) every wanted manifest.
-pub fn load(progress: &dyn Fn(&str)) -> crate::Result<ExportSet> {
-    load_manifests("en", WANTED, progress)
+/// Downloads (or reads from cache) every [`WANTED`] English manifest and hands each to
+/// `each` in that order. One manifest is parsed at a time: all of them at once
+/// peaked at ~75 MB of JSON values.
+pub fn load(progress: &dyn Fn(&str), each: impl FnMut(&str, &Value)) -> crate::Result<()> {
+    for_each_manifest("en", WANTED, progress, each)
 }
 
 /// Item and Warframe ability names in export language `lang` (see [`export_language`]), by uniqueName.
 /// A manifest that can't be had is left out, so its items keep their English names.
 pub fn load_names(lang: &str) -> HashMap<String, String> {
     let mut names = HashMap::new();
-    let Ok(set) = load_manifests(lang, NAMED, &|_| {}) else { return names };
-    for file in set.files.values() {
-        let Some(sections) = file.as_object() else { continue };
+    let _ = for_each_manifest(lang, NAMED, &|_| {}, |_, file| {
+        let Some(sections) = file.as_object() else { return };
         for entry in sections.values().filter_map(Value::as_array).flatten() {
             let field = |k: &str| entry.get(k).and_then(Value::as_str);
             if let (Some(unique), Some(name)) = (field("uniqueName"), field("name"))
@@ -154,19 +145,24 @@ pub fn load_names(lang: &str) -> HashMap<String, String> {
                 }
             }
         }
-    }
+    });
     names
 }
 
-fn load_manifests(lang: &str, wanted: &[&str], progress: &dyn Fn(&str)) -> crate::Result<ExportSet> {
-    let index = load_index(lang)?;
-    let mut files = HashMap::new();
-    for (name, line) in parse_index(&index, lang) {
-        if !wanted.contains(&name.as_str()) {
-            continue;
-        }
-        progress(&name);
-        let cache = cache_name(&line);
+/// Parses the `wanted` manifests in `lang` one by one, in `wanted` order, dropping each
+/// after `each` has seen it.
+fn for_each_manifest(
+    lang: &str,
+    wanted: &[&str],
+    progress: &dyn Fn(&str),
+    mut each: impl FnMut(&str, &Value),
+) -> crate::Result<()> {
+    let index: HashMap<String, String> = parse_index(&load_index(lang)?, lang).into_iter().collect();
+    let mut found = 0;
+    for &name in wanted {
+        let Some(line) = index.get(name) else { continue };
+        progress(name);
+        let cache = cache_name(line);
         let text = match json_cache::read(&cache, None) {
             Some(text) => text,
             None if lang != "en" => match http::get_text(&format!("{PUBLIC_EXPORT_MANIFEST_BASE}{line}")) {
@@ -188,12 +184,13 @@ fn load_manifests(lang: &str, wanted: &[&str], progress: &dyn Fn(&str)) -> crate
                 text
             }
         };
-        let value: Value =
-            serde_json::from_str(&text).with_context(|| format!("parsing {name}"))?;
-        files.insert(name, value);
+        let value: Value = serde_json::from_str(&text).with_context(|| format!("parsing {name}"))?;
+        drop(text);
+        each(name, &value);
+        found += 1;
     }
-    anyhow::ensure!(!files.is_empty(), "public export returned no manifests");
-    Ok(ExportSet { files })
+    anyhow::ensure!(found > 0, "public export returned no manifests");
+    Ok(())
 }
 
 #[cfg(test)]
