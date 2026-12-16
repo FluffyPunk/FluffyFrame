@@ -150,7 +150,7 @@ impl BytesLoader for CachedHttpLoader {
 /// 512×512 (1 MiB as RGBA) but is drawn at ~100 points.
 const THUMB_POINTS: f32 = 128.0;
 const THUMB_MAX_PX: u32 = 256;
-/// Decoded thumbnails kept before least-recently-drawn ones are evicted.
+/// Thumbnail textures kept before least-recently-drawn ones are evicted.
 const THUMB_BUDGET_BYTES: usize = 48 * 1024 * 1024;
 /// Never evict what was drawn this recently (in passes).
 const THUMB_KEEP_PASSES: u64 = 3;
@@ -158,9 +158,21 @@ const THUMB_KEEP_PASSES: u64 = 3;
 /// passes (scrolled away); drawing it again re-queues it.
 const THUMB_STALE_PASSES: u64 = 10;
 
+enum Decoded {
+    /// Queued or being decoded.
+    Pending,
+    /// Decoded, waiting for egui to make it a texture.
+    Ready(Arc<egui::ColorImage>),
+    /// Handed to egui, which keeps it as a texture: no pixels here.
+    Uploaded,
+    Failed(String),
+}
+
 struct Thumb {
-    state: Poll<Result<Arc<egui::ColorImage>, String>>,
+    decoded: Decoded,
     last_used: u64,
+    /// The decoded texels' size, counted against the budget until the texture is released.
+    bytes: usize,
 }
 
 #[derive(Default)]
@@ -172,8 +184,8 @@ struct ThumbState {
 }
 
 /// Decodes remote item art straight to display-sized thumbnails and drops the
-/// downloaded bytes afterwards, so memory stays flat while browsing thousands
-/// of items. Local (`bytes://`) images go to egui_extras' loaders as before.
+/// downloaded bytes afterwards, and the pixels once egui has them as a texture,
+/// so memory stays flat while browsing thousands of items. Local (`bytes://`) images go to egui_extras' loaders as before.
 /// (uri, downloaded bytes, max thumbnail side in pixels)
 type DecodeJob = (String, Arc<[u8]>, u32);
 
@@ -231,14 +243,22 @@ pub fn install_thumbnails(ctx: &egui::Context) {
                         forget_bytes(&ctx, &uri);
                         continue;
                     }
-                    let result = decode_thumbnail(&bytes, max_px).map(Arc::new);
+                    let result = decode_thumbnail(&bytes, max_px);
                     drop(bytes);
-                    if let Err(err) = &result {
-                        log::warn!("image decode failed for {uri}: {err}");
-                    }
+                    let (decoded, size) = match result {
+                        Ok(image) => {
+                            let size = image.pixels.len() * 4;
+                            (Decoded::Ready(Arc::new(image)), size)
+                        }
+                        Err(err) => {
+                            log::warn!("image decode failed for {uri}: {err}");
+                            (Decoded::Failed(err), 0)
+                        }
+                    };
                     let stored = match state.lock().thumbs.get_mut(&uri) {
                         Some(t) => {
-                            t.state = Poll::Ready(result);
+                            t.decoded = decoded;
+                            t.bytes = size;
                             true
                         }
                         None => false,
@@ -331,11 +351,23 @@ impl egui::load::ImageLoader for ThumbnailLoader {
             let pass = state.pass;
             if let Some(t) = state.thumbs.get_mut(key) {
                 t.last_used = pass;
-                return match &t.state {
-                    Poll::Ready(Ok(image)) => Ok(ImagePoll::Ready { image: image.clone() }),
-                    Poll::Ready(Err(err)) => Err(LoadError::Loading(err.clone())),
-                    Poll::Pending => Ok(ImagePoll::Pending { size: None }),
-                };
+                match std::mem::replace(&mut t.decoded, Decoded::Uploaded) {
+                    // egui makes a texture of it right away (DefaultTextureLoader) and
+                    // keeps that: the pixels go with this handover.
+                    Decoded::Ready(image) => return Ok(ImagePoll::Ready { image }),
+                    Decoded::Pending => {
+                        t.decoded = Decoded::Pending;
+                        return Ok(ImagePoll::Pending { size: None });
+                    }
+                    Decoded::Failed(err) => {
+                        t.decoded = Decoded::Failed(err.clone());
+                        return Err(LoadError::Loading(err));
+                    }
+                    // Asked again, so egui no longer has the texture: decode it anew.
+                    Decoded::Uploaded => {
+                        state.thumbs.remove(key);
+                    }
+                }
             }
         }
         // Not under our lock: this calls into the bytes loaders.
@@ -344,7 +376,7 @@ impl egui::load::ImageLoader for ThumbnailLoader {
                 let max_px = ((THUMB_POINTS * ctx.pixels_per_point()).round() as u32).clamp(64, THUMB_MAX_PX);
                 let mut state = self.state.lock();
                 let pass = state.pass;
-                state.thumbs.insert(key.to_owned(), Thumb { state: Poll::Pending, last_used: pass });
+                state.thumbs.insert(key.to_owned(), Thumb { decoded: Decoded::Pending, last_used: pass, bytes: 0 });
                 self.decode.push((key.to_owned(), Arc::from(&bytes[..]), max_px));
                 Ok(ImagePoll::Pending { size: None })
             }
@@ -364,11 +396,7 @@ impl egui::load::ImageLoader for ThumbnailLoader {
     fn end_pass(&self, pass_index: u64) {
         let mut state = self.state.lock();
         state.pass = pass_index;
-        let size = |t: &Thumb| match &t.state {
-            Poll::Ready(Ok(image)) => image.pixels.len() * 4,
-            _ => 0,
-        };
-        let mut total: usize = state.thumbs.values().map(size).sum();
+        let mut total: usize = state.thumbs.values().map(|t| t.bytes).sum();
         if total <= THUMB_BUDGET_BYTES {
             return;
         }
@@ -376,8 +404,8 @@ impl egui::load::ImageLoader for ThumbnailLoader {
         let mut victims: Vec<(u64, String, usize)> = state
             .thumbs
             .iter()
-            .filter(|(_, t)| t.last_used + THUMB_KEEP_PASSES < pass_index && size(t) > 0)
-            .map(|(uri, t)| (t.last_used, uri.clone(), size(t)))
+            .filter(|(_, t)| t.last_used + THUMB_KEEP_PASSES < pass_index && t.bytes > 0)
+            .map(|(uri, t)| (t.last_used, uri.clone(), t.bytes))
             .collect();
         victims.sort_unstable_by_key(|v| v.0);
         // Free down to 3/4 of the budget so eviction does not run every frame.
@@ -391,19 +419,12 @@ impl egui::load::ImageLoader for ThumbnailLoader {
         }
     }
 
+    /// Pixels held here: those not yet handed to egui.
     fn byte_size(&self) -> usize {
-        self.state
-            .lock()
-            .thumbs
-            .values()
-            .map(|t| match &t.state {
-                Poll::Ready(Ok(image)) => image.pixels.len() * 4,
-                _ => 0,
-            })
-            .sum()
+        self.state.lock().thumbs.values().filter(|t| matches!(t.decoded, Decoded::Ready(_))).map(|t| t.bytes).sum()
     }
 
     fn has_pending(&self) -> bool {
-        self.state.lock().thumbs.values().any(|t| t.state.is_pending())
+        self.state.lock().thumbs.values().any(|t| matches!(t.decoded, Decoded::Pending))
     }
 }

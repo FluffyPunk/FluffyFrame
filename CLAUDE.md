@@ -61,7 +61,9 @@ when adding a ported module.
   (`ashpd`) on Wayland, with Hyprland-specific bind lookup.
 - **`src/image_loader.rs`**: custom egui bytes loader for `http(s)://` item art, backed by the core's on-disk image cache.
 - **`src/theme.rs`, `src/theme_presets.rs`**: color tokens, fonts, the 16 presets.
-- **`src/memory.rs`**: glibc `mallopt` arena tuning (Linux gnu only). **`src/console.rs`**: Windows release console attach.
+- **`src/memory.rs`**: glibc `mallopt` arena tuning and `malloc_trim` (Linux gnu only; the data worker trims once a minute). **`src/console.rs`**: Windows release console attach.
+- **`src/graphics.rs`**: wgpu backend choice with one retry: Windows default then Vulkan, Linux Vulkan then GL (skipping
+  GL's setup keeps Mesa's GL driver out of memory).
 
 Core (`fluffyframe-core`):
 - `config/`: `paths` (data dir, legacy-folder migration), `settings` (`Settings::load/save`),

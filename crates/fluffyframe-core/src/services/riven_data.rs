@@ -8,7 +8,6 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 
 use super::item_database::sanitize_name;
-use super::public_export::ExportSet;
 
 /// One stat a riven type can roll.
 #[derive(Debug, Clone)]
@@ -79,20 +78,24 @@ fn clean_loc(raw: &str) -> String {
 }
 
 impl RivenTables {
-    pub fn build(exports: &ExportSet) -> Self {
-        let mut t = RivenTables::default();
-        for w in exports.array("ExportWeapons", "ExportWeapons") {
+    /// Weapon names and dispositions, from `ExportWeapons`.
+    pub fn add_weapons(&mut self, weapons: &[Value]) {
+        for w in weapons {
             let (Some(unique), Some(name)) =
                 (w.get("uniqueName").and_then(Value::as_str), w.get("name").and_then(Value::as_str))
             else {
                 continue;
             };
             let name = sanitize_name(name);
-            t.names_lc.insert(name.to_lowercase());
+            self.names_lc.insert(name.to_lowercase());
             let dispo = w.get("omegaAttenuation").and_then(Value::as_f64);
-            t.weapons.insert(unique.to_string(), (name, dispo));
+            self.weapons.insert(unique.to_string(), (name, dispo));
         }
-        for m in exports.array("ExportUpgrades", "ExportUpgrades") {
+    }
+
+    /// Riven mod stat entries, from `ExportUpgrades`.
+    pub fn add_mods(&mut self, upgrades: &[Value]) {
+        for m in upgrades {
             let Some(unique) = m.get("uniqueName").and_then(Value::as_str).filter(|u| u.contains("/Randomized/")) else {
                 continue;
             };
@@ -123,10 +126,9 @@ impl RivenTables {
                 })
                 .collect();
             if !entries.is_empty() {
-                t.mods.insert(unique.to_string(), entries);
+                self.mods.insert(unique.to_string(), entries);
             }
         }
-        t
     }
 
     pub fn weapon_name(&self, unique: &str) -> Option<&str> {
