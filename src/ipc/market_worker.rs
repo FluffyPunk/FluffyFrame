@@ -40,7 +40,9 @@ pub enum MarketCmd {
     /// (name as the trade dialog shows it in the game's `language`, units).
     Traded { given: Vec<(String, u32)>, received: Vec<(String, u32)>, language: Option<String> },
     RivenWeapons,
-    RivenAuctions(String),
+    RivenAuctions(wfm_riven_search::AuctionSearch),
+    /// Listings to compare one riven with (`Event::SimilarRivens`).
+    SimilarRivens(wfm_riven_search::SimilarQuery),
     /// List one of the user's rivens (direct sale or auction).
     CreateRivenAuction(Box<wfm_riven_search::RivenListing>),
     /// The user's open riven listings.
@@ -156,8 +158,12 @@ pub fn run(emitter: Emitter, rx: Receiver<MarketCmd>) {
                 Ok(w) => emitter.emit(Event::RivenWeapons(Arc::new(w))),
                 Err(e) => emitter.toast(ToastKind::Error, trf("Riven weapons unavailable: {}", &[&e])),
             },
-            MarketCmd::RivenAuctions(slug) => match wfm_riven_search::search_auctions(&slug) {
-                Ok(auctions) => emitter.emit(Event::RivenAuctions { slug, auctions }),
+            MarketCmd::RivenAuctions(search) => match wfm_riven_search::search_auctions(&search) {
+                Ok(auctions) => emitter.emit(Event::RivenAuctions { search, auctions }),
+                Err(e) => emitter.toast(ToastKind::Error, trf("Riven search failed: {}", &[&e])),
+            },
+            MarketCmd::SimilarRivens(query) => match wfm_riven_search::search_similar(&query) {
+                Ok(auctions) => emitter.emit(Event::SimilarRivens { query, auctions }),
                 Err(e) => emitter.toast(ToastKind::Error, trf("Riven search failed: {}", &[&e])),
             },
             MarketCmd::CreateRivenAuction(listing) => match wfm_riven_search::create_auction(&listing) {
@@ -165,8 +171,9 @@ pub fn run(emitter: Emitter, rx: Receiver<MarketCmd>) {
                     let what = if matches!(listing.kind, wfm_riven_search::ListingKind::Direct { .. }) { tr("for sale") } else { tr("for auction") };
                     emitter.toast(ToastKind::Success, trf("Riven listed {} on warframe.market", &[&what]));
                     // The similar-listings panel then shows it too.
-                    if let Ok(auctions) = wfm_riven_search::search_auctions(&listing.weapon_slug) {
-                        emitter.emit(Event::RivenAuctions { slug: listing.weapon_slug.clone(), auctions });
+                    let query = wfm_riven_search::SimilarQuery::new(&listing.weapon_slug, listing.attributes.iter().map(|(t, _, p)| (t.as_str(), *p)));
+                    if let Ok(auctions) = wfm_riven_search::search_similar(&query) {
+                        emitter.emit(Event::SimilarRivens { query, auctions });
                     }
                     refresh_auctions(&emitter);
                 }

@@ -334,18 +334,25 @@ impl DecodedRiven {
     }
 }
 
-/// Share of stats two rivens have in common, as a percentage of all distinct
-/// stats (original: `computeRivenStatSimilarity`), compared on warframe.market
-/// attribute names. Also returns which listing attributes matched.
-pub fn similarity(my_tags: &[&str], listing_attrs: &[String]) -> (u32, Vec<bool>) {
-    let mine: Vec<&str> = my_tags.iter().filter_map(|t| super::wfm_riven_search::wfm_attribute(t)).collect();
-    if mine.is_empty() || listing_attrs.is_empty() {
-        return (0, vec![false; listing_attrs.len()]);
+/// How alike a listing is to a riven, 0–100, compared on warframe.market
+/// attribute names; also returns which listing attributes matched. A stat
+/// matches only as the same buff or curse (a +Multishot buff is no match for a
+/// −Multishot curse). The score is the weighted share of all distinct stats the
+/// two have in common (original: `computeRivenStatSimilarity`, unweighted and
+/// blind to sign), with a curse counting half a buff: buffs decide what a riven
+/// is used for and sells at. Every stat one has and the other lacks lowers it,
+/// so a listing of another kind (3 buffs against 2 and a curse) scores below one
+/// of the same kind with the same stats.
+pub fn similarity(mine: &[(&str, bool)], listing: &[(String, f64, bool)]) -> (u32, Vec<bool>) {
+    let weight = |positive: bool| if positive { 1.0 } else { 0.5 };
+    let mine: Vec<(&str, bool)> = mine.iter().filter_map(|&(t, p)| Some((super::wfm_riven_search::wfm_attribute(t)?, p))).collect();
+    if mine.is_empty() || listing.is_empty() {
+        return (0, vec![false; listing.len()]);
     }
-    let matched: Vec<bool> = listing_attrs.iter().map(|a| mine.contains(&a.as_str())).collect();
-    let hits = matched.iter().filter(|m| **m).count();
-    let union = mine.len() + listing_attrs.len() - hits;
-    (((hits as f64 / union as f64) * 100.0).round() as u32, matched)
+    let matched: Vec<bool> = listing.iter().map(|(a, _, p)| mine.contains(&(a.as_str(), *p))).collect();
+    let hits: f64 = listing.iter().zip(&matched).filter(|(_, m)| **m).map(|((_, _, p), _)| weight(*p)).sum();
+    let total: f64 = mine.iter().map(|(_, p)| weight(*p)).sum::<f64>() + listing.iter().map(|(_, _, p)| weight(*p)).sum::<f64>();
+    (((hits / (total - hits)) * 100.0).round() as u32, matched)
 }
 
 /// Letter grade of a roll (original: `floatToGrade`).
@@ -682,14 +689,20 @@ mod tests {
 
     #[test]
     fn similarity() {
-        let attrs = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let (pct, matched) = super::similarity(
-            &["WeaponCritChanceMod", "WeaponCritDamageMod", "WeaponZoomFovMod"],
-            &attrs(&["critical_chance", "critical_damage", "multishot"]),
-        );
-        assert_eq!(pct, 50, "2 shared of 4 distinct");
-        assert_eq!(matched, vec![true, true, false]);
-        assert_eq!(super::similarity(&["WeaponMeleeDamageMod"], &attrs(&["base_damage_/_melee_damage"])).0, 100);
+        let listing = |a: &[(&str, bool)]| a.iter().map(|&(n, p)| (n.to_string(), 0.0, p)).collect::<Vec<_>>();
+        let score = |l: &[(&str, bool)]| super::similarity(&[("WeaponCritDamageMod", true), ("WeaponFireIterationsMod", true), ("WeaponZoomFovMod", false)], &listing(l));
+
+        let (pct, matched) = score(&[("critical_damage", true), ("multishot", true), ("zoom", false)]);
+        assert_eq!((pct, matched), (100, vec![true, true, true]));
+        let no_curse = score(&[("critical_damage", true), ("multishot", true)]).0;
+        let extra_buff = score(&[("critical_damage", true), ("multishot", true), ("toxin_damage", true), ("zoom", false)]).0;
+        let other_curse = score(&[("critical_damage", true), ("multishot", true), ("recoil", false)]).0;
+        let (flipped, matched) = score(&[("critical_damage", true), ("multishot", true), ("zoom", true)]);
+        let one_buff = score(&[("critical_damage", true), ("status_chance", true), ("zoom", false)]).0;
+        assert_eq!([no_curse, extra_buff, other_curse, flipped, one_buff], [80, 71, 67, 57, 43]);
+        assert_eq!(matched, vec![true, true, false], "a buff is no match for the same stat as a curse");
+
+        assert_eq!(super::similarity(&[("WeaponMeleeDamageMod", true)], &listing(&[("base_damage_/_melee_damage", true)])).0, 100);
     }
 
     #[test]

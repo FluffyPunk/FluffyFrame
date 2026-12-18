@@ -193,10 +193,86 @@ impl RivenAuction {
     }
 }
 
-/// Cheapest live auctions for a weapon.
-pub fn search_auctions(weapon_slug: &str) -> crate::Result<Vec<RivenAuction>> {
-    let path = format!("/auctions/search?type=riven&weapon_url_name={weapon_slug}&sort_by=price_asc");
-    Ok(parse_auctions(&wfm_client::get(Api::V1, &path)?))
+/// One auction search: a weapon's live listings, cheapest first, only those
+/// with every stat in `positive` as a buff and, when set, with `negative` as the
+/// curse (a stat name, or `"has"` / `"none"` for any curse or none).
+/// warframe.market returns at most 100 listings, so stat filters belong in the
+/// search, not after it: for a popular weapon the 100 cheapest rarely include
+/// the rolls asked for (issue #24).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AuctionSearch {
+    pub weapon_slug: String,
+    pub positive: Vec<&'static str>,
+    pub negative: Option<&'static str>,
+}
+
+impl AuctionSearch {
+    /// Every listing for the weapon.
+    pub fn weapon(weapon_slug: &str) -> Self {
+        Self { weapon_slug: weapon_slug.to_string(), positive: Vec::new(), negative: None }
+    }
+
+    fn path(&self) -> String {
+        let mut path = format!("/auctions/search?type=riven&weapon_url_name={}&sort_by=price_asc", self.weapon_slug);
+        if !self.positive.is_empty() {
+            path += &format!("&positive_stats={}", self.positive.join(","));
+        }
+        if let Some(negative) = self.negative {
+            path += &format!("&negative_stats={negative}");
+        }
+        path
+    }
+}
+
+pub fn search_auctions(search: &AuctionSearch) -> crate::Result<Vec<RivenAuction>> {
+    Ok(parse_auctions(&wfm_client::get(Api::V1, &search.path())?))
+}
+
+/// A riven to find live listings like: its weapon and its stats as
+/// warframe.market attribute names (stats the market doesn't list are left out).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SimilarQuery {
+    pub weapon_slug: String,
+    pub buffs: Vec<&'static str>,
+    /// A riven has at most one.
+    pub curse: Option<&'static str>,
+}
+
+impl SimilarQuery {
+    /// From (DE upgrade tag, positive) pairs.
+    pub fn new<'a>(weapon_slug: &str, stats: impl IntoIterator<Item = (&'a str, bool)>) -> Self {
+        let (mut buffs, mut curse) = (Vec::new(), None);
+        for (tag, positive) in stats {
+            if let Some(name) = wfm_attribute(tag) {
+                if positive { buffs.push(name) } else { curse = Some(name) }
+            }
+        }
+        Self { weapon_slug: weapon_slug.to_string(), buffs, curse }
+    }
+}
+
+/// Live listings to compare a riven with: besides the weapon-wide search, those
+/// with all of the riven's buffs (with exactly its curse or lack of one, and
+/// with any) and with all but one of them; each listing once.
+pub fn search_similar(q: &SimilarQuery) -> crate::Result<Vec<RivenAuction>> {
+    let with = |positive: Vec<&'static str>, negative| AuctionSearch { weapon_slug: q.weapon_slug.clone(), positive, negative };
+    let mut searches = vec![AuctionSearch::weapon(&q.weapon_slug)];
+    if !q.buffs.is_empty() {
+        searches.push(with(q.buffs.clone(), Some(q.curse.unwrap_or("none"))));
+        searches.push(with(q.buffs.clone(), None));
+    }
+    if q.buffs.len() > 1 {
+        for skip in 0..q.buffs.len() {
+            let rest = q.buffs.iter().enumerate().filter(|(i, _)| *i != skip).map(|(_, b)| *b).collect();
+            searches.push(with(rest, None));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for search in &searches {
+        out.extend(search_auctions(search)?.into_iter().filter(|a| seen.insert(a.id.clone())));
+    }
+    Ok(out)
 }
 
 /// `payload.auctions` of a v1 auction listing.

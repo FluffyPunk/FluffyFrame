@@ -81,7 +81,8 @@ pub enum Event {
     MyOrders(Vec<Order>),
     Session(Option<Session>),
     RivenWeapons(Arc<RivenWeapons>),
-    RivenAuctions { slug: String, auctions: Vec<RivenAuction> },
+    RivenAuctions { search: fluffyframe_core::services::wfm_riven_search::AuctionSearch, auctions: Vec<RivenAuction> },
+    SimilarRivens { query: fluffyframe_core::services::wfm_riven_search::SimilarQuery, auctions: Vec<RivenAuction> },
     Log(LogEvent),
     /// The relic reward screen's cards read so far, left to right (unique names).
     RelicRewards(Vec<String>),

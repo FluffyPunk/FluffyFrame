@@ -4,7 +4,7 @@
 
 use egui::{Align, FontId, Layout, Margin, RichText, Stroke, Ui, vec2};
 use fluffyframe_core::config::game_tables;
-use fluffyframe_core::services::wfm_riven_search::{self as wfm, RivenAuction};
+use fluffyframe_core::services::wfm_riven_search::{self as wfm, AuctionSearch, RivenAuction};
 
 use crate::components::{format, riven_rolls, ui as kit};
 use crate::ipc::{Backend, MarketCmd};
@@ -36,8 +36,8 @@ pub struct FinderView {
     require_negative: bool,
     online_only: bool,
     hide_one_plat: bool,
-    /// Slug the Search button last asked for.
-    searched: Option<String>,
+    /// What the Search button last asked for.
+    searched: Option<AuctionSearch>,
     options: Vec<(&'static str, String)>,
 }
 
@@ -85,10 +85,25 @@ impl FinderView {
     /// Pick a weapon and search it straight away (from a riven's details).
     pub fn open_weapon(&mut self, slug: String, name: String, melee: bool, backend: &Backend) {
         self.query = name.clone();
-        self.selected = Some((slug.clone(), name, melee));
+        self.selected = Some((slug, name, melee));
         self.dropdown = false;
-        backend.market(MarketCmd::RivenAuctions(slug.clone()));
-        self.searched = Some(slug);
+        self.search(backend);
+    }
+
+    /// The chosen weapon with the required stats as warframe.market filters (it
+    /// returns only 100 listings, so filtering them afterwards misses most
+    /// matches); `ranked` applies the rest.
+    fn wanted(&self) -> Option<AuctionSearch> {
+        let (slug, _, _) = self.selected.as_ref()?;
+        let required = |positive: bool| self.slots.iter().filter(move |s| s.required && s.positive == positive).filter_map(|s| s.stat);
+        let negative = required(false).next().or(self.require_negative.then_some("has"));
+        Some(AuctionSearch { weapon_slug: slug.clone(), positive: required(true).collect(), negative })
+    }
+
+    fn search(&mut self, backend: &Backend) {
+        let Some(search) = self.wanted() else { return };
+        backend.market(MarketCmd::RivenAuctions(search.clone()));
+        self.searched = Some(search);
     }
 
     fn label(&self, url_name: &str) -> String {
@@ -110,6 +125,11 @@ impl FinderView {
             ui.add_space(20.0 - ui.spacing().item_spacing.x);
             ui.vertical(|ui| self.filter_column(ui, backend));
         });
+        // The required stats are part of the search: once one is made, changing
+        // them searches again rather than filtering the old listings to nothing.
+        if self.searched.is_some() && self.searched != self.wanted() {
+            self.search(backend);
+        }
         ui.add_space(14.0);
         self.results(ui, state);
     }
@@ -252,9 +272,8 @@ impl FinderView {
         let enabled = self.selected.is_some();
         let label = "   Search WFM   ";
         let clicked = ui.add_enabled_ui(enabled, |ui| kit::primary_button(ui, label)).inner.clicked();
-        if clicked && let Some((slug, _, _)) = &self.selected {
-            backend.market(MarketCmd::RivenAuctions(slug.clone()));
-            self.searched = Some(slug.clone());
+        if clicked {
+            self.search(backend);
         }
     }
 
@@ -291,10 +310,10 @@ impl FinderView {
     }
 
     fn results(&self, ui: &mut Ui, state: &AppState) {
-        let Some(slug) = &self.searched else { return };
+        let Some(search) = &self.searched else { return };
         // Picking another weapon clears `searched`, so this names the listed one.
         let weapon = self.selected.as_ref().map_or("", |(_, n, _)| n.as_str());
-        let Some(auctions) = state.riven_auctions.get(slug) else {
+        let Some(auctions) = state.riven_auctions.get(search) else {
             ui.vertical_centered(|ui| {
                 ui.add_space(20.0);
                 ui.label(RichText::new(tr("Searching warframe.market auctions...")).color(TEXT_MUTED()));

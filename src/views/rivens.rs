@@ -214,6 +214,10 @@ impl RivensView {
         Some(state.riven_weapons.as_ref()?.by_game_ref(riven.weapon.as_deref()?)?.slug.clone())
     }
 
+    fn similar_query(slug: &str, d: &DecodedRiven) -> rivens_wfm::SimilarQuery {
+        rivens_wfm::SimilarQuery::new(slug, d.stats.iter().map(|s| (s.tag.as_str(), s.positive)))
+    }
+
     fn unveiled(&mut self, ui: &mut Ui, state: &AppState, backend: &Backend, lookup: &mut Option<(String, String)>) {
         if state.inventory.is_none() {
             kit::empty(ui, tr("No inventory"), tr("Load an inventory to see your rivens."));
@@ -297,7 +301,7 @@ impl RivensView {
             self.show_all_listings = false;
             self.sell = SellForm::default();
             if let Some(slug) = self.slug_for(state, &decoded.list[i].0) {
-                backend.market(MarketCmd::RivenAuctions(slug));
+                backend.market(MarketCmd::SimilarRivens(Self::similar_query(&slug, &decoded.list[i].1)));
             }
         }
         if let Some(i) = self.open
@@ -563,7 +567,7 @@ impl RivensView {
                     }
                 });
                 ui.add_space(4.0);
-                match slug.as_ref().and_then(|s| state.riven_auctions.get(s)) {
+                match slug.as_ref().and_then(|s| state.similar_rivens.get(&Self::similar_query(s, d))) {
                     None if slug.is_some() => {
                         ui.horizontal(|ui| {
                             ui.spinner();
@@ -574,13 +578,12 @@ impl RivensView {
                         ui.label(RichText::new(tr("warframe.market has no riven listings for this weapon.")).color(TEXT_MUTED()));
                     }
                     Some(auctions) => {
-                        let mine: Vec<&str> = d.stats.iter().map(|s| s.tag.as_str()).collect();
+                        let mine: Vec<(&str, bool)> = d.stats.iter().map(|s| (s.tag.as_str(), s.positive)).collect();
                         let mut similar: Vec<(u32, Vec<bool>, &rivens_wfm::RivenAuction)> = auctions
                             .iter()
                             .filter(|a| !self.direct_only || a.direct_sell)
                             .map(|a| {
-                                let names: Vec<String> = a.attributes.iter().map(|(n, _, _)| n.clone()).collect();
-                                let (pct, matched) = rivens::similarity(&mine, &names);
+                                let (pct, matched) = rivens::similarity(&mine, &a.attributes);
                                 (pct, matched, a)
                             })
                             .filter(|(pct, _, _)| *pct >= 25)

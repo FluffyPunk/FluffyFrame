@@ -138,7 +138,10 @@ pub struct AppState {
     pub riven_weapons: Option<Arc<RivenWeapons>>,
     pub riven_weapons_requested: bool,
     pub good_rolls: Option<Arc<fluffyframe_core::services::riven_good_rolls::GoodRolls>>,
-    pub riven_auctions: HashMap<String, Vec<RivenAuction>>,
+    /// The Riven Finder's searches.
+    pub riven_auctions: HashMap<fluffyframe_core::services::wfm_riven_search::AuctionSearch, Vec<RivenAuction>>,
+    /// Listings like one of the user's rivens (the riven view's similar listings).
+    pub similar_rivens: HashMap<fluffyframe_core::services::wfm_riven_search::SimilarQuery, Vec<RivenAuction>>,
     pub loading: Option<String>,
     pub toasts: Vec<Toast>,
     pub history: Vec<LogLine>,
@@ -269,8 +272,11 @@ impl AppState {
                 self.syndicate_offers = d.or(self.syndicate_offers.take());
                 self.syndicate_offers_requested = false;
             }
-            Event::RivenAuctions { slug, auctions } => {
-                self.riven_auctions.insert(slug, auctions);
+            Event::RivenAuctions { search, auctions } => {
+                self.riven_auctions.insert(search, auctions);
+            }
+            Event::SimilarRivens { query, auctions } => {
+                self.similar_rivens.insert(query, auctions);
             }
             Event::Log(ev) => {
                 match ev {
