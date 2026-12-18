@@ -44,13 +44,13 @@ struct Metric {
 fn metrics() -> [Metric; 8] {
     [
         Metric { label: tr("Platinum"), icon: Some(assets::PLATINUM), remote: None, get: |d| d.platinum },
-        Metric { label: tr("Ducats"), icon: Some(assets::DUCATS_SMALL), remote: None, get: |d| d.ducats },
-        Metric { label: tr("Aya"), icon: Some(assets::AYA), remote: None, get: |d| d.aya },
-        Metric { label: tr("Credits"), icon: None, remote: None, get: |d| d.credits },
-        Metric { label: tr("Endo"), icon: None, remote: None, get: |d| d.endo },
-        Metric { label: tr("Vitus Essence"), icon: Some(assets::VITUS), remote: None, get: |d| d.vitus },
         Metric { label: tr("Kuva"), icon: None, remote: Some(inventory::KUVA_ITEM), get: |d| d.kuva },
         Metric { label: tr("Steel Essence"), icon: None, remote: Some(inventory::STEEL_ESSENCE_ITEM), get: |d| d.steel_essence },
+        Metric { label: tr("Vitus Essence"), icon: Some(assets::VITUS), remote: None, get: |d| d.vitus },
+        Metric { label: tr("Ducats"), icon: Some(assets::DUCATS_SMALL), remote: None, get: |d| d.ducats },
+        Metric { label: tr("Aya"), icon: Some(assets::AYA), remote: None, get: |d| d.aya },
+        Metric { label: tr("Credits"), icon: Some(assets::CREDITS), remote: None, get: |d| d.credits },
+        Metric { label: tr("Endo"), icon: Some(assets::ENDO), remote: None, get: |d| d.endo },
     ]
 }
 
