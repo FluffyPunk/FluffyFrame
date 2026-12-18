@@ -3,6 +3,7 @@
 use chrono::{Duration, NaiveDate, Utc};
 use egui::{Color32, FontId, ImageSource, Margin, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use fluffyframe_core::services::ee_log_monitor::{Direction, TradeKind};
+use fluffyframe_core::services::inventory;
 use fluffyframe_core::services::stats_tracker::DayStats;
 
 use crate::assets;
@@ -40,7 +41,7 @@ struct Metric {
     get: fn(&DayStats) -> u64,
 }
 
-fn metrics() -> [Metric; 7] {
+fn metrics() -> [Metric; 8] {
     [
         Metric { label: tr("Platinum"), icon: Some(assets::PLATINUM), remote: None, get: |d| d.platinum },
         Metric { label: tr("Ducats"), icon: Some(assets::DUCATS_SMALL), remote: None, get: |d| d.ducats },
@@ -48,7 +49,8 @@ fn metrics() -> [Metric; 7] {
         Metric { label: tr("Credits"), icon: None, remote: None, get: |d| d.credits },
         Metric { label: tr("Endo"), icon: None, remote: None, get: |d| d.endo },
         Metric { label: tr("Vitus Essence"), icon: Some(assets::VITUS), remote: None, get: |d| d.vitus },
-        Metric { label: tr("Kuva"), icon: None, remote: Some("/Lotus/Types/Items/MiscItems/Kuva"), get: |d| d.kuva },
+        Metric { label: tr("Kuva"), icon: None, remote: Some(inventory::KUVA_ITEM), get: |d| d.kuva },
+        Metric { label: tr("Steel Essence"), icon: None, remote: Some(inventory::STEEL_ESSENCE_ITEM), get: |d| d.steel_essence },
     ]
 }
 

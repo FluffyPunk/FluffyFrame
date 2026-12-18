@@ -5,16 +5,18 @@
 use chrono::{DateTime, Utc};
 use egui::{RichText, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
+use fluffyframe_core::services::run_log::RunKind;
 use fluffyframe_core::services::eidolon_run::{Eidolon, EidolonRecord};
 
 use super::runs::{detail_window, stats};
 use crate::eidolon_overlay::kind_name;
 use crate::components::{format, ui as kit};
+use crate::ipc::Backend;
 use crate::i18n::{tr, trf};
 use crate::theme::*;
 use format::{precise, precise_opt as opt};
 
-pub fn ui(ui: &mut Ui, hunts: &[EidolonRecord], selected: &mut Option<DateTime<Utc>>) {
+pub fn ui(ui: &mut Ui, hunts: &[EidolonRecord], selected: &mut Option<DateTime<Utc>>, backend: &Backend) {
     if hunts.is_empty() {
         kit::empty(ui, tr("No Eidolon hunts yet"), tr("Trips to the Plains are saved here once an Eidolon came and you head back."));
         return;
@@ -23,7 +25,7 @@ pub fn ui(ui: &mut Ui, hunts: &[EidolonRecord], selected: &mut Option<DateTime<U
     ui.add_space(10.0);
     history(ui, hunts, selected);
     if let Some(hunt) = selected.and_then(|at| hunts.iter().find(|h| h.ended_at == at))
-        && !detail_window(ui.ctx(), |ui| detail(ui, hunt))
+        && !detail_window(ui.ctx(), backend, RunKind::Eidolons, hunt.ended_at, |ui| detail(ui, hunt))
     {
         *selected = None;
     }

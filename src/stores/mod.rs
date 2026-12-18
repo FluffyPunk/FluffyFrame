@@ -333,6 +333,9 @@ impl AppState {
                 crate::eidolon_overlay::update(self, backend);
             }
             Event::EidolonRunSaved(record) => self.runs.add_eidolons(record),
+            Event::RunDeleted { kind, ended_at } => {
+                self.runs.remove(kind, ended_at);
+            }
             Event::Trade(t) => {
                 self.push_history(crate::i18n::trf("Trade with {}: {}p", &[&t.trade.partner, &t.trade.platinum]));
                 self.trades.events.push(t);

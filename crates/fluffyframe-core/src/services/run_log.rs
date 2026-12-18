@@ -1,6 +1,7 @@
 //! Finished runs saved for the run analyzer (no original). One list per kind
 //! of run, so kinds added later read older files as empty lists.
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::arbi_run::ArbiRecord;
@@ -11,6 +12,14 @@ use crate::config::paths;
 
 /// Runs kept per kind; the oldest go first.
 const MAX_RUNS: usize = 1000;
+
+/// The lists a [`RunLog`] keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunKind {
+    Arbitration,
+    ProfitTaker,
+    Eidolons,
+}
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct RunLog {
@@ -76,6 +85,21 @@ impl RunLog {
     pub fn add_eidolons(&mut self, record: EidolonRecord) {
         push_capped(&mut self.eidolons, record);
     }
+
+    /// Forgets the run of `kind` that ended at `ended_at` (how the Runs view
+    /// tells saved runs apart). True when one was kept.
+    pub fn remove(&mut self, kind: RunKind, ended_at: DateTime<Utc>) -> bool {
+        fn drop<T>(runs: &mut Vec<T>, ended: impl Fn(&T) -> DateTime<Utc>, at: DateTime<Utc>) -> bool {
+            let before = runs.len();
+            runs.retain(|r| ended(r) != at);
+            runs.len() != before
+        }
+        match kind {
+            RunKind::Arbitration => drop(&mut self.arbitrations, |r| r.ended_at, ended_at),
+            RunKind::ProfitTaker => drop(&mut self.profit_taker, |r| r.ended_at, ended_at),
+            RunKind::Eidolons => drop(&mut self.eidolons, |r| r.ended_at, ended_at),
+        }
+    }
 }
 
 fn push_capped<T>(runs: &mut Vec<T>, record: T) {
@@ -83,5 +107,26 @@ fn push_capped<T>(runs: &mut Vec<T>, record: T) {
     if runs.len() > MAX_RUNS {
         let drop = runs.len() - MAX_RUNS;
         runs.drain(..drop);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pt(secs: i64) -> PtRecord {
+        let ended_at = DateTime::from_timestamp(secs, 0).unwrap();
+        PtRecord { ended_at, completed: true, fight_start: None, killed: None, duration: 0.0, phases: Vec::new() }
+    }
+
+    #[test]
+    fn remove_drops_only_that_run() {
+        let mut log = RunLog::default();
+        log.add_profit_taker(pt(100));
+        log.add_profit_taker(pt(200));
+        assert!(log.remove(RunKind::ProfitTaker, pt(100).ended_at));
+        assert_eq!(log.profit_taker, [pt(200)]);
+        assert!(!log.remove(RunKind::ProfitTaker, pt(100).ended_at));
+        assert!(!log.remove(RunKind::Eidolons, pt(200).ended_at));
     }
 }

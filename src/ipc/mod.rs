@@ -103,6 +103,8 @@ pub enum Event {
     EidolonRunSaved(fluffyframe_core::services::eidolon_run::EidolonRecord),
     /// A finished Profit-Taker run, saved to the run log.
     PtRunSaved(fluffyframe_core::services::pt_run::PtRecord),
+    /// A saved run was deleted from the run log.
+    RunDeleted { kind: fluffyframe_core::services::run_log::RunKind, ended_at: chrono::DateTime<chrono::Utc> },
     /// A release newer than this build is out (its tag).
     UpdateAvailable(String),
     Toast(ToastKind, String),

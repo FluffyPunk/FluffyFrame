@@ -4,16 +4,18 @@
 use chrono::{DateTime, Utc};
 use egui::{RichText, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
+use fluffyframe_core::services::run_log::RunKind;
 use fluffyframe_core::services::pt_run::{PhaseKind, PtPhase, PtRecord};
 
 use super::runs::{detail_window, outcome, stats};
 use crate::pt_overlay::{element, limb};
 use crate::components::{format, ui as kit};
+use crate::ipc::Backend;
 use format::{precise, precise_opt as opt};
 use crate::i18n::{tr, trf};
 use crate::theme::*;
 
-pub fn ui(ui: &mut Ui, runs: &[PtRecord], selected: &mut Option<DateTime<Utc>>) {
+pub fn ui(ui: &mut Ui, runs: &[PtRecord], selected: &mut Option<DateTime<Utc>>, backend: &Backend) {
     if runs.is_empty() {
         kit::empty(
             ui,
@@ -26,7 +28,7 @@ pub fn ui(ui: &mut Ui, runs: &[PtRecord], selected: &mut Option<DateTime<Utc>>) 
     ui.add_space(10.0);
     history(ui, runs, selected);
     if let Some(run) = selected.and_then(|at| runs.iter().find(|r| r.ended_at == at))
-        && !detail_window(ui.ctx(), |ui| detail(ui, run))
+        && !detail_window(ui.ctx(), backend, RunKind::ProfitTaker, run.ended_at, |ui| detail(ui, run))
     {
         *selected = None;
     }

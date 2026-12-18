@@ -11,7 +11,7 @@ use crossbeam_channel::{Receiver, Sender, select, unbounded};
 use fluffyframe_core::config::settings::InventorySource;
 use fluffyframe_core::services::ee_log_monitor::{self, Direction, LogEvent, TradeKind};
 use fluffyframe_core::services::notifications;
-use fluffyframe_core::services::run_log::RunLog;
+use fluffyframe_core::services::run_log::{RunKind, RunLog};
 use fluffyframe_core::services::run_tracker::{Finished, RunTracker, read_log};
 use fluffyframe_core::services::trade_tracker::{TradeEvent, TradeLog};
 
@@ -25,6 +25,8 @@ pub enum LogCmd {
     ImportArbitrations(std::path::PathBuf),
     /// The Vitus Essence the player got from the arbitration that ended then.
     SetActualVitus { ended_at: chrono::DateTime<Utc>, vitus: Option<u32> },
+    /// Forget a saved run (the Runs view's delete button).
+    DeleteRun { kind: RunKind, ended_at: chrono::DateTime<Utc> },
 }
 
 /// The workers log events are passed on to.
@@ -76,6 +78,12 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<LogCmd>, workers:
                     if let Some(run) = runs.set_actual_vitus(ended_at, vitus) {
                         emitter.emit(Event::ArbiRunUpdated(run.clone()));
                         runs.save();
+                    }
+                }
+                Ok(LogCmd::DeleteRun { kind, ended_at }) => {
+                    if runs.remove(kind, ended_at) {
+                        runs.save();
+                        emitter.emit(Event::RunDeleted { kind, ended_at });
                     }
                 }
                 Err(_) => break,

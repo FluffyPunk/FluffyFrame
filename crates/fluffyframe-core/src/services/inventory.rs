@@ -57,6 +57,7 @@ pub struct Currencies {
     pub aya: u64,
     pub vitus: u64,
     pub kuva: u64,
+    pub steel_essence: u64,
     pub trades_remaining: Option<u64>,
 }
 
@@ -65,6 +66,7 @@ pub const DUCATS_ITEM: &str = "/Lotus/Types/Items/MiscItems/PrimeBucks";
 pub const AYA_ITEM: &str = "/Lotus/Types/Items/MiscItems/SchismKey";
 pub const VITUS_ITEM: &str = "/Lotus/Types/Items/MiscItems/Elitium";
 pub const KUVA_ITEM: &str = "/Lotus/Types/Items/MiscItems/Kuva";
+pub const STEEL_ESSENCE_ITEM: &str = "/Lotus/Types/Items/MiscItems/SteelEssence";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OwnedItem {
@@ -412,12 +414,13 @@ impl Inventory {
             push(t, 1, Some(upgrade_rank(entry).unwrap_or(0)), "Upgrades");
         }
         inv.items = stacks.into_values().collect();
-        // Ducats, Aya, Vitus and Kuva are inventory stacks, not top-level fields.
+        // Ducats, Aya, Vitus, Kuva and Steel Essence are inventory stacks, not top-level fields.
         let stack = |unique: &str| inv.items.iter().filter(|i| i.unique_name == unique).map(|i| i.count).sum::<u64>();
         inv.currencies.ducats = stack(DUCATS_ITEM);
         inv.currencies.aya = stack(AYA_ITEM);
         inv.currencies.vitus = stack(VITUS_ITEM);
         inv.currencies.kuva = stack(KUVA_ITEM);
+        inv.currencies.steel_essence = stack(STEEL_ESSENCE_ITEM);
         inv.items.sort_by(|a, b| a.unique_name.cmp(&b.unique_name).then(a.rank.cmp(&b.rank)));
 
         for collection in EQUIPMENT_COLLECTIONS {

@@ -128,7 +128,7 @@ const fn offer(name: &'static str, icon: Option<&'static str>, cost: u32, curren
     Offer { name, icon, cost, currency, weekly_limit }
 }
 
-pub const STEEL_ESSENCE: &str = "/Lotus/Types/Items/MiscItems/SteelEssence";
+pub const STEEL_ESSENCE: &str = super::inventory::STEEL_ESSENCE_ITEM;
 
 /// Teshin's standing Kuva offer next to the weekly rotation (PEP `TeshinHardModeVendorManifest`).
 pub const TESHIN_KUVA: Offer = offer("10,000 Kuva", Some(KUVA), 15, STEEL_ESSENCE, 25);
@@ -138,6 +138,10 @@ pub const YONTA: [Offer; 1] = [offer("35,000 Kuva", Some(KUVA), 5, "/Lotus/Types
 
 /// Cephalon Melica (Yuvan Peak): Kuva for Entropic Kuva, four times a week.
 pub const MELICA: [Offer; 1] = [offer("10,500 Kuva", Some(KUVA), 150, "/Lotus/Types/Gameplay/Zariman/Resources/EntropicKuvaItem", 4)];
+
+/// Nightcap (Fortuna): Kuva for Fergolyte at journal rank 3, always in his
+/// weekly stock (PEP `NightcapVendorManifest`).
+pub const NIGHTCAP: [Offer; 1] = [offer("14,000 Kuva", Some(KUVA), 75, "/Lotus/Types/Items/MiscItems/MushroomFood", 3)];
 
 /// Palladino (Iron Wake): weekly Riven Sliver offerings.
 pub const PALLADINO: [Offer; 8] = [

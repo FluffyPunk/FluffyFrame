@@ -1,6 +1,6 @@
 //! Daily currency history (original: `services/statsTracker.ts`).
 //!
-//! Each inventory load stores that day's platinum, credits, endo and ducats; the
+//! Each inventory load stores that day's currencies (platinum, credits, Kuva…); the
 //! Stats view charts the per-day values and deltas.
 
 use std::collections::BTreeMap;
@@ -26,6 +26,8 @@ pub struct DayStats {
     pub vitus: u64,
     #[serde(default)]
     pub kuva: u64,
+    #[serde(default)]
+    pub steel_essence: u64,
 }
 
 impl From<&Currencies> for DayStats {
@@ -38,6 +40,7 @@ impl From<&Currencies> for DayStats {
             aya: c.aya,
             vitus: c.vitus,
             kuva: c.kuva,
+            steel_essence: c.steel_essence,
         }
     }
 }

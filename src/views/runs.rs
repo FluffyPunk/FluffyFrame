@@ -7,6 +7,7 @@ use egui::{Align, Layout, RichText, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
 use fluffyframe_core::services::arbi_run::{ArbiRecord, ArbiRun};
 use fluffyframe_core::services::item_database::ItemDb;
+use fluffyframe_core::services::run_log::RunKind;
 
 use crate::arbi_overlay::run_name;
 use crate::components::{format, ui as kit};
@@ -49,8 +50,8 @@ impl RunsView {
         );
         match self.tab {
             Tab::Arbitrations => self.arbitrations(ui, state, backend),
-            Tab::Eidolons => super::runs_eidolon::ui(ui, &state.runs.eidolons, &mut self.eidolon_selected),
-            Tab::ProfitTaker => super::runs_pt::ui(ui, &state.runs.profit_taker, &mut self.pt_selected),
+            Tab::Eidolons => super::runs_eidolon::ui(ui, &state.runs.eidolons, &mut self.eidolon_selected, backend),
+            Tab::ProfitTaker => super::runs_pt::ui(ui, &state.runs.profit_taker, &mut self.pt_selected, backend),
         }
     }
 
@@ -58,9 +59,16 @@ impl RunsView {
         let db = state.db.as_deref();
         let runs = &state.runs.arbitrations;
         if let Some(run) = self.selected.and_then(|at| runs.iter().find(|r| r.ended_at == at)) {
-            if kit::ghost_button(ui, tr("← All arbitrations")).clicked() {
-                self.selected = None;
-            }
+            ui.horizontal(|ui| {
+                if kit::ghost_button(ui, tr("← All arbitrations")).clicked() {
+                    self.selected = None;
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if delete_button(ui, backend, RunKind::Arbitration, run.ended_at) {
+                        self.selected = None;
+                    }
+                });
+            });
             ui.add_space(6.0);
             super::runs_arbi::ui(ui, run, runs, db, &mut self.vitus, backend);
             return;
@@ -160,11 +168,38 @@ impl RunsView {
     }
 }
 
-/// A run's detail in a popup over the view (one at a time); false once it's closed.
-pub(super) fn detail_window(ctx: &egui::Context, add: impl FnOnce(&mut Ui)) -> bool {
-    kit::popup(ctx, "run-detail", tr("Run details"), |ui| {
+/// A run's detail in a popup over the view (one at a time), with its delete
+/// button; false once it's closed or the run deleted.
+pub(super) fn detail_window(ctx: &egui::Context, backend: &Backend, kind: RunKind, ended_at: chrono::DateTime<chrono::Utc>, add: impl FnOnce(&mut Ui)) -> bool {
+    let mut deleted = false;
+    let open = kit::popup(ctx, "run-detail", tr("Run details"), |ui| {
+        // In a row: a bare right-to-left layout would centre the button in the
+        // popup's whole height and push the details down.
+        ui.horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| deleted = delete_button(ui, backend, kind, ended_at)));
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, add);
-    })
+    });
+    open && !deleted
+}
+
+/// Deletes a saved run on a second click (the first arms it, a click
+/// anywhere else disarms it): the run log keeps no other copy. True once
+/// the delete was sent.
+fn delete_button(ui: &mut Ui, backend: &Backend, kind: RunKind, ended_at: chrono::DateTime<chrono::Utc>) -> bool {
+    let id = egui::Id::unique(("delete-run", ended_at));
+    let armed = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    let text = if armed { tr("Click again to delete") } else { tr("Delete run") };
+    let r = ui.add(egui::Button::new(RichText::new(text).color(NEGATIVE())).stroke(egui::Stroke::new(1.0, NEGATIVE())));
+    if r.clicked() && armed {
+        ui.data_mut(|d| d.remove::<bool>(id));
+        backend.log(LogCmd::DeleteRun { kind, ended_at });
+        return true;
+    }
+    if r.clicked() {
+        ui.data_mut(|d| d.insert_temp(id, true));
+    } else if armed && r.clicked_elsewhere() {
+        ui.data_mut(|d| d.remove::<bool>(id));
+    }
+    false
 }
 
 /// A run's result as a pill.

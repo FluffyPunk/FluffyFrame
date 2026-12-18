@@ -436,6 +436,7 @@ fn vendor_tasks<'a>(now: DateTime<Utc>) -> Vec<Task<'a>> {
         task("yonta", tr("Archimedean Yonta (Zariman)"), 1, week, None),
         task("melica", tr("Cephalon Melica (Yuvan Peak)"), 1, week, None),
         task("acrithis", tr("Acrithis (Dormizone)"), 1, week, None),
+        task("nightcap", tr("Nightcap (Fortuna)"), 1, week, None),
         task("palladino", tr("Palladino (Iron Wake)"), 1, week, None),
     ]
 }
@@ -457,6 +458,7 @@ fn vendor_body(ui: &mut Ui, state: &AppState, ws: &WorldState, id: &str, now: Da
         }
         "yonta" => &weekly::YONTA,
         "melica" => &weekly::MELICA,
+        "nightcap" => &weekly::NIGHTCAP,
         "palladino" => &weekly::PALLADINO,
         "acrithis" => {
             let stock = ws.acrithis.as_ref().filter(|a| a.is_current(now));
@@ -518,8 +520,9 @@ pub fn vendors(ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState
         ui.add_space(8.0);
     }
     // The short single-offer vendors share the first column; Acrithis and
-    // Palladino, with long lists, get one each (the reference layout).
-    let columns: [&[usize]; 3] = [&[0, 1, 2, 3], &[4], &[5]];
+    // Palladino, with long lists, get one each (the reference layout), and
+    // Nightcap goes under Acrithis, the shorter of the two.
+    let columns: [&[usize]; 3] = [&[0, 1, 2, 3], &[4, 5], &[6]];
     kit::responsive_columns(ui, 280.0, 3, |ui, col| {
         for &i in columns[col] {
             let t = &tasks[i];
