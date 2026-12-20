@@ -172,6 +172,20 @@ pub fn wfm_attribute(tag: &str) -> Option<&'static str> {
 }
 
 impl RivenAuction {
+    /// Search results can arrive before the player's contracts have loaded.
+    pub fn is_mine(&self, player: Option<&str>, contracts: &[Self]) -> bool {
+        if !self.id.is_empty() && contracts.iter().any(|a| a.id == self.id) {
+            return true;
+        }
+        let owner = self.owner.trim();
+        player.is_some_and(|name| {
+            let name = name.trim();
+            !name.is_empty() && owner != "?" && (owner.eq_ignore_ascii_case(name)
+                || name.split_once('#').is_some_and(|(base, _)| !base.is_empty() && owner.eq_ignore_ascii_case(base)))
+        })
+    }
+
+
     pub fn url(&self) -> String {
         format!("https://warframe.market/auction/{}", self.id)
     }
@@ -575,6 +589,19 @@ mod listing_tests {
             private: false,
             closed: false,
         }
+    }
+
+    #[test]
+    fn identifies_own_listings_by_contract_or_player_name() {
+        let mut a = auction("1", "soma", "test");
+        a.owner = "Seller".into();
+        assert!(a.is_mine(Some("seller"), &[]));
+        assert!(a.is_mine(Some("Seller#1234"), &[]));
+        assert!(!a.is_mine(None, &[]));
+        assert!(!a.is_mine(Some("Another"), &[auction("2", "soma", "test")]));
+        a.owner = "?".into();
+        assert!(a.is_mine(None, &[auction("1", "soma", "test")]));
+        assert!(!a.is_mine(Some("?"), &[]));
     }
 
     #[test]

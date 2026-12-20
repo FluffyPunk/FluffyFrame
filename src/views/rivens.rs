@@ -75,6 +75,7 @@ pub struct RivensView {
     open: Option<usize>,
     /// Detail window: hide bidding auctions, keep direct sales (off by default).
     direct_only: bool,
+    hide_my_listings: bool,
     show_all_listings: bool,
     /// The open riven's sale form.
     sell: SellForm,
@@ -149,6 +150,7 @@ impl RivensView {
         if self.type_filter.is_empty() {
             self.type_filter = "All";
             self.grade_filter = "All";
+            self.hide_my_listings = true;
         }
         self.refresh_decoded(state);
         let inv = state.inventory.clone();
@@ -560,10 +562,13 @@ impl RivensView {
 
                 // Similar live listings.
                 ui.add_space(10.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(tr("Similar on warframe.market")).font(FontId::new(16.0, theme::display_bold())).color(TEXT()));
                     if kit::chip(ui, !self.direct_only, tr("Auctions")).on_hover_text(tr("Include bidding auctions, not only direct sales")).clicked() {
                         self.direct_only = !self.direct_only;
+                    }
+                    if kit::chip(ui, self.hide_my_listings, tr("Hide my listings")).clicked() {
+                        self.hide_my_listings = !self.hide_my_listings;
                     }
                 });
                 ui.add_space(4.0);
@@ -579,9 +584,12 @@ impl RivensView {
                     }
                     Some(auctions) => {
                         let mine: Vec<(&str, bool)> = d.stats.iter().map(|s| (s.tag.as_str(), s.positive)).collect();
+                        let player = state.session.as_ref().and_then(|s| s.ingame_name.clone())
+                            .or_else(|| crate::stores::settings(backend).player_name);
                         let mut similar: Vec<(f64, Vec<bool>, &rivens_wfm::RivenAuction, bool)> = auctions
                             .iter()
                             .filter(|a| !self.direct_only || a.direct_sell)
+                            .filter(|a| !self.hide_my_listings || !a.is_mine(player.as_deref(), &state.my_auctions))
                             .map(|a| {
                                 let difference = state.db.as_ref().and_then(|db| {
                                     rivens::buff_grade_difference(riven, d.disposition, &db.rivens, a)
