@@ -313,9 +313,9 @@ pub struct DecodedRiven {
     pub suffix: String,
     pub disposition: f64,
     pub stats: Vec<DecodedStat>,
-    /// Letter grade of the average roll (S, A+ … C-, F).
+    /// Letter grade of the average buff roll (S, A+ … C-, F).
     pub grade: &'static str,
-    /// Average roll quality 0..1 (curses inverted): "N% perfect".
+    /// Average buff roll quality 0..1: "N% perfect".
     pub perfect: f64,
     /// Against the community good-rolls sheet; None when the weapon has no row.
     pub attr_grade: Option<super::riven_good_rolls::AttrGrade>,
@@ -555,8 +555,7 @@ pub fn decode(
             grade: roll_grade(stat.roll, !positive),
         });
     }
-    let scored: Vec<f64> = riven.buffs.iter().map(|b| b.roll).chain(riven.curses.iter().map(|c| 1.0 - c.roll)).collect();
-    let avg = if scored.is_empty() { 0.5 } else { scored.iter().sum::<f64>() / scored.len() as f64 };
+    let avg = if nb == 0 { 0.5 } else { riven.buffs.iter().map(|b| b.roll).sum::<f64>() / nb as f64 };
     let attr_grade = good_rolls.and_then(|g| g.get(&weapon_name, tables)).map(|data| {
         let buffs: Vec<&str> = riven.buffs.iter().map(|b| b.tag.as_str()).collect();
         let curses: Vec<&str> = riven.curses.iter().map(|c| c.tag.as_str()).collect();
@@ -620,6 +619,22 @@ mod tests {
         }
         assert!(super::is_multiplier("WeaponFactionDamageTechrot"), "new factions print as x1.05");
         assert!(!super::is_multiplier("WeaponMeleeComboInitialBonusMod"), "Initial Combo prints as +21.3");
+    }
+
+    #[test]
+    fn overall_grade_averages_only_buffs() {
+        let mut tables = crate::services::riven_data::RivenTables::default();
+        tables.add_weapons(&[serde_json::json!({"uniqueName": "/W/Gun", "name": "Gun", "omegaAttenuation": 1.2})]);
+        let mut riven = parse_owned(&serde_json::json!({
+            "ItemType": "/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare",
+            "UpgradeFingerprint": r#"{"compat":"/W/Gun","buffs":[{"Tag":"WeaponCritChanceMod","Value":0},{"Tag":"WeaponCritDamageMod","Value":1073741823}],"curses":[{"Tag":"WeaponZoomFovMod","Value":0}]}"#
+        })).unwrap();
+        for (roll, grade) in [(0.0, "S"), (1.0, "F")] {
+            riven.curses[0].roll = roll;
+            let decoded = decode(&riven, &tables, None).unwrap();
+            assert_eq!((decoded.perfect, decoded.grade), (0.5, "B"));
+            assert_eq!(decoded.stats[2].grade, grade);
+        }
     }
 
     #[test]
