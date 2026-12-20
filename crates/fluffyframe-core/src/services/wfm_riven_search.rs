@@ -578,6 +578,56 @@ mod listing_tests {
     }
 
     #[test]
+    fn compares_average_buff_rolls_at_listing_rank() {
+        use crate::services::{riven_data::RivenTables, rivens::*};
+        use serde_json::json;
+        let rifle = "/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare";
+        let mut tables = RivenTables::default();
+        tables.add_mods(&[json!({"uniqueName": rifle, "upgradeEntries": [
+            {"tag": "WeaponCritChanceMod", "upgradeValues": [{"value": 0.016666, "locTag": "|val|% Critical Chance"}]},
+            {"tag": "WeaponCritDamageMod", "upgradeValues": [{"value": 0.01, "locTag": "|val|% Critical Damage"}]}
+        ]})]);
+        let owned = parse_owned(&json!({
+            "ItemType": rifle,
+            "UpgradeFingerprint": r#"{"compat":"/W/Gun","lvl":8,"buffs":[{"Tag":"WeaponCritChanceMod","Value":0},{"Tag":"WeaponCritDamageMod","Value":0}],"curses":[{"Tag":"WeaponZoomFovMod","Value":0}]}"#
+        })).unwrap();
+        let mine = [("WeaponCritChanceMod", true), ("WeaponCritDamageMod", true), ("WeaponZoomFovMod", false)];
+        let mut a = auction("1", "gun", "test");
+        let score = |a: &RivenAuction| {
+            let diff = buff_grade_difference(&owned, DISPOSITION, &tables, a);
+            diff.map(|d| similarity(&mine, &a.attributes, d).0)
+        };
+        let cx = StatContext { positive: true, buffs: 2, curses: 1, rank: a.mod_rank, disposition: DISPOSITION };
+        let value = |tag, roll| card_value(tables.entry(rifle, tag), tag, roll, cx);
+        a.attributes = vec![
+            ("critical_chance".into(), value(mine[0].0, 0.0), true),
+            ("critical_damage".into(), value(mine[1].0, 0.0), true),
+            ("zoom".into(), -5.0, false),
+        ];
+        assert_eq!(score(&a), Some(100.0));
+        a.attributes[2].1 = -10.0;
+        assert_eq!(score(&a), Some(100.0));
+        a.attributes[0].1 = value(mine[0].0, 1.0);
+        assert_eq!(score(&a), Some(95.0));
+        a.attributes[1].1 = value(mine[1].0, 1.0);
+        assert_eq!(score(&a), Some(90.0));
+        a.attributes[0].1 = 9999.0;
+        a.attributes[1].1 = 9999.0;
+        assert_eq!(score(&a), None);
+
+        // A rank-zero listing with both values entered at max rank.
+        let max = StatContext { rank: MAX_RANK, ..cx };
+        let max_value = |tag, roll| card_value(tables.entry(rifle, tag), tag, roll, max);
+        a.attributes[0].1 = max_value(mine[0].0, 0.0);
+        assert_eq!(score(&a), None);
+        a.attributes[1].1 = max_value(mine[1].0, 0.0);
+        assert_eq!(score(&a), Some(100.0));
+        a.attributes[0].1 = max_value(mine[0].0, 0.04);
+        let close = score(&a).unwrap();
+        assert!(close < 100.0 && close.round() == 100.0);
+    }
+
+    #[test]
     fn contracts_without_their_riven() {
         let weapon = |slug: &str, game_ref: Option<&str>| RivenWeapon {
             slug: slug.into(),

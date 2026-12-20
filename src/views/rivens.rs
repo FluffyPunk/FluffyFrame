@@ -579,26 +579,31 @@ impl RivensView {
                     }
                     Some(auctions) => {
                         let mine: Vec<(&str, bool)> = d.stats.iter().map(|s| (s.tag.as_str(), s.positive)).collect();
-                        let mut similar: Vec<(u32, Vec<bool>, &rivens_wfm::RivenAuction)> = auctions
+                        let mut similar: Vec<(f64, Vec<bool>, &rivens_wfm::RivenAuction, bool)> = auctions
                             .iter()
                             .filter(|a| !self.direct_only || a.direct_sell)
                             .map(|a| {
-                                let (pct, matched) = rivens::similarity(&mine, &a.attributes);
-                                (pct, matched, a)
+                                let difference = state.db.as_ref().and_then(|db| {
+                                    rivens::buff_grade_difference(riven, d.disposition, &db.rivens, a)
+                                });
+                                let (pct, matched) = rivens::similarity(&mine, &a.attributes, difference.unwrap_or(1.0));
+                                (pct, matched, a, difference.is_some())
                             })
-                            .filter(|(pct, _, _)| *pct >= 25)
+                            .filter(|(pct, _, _, graded)| (if *graded { *pct } else { *pct / 0.9 }).round() >= 25.0)
                             .collect();
-                        similar.sort_by(|a, b| b.0.cmp(&a.0).then(a.2.price().unwrap_or(u32::MAX).cmp(&b.2.price().unwrap_or(u32::MAX))));
+                        similar.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.3.cmp(&a.3)).then(a.2.price().unwrap_or(u32::MAX).cmp(&b.2.price().unwrap_or(u32::MAX))));
                         if similar.is_empty() {
                             ui.label(RichText::new(tr("No similar rivens listed.")).color(TEXT_MUTED()));
                         }
                         let shown = if self.show_all_listings { similar.len() } else { similar.len().min(20) };
-                        for (pct, matched, a) in &similar[..shown] {
+                        for (pct, matched, a, graded) in &similar[..shown] {
                             kit::raised(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.horizontal_top(|ui| {
-                                    let pct_color = if *pct >= 75 { POSITIVE() } else if *pct >= 40 { WARNING() } else { NEGATIVE() };
-                                    kit::pill(ui, &format!("{pct}%"), pct_color);
+                                    let pct_color = if *pct >= 75.0 { POSITIVE() } else if *pct >= 40.0 { WARNING() } else { NEGATIVE() };
+                                    // Unreadable rolls sort at the lower end of their possible range.
+                                    let label = if *graded { format!("{pct:.1}%") } else { format!("{pct:.1}–{:.1}%", pct / 0.9) };
+                                    kit::pill(ui, &label, pct_color);
                                     kit::plat(ui, a.price().map(f64::from), 14.0);
                                     ui.label(RichText::new(format!("⟳ {}", a.rerolls)).size(12.0).color(REROLL));
                                     ui.vertical(|ui| {

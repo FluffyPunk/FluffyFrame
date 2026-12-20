@@ -334,6 +334,51 @@ impl DecodedRiven {
     }
 }
 
+/// Compare average roll quality on shared buffs. WFM reports rounded card
+/// values, so reconstruct each roll using the listing's own rank and setup.
+/// A curse affects the buff range, but its roll never affects this average.
+pub fn buff_grade_difference(
+    owned: &OwnedRiven,
+    disposition: f64,
+    tables: &super::riven_data::RivenTables,
+    listing: &super::wfm_riven_search::RivenAuction,
+) -> Option<f64> {
+    let buffs = listing.attributes.iter().filter(|(_, _, positive)| *positive).count();
+    let curses = listing.attributes.len() - buffs;
+    if !(2..=3).contains(&buffs) || curses > 1 || listing.mod_rank > MAX_RANK {
+        return None;
+    }
+    let compare = |rank| {
+        let cx = StatContext { positive: true, buffs, curses, rank, disposition };
+        let mut delta = 0.0;
+        let mut count = 0;
+        for stat in &owned.buffs {
+            let Some(name) = super::wfm_riven_search::wfm_attribute(&stat.tag) else { continue };
+            let Some((_, value, _)) = listing.attributes.iter().find(|(n, _, positive)| *positive && n == name) else { continue };
+            let Some(entry) = tables.entry(&owned.item_type, &stat.tag) else { continue };
+            let low = card_value(Some(entry), &stat.tag, 0.0, cx);
+            let high = card_value(Some(entry), &stat.tag, 1.0, cx);
+            if low == high || !(low.min(high)..=low.max(high)).contains(value) {
+                continue;
+            }
+            let roll = (value - low) / (high - low);
+            delta += stat.roll - roll;
+            count += 1;
+        }
+        (count, delta)
+    };
+    let (mut count, mut delta) = compare(listing.mod_rank);
+    // Some unranked listings quote max-rank values. Require two corroborating
+    // buffs before overriding the listed rank, and never mix scales.
+    if count == 0 && listing.mod_rank == 0 {
+        let max_rank = compare(MAX_RANK);
+        if max_rank.0 >= 2 {
+            (count, delta) = max_rank;
+        }
+    }
+    (count > 0).then(|| (delta / count as f64).abs())
+}
+
 /// How alike a listing is to a riven, 0–100, compared on warframe.market
 /// attribute names; also returns which listing attributes matched. A stat
 /// matches only as the same buff or curse (a +Multishot buff is no match for a
@@ -342,11 +387,12 @@ impl DecodedRiven {
 /// blind to sign), with a curse counting half a buff: buffs decide what a riven
 /// is used for and sells at. Each extra or missing buff or curse multiplies
 /// the score by 0.8, so a 3P1N compared with a 2P gets a factor of 0.64.
-pub fn similarity(mine: &[(&str, bool)], listing: &[(String, f64, bool)]) -> (u32, Vec<bool>) {
+/// The difference between average buff rolls reduces the result by up to 10%.
+pub fn similarity(mine: &[(&str, bool)], listing: &[(String, f64, bool)], grade_difference: f64) -> (f64, Vec<bool>) {
     let weight = |positive: bool| if positive { 1.0 } else { 0.5 };
     let mine: Vec<(&str, bool)> = mine.iter().filter_map(|&(t, p)| Some((super::wfm_riven_search::wfm_attribute(t)?, p))).collect();
     if mine.is_empty() || listing.is_empty() {
-        return (0, vec![false; listing.len()]);
+        return (0.0, vec![false; listing.len()]);
     }
     let matched: Vec<bool> = listing.iter().map(|(a, _, p)| mine.contains(&(a.as_str(), *p))).collect();
     let hits: f64 = listing.iter().zip(&matched).filter(|(_, m)| **m).map(|((_, _, p), _)| weight(*p)).sum();
@@ -357,8 +403,9 @@ pub fn similarity(mine: &[(&str, bool)], listing: &[(String, f64, bool)]) -> (u3
     let their_curses = listing.len() - their_buffs;
     let difference = my_buffs.abs_diff(their_buffs) + my_curses.abs_diff(their_curses);
     let type_multiplier = 0.8_f64.powi(difference as i32);
-    let score = hits / (total - hits) * type_multiplier;
-    ((score * 100.0).round() as u32, matched)
+    let grade_multiplier = 1.0 - 0.10 * grade_difference.clamp(0.0, 1.0);
+    let score = hits / (total - hits) * type_multiplier * grade_multiplier;
+    (score * 100.0, matched)
 }
 
 /// Letter grade of a roll (original: `floatToGrade`).
@@ -710,8 +757,12 @@ mod tests {
 
     #[test]
     fn similarity() {
+        let rounded = |mine: &[(&str, bool)], listing: &[(String, f64, bool)], difference| {
+            let (pct, matched) = super::similarity(mine, listing, difference);
+            (pct.round() as u32, matched)
+        };
         let listing = |a: &[(&str, bool)]| a.iter().map(|&(n, p)| (n.to_string(), 0.0, p)).collect::<Vec<_>>();
-        let score = |l: &[(&str, bool)]| super::similarity(&[("WeaponCritDamageMod", true), ("WeaponFireIterationsMod", true), ("WeaponZoomFovMod", false)], &listing(l));
+        let score = |l: &[(&str, bool)]| rounded(&[("WeaponCritDamageMod", true), ("WeaponFireIterationsMod", true), ("WeaponZoomFovMod", false)], &listing(l), 0.0);
 
         let (pct, matched) = score(&[("critical_damage", true), ("multishot", true), ("zoom", false)]);
         assert_eq!((pct, matched), (100, vec![true, true, true]));
@@ -725,12 +776,12 @@ mod tests {
 
         let mine = [("WeaponCritChanceMod", true), ("WeaponCritDamageMod", true), ("WeaponFireIterationsMod", true), ("WeaponZoomFovMod", false)];
         let mut buffs = listing(&[("critical_chance", true), ("critical_damage", true), ("multishot", true)]);
-        assert_eq!(super::similarity(&mine, &buffs[..2]).0, 37);
-        assert_eq!(super::similarity(&mine, &buffs).0, 69);
+        assert_eq!(rounded(&mine, &buffs[..2], 0.0).0, 37);
+        assert_eq!(rounded(&mine, &buffs, 0.0).0, 69);
         buffs.push(("recoil".into(), 0.0, false));
-        assert_eq!(super::similarity(&mine, &buffs).0, 75);
+        assert_eq!(rounded(&mine, &buffs, 0.0).0, 75);
 
-        assert_eq!(super::similarity(&[("WeaponMeleeDamageMod", true)], &listing(&[("base_damage_/_melee_damage", true)])).0, 100);
+        assert_eq!(rounded(&[("WeaponMeleeDamageMod", true)], &listing(&[("base_damage_/_melee_damage", true)]), 0.0).0, 100);
     }
 
     #[test]
