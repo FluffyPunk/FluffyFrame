@@ -360,10 +360,10 @@ pub enum GradeComparison {
     AverageGrade,
 }
 
-/// Sellers may round card values to whole numbers. Allow one unit of the
-/// entered precision at either endpoint, including for descending ranges.
-fn listing_roll(value: f64, low: f64, high: f64) -> Option<f64> {
-    let tolerance = if value.fract() == 0.0 { 1.0 } else { 0.1 };
+/// Whole percentages can be rounded twice: to a tenth on the card, then
+/// to an integer by the seller. Other values get only the usual 0.1 margin.
+fn listing_roll(value: f64, low: f64, high: f64, percent: bool) -> Option<f64> {
+    let tolerance = if percent && value.fract() == 0.0 { 0.55 } else { 0.1 };
     // Card values have at most two decimals. Absorb floating-point error at the boundary.
     let margin = tolerance + 1e-9;
     if low == high || !(low.min(high) - margin..=low.max(high) + margin).contains(&value) {
@@ -404,7 +404,8 @@ pub fn compare_listing(
             let Some(entry) = tables.entry(&owned.item_type, &stat.tag) else { continue };
             let low = card_value(Some(entry), &stat.tag, 0.0, cx);
             let high = card_value(Some(entry), &stat.tag, 1.0, cx);
-            let Some(roll) = listing_roll(*value, low, high) else { continue };
+            let percent = entry.unit == "%" && !is_multiplier(&stat.tag);
+            let Some(roll) = listing_roll(*value, low, high, percent) else { continue };
             let difference = stat.roll - roll;
             delta += match mode {
                 GradeComparison::MeanAbsolute => difference.abs(),
@@ -706,15 +707,18 @@ mod tests {
 
     #[test]
     fn rounded_listing_values_keep_endpoint_grades() {
-        let roll = |value| listing_roll(value, 160.4, 196.0);
+        let roll = |value| listing_roll(value, 160.4, 196.0, true);
         assert_eq!(roll(160.0), Some(0.0));
         assert_eq!(roll(160.3), Some(0.0));
         assert_eq!(roll(196.1), Some(1.0));
-        assert_eq!(roll(197.0), Some(1.0));
+        assert_eq!(roll(197.0), None);
         assert_eq!(roll(160.2), None);
-        assert_eq!(roll(198.0), None);
-        assert_eq!(listing_roll(-10.1, -8.0, -10.0), Some(1.0));
-        assert_eq!(listing_roll(1.0, 1.0, 1.0), None);
+        assert_eq!(listing_roll(196.0, 160.4, 195.45, true), Some(1.0));
+        assert_eq!(listing_roll(196.0, 160.4, 195.44, true), None);
+        assert_eq!(listing_roll(2.0, 2.4, 3.0, false), None);
+        assert_eq!(listing_roll(2.0, 2.1, 3.0, false), Some(0.0));
+        assert_eq!(listing_roll(-10.1, -8.0, -10.0, true), Some(1.0));
+        assert_eq!(listing_roll(1.0, 1.0, 1.0, false), None);
     }
 
     #[test]
