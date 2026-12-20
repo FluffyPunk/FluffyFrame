@@ -300,6 +300,19 @@ fn card_text(value: f64, multiplier: bool, unit: &str) -> String {
     format!("{sign}{}{unit}", trim_float(value))
 }
 
+/// Format a market stat and optionally compare the two displayed card values.
+pub fn listing_stat_text(name: &str, value: f64, unit: &str, multiplier: bool, owned: Option<f64>) -> String {
+    let mut text = format!("{} {name}", card_text(value, multiplier, unit));
+    if let Some(mine) = owned {
+        let delta = (value * 100.0).round() - (mine * 100.0).round();
+        let delta = if delta == 0.0 { 0.0 } else { delta / 100.0 };
+        let sign = if delta > 0.0 { "+" } else { "" };
+        let suffix = if multiplier { "x" } else { unit };
+        text.push_str(&format!(" [{sign}{}{suffix}]", trim_float(delta)));
+    }
+    text
+}
+
 fn trim_float(v: f64) -> String {
     let s = format!("{v:.2}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -451,7 +464,7 @@ pub fn dissolve_endo(mastery: u32, rank: u32, rerolls: u32) -> u32 {
 
 /// Faction damage is the only stat the card prints as a factor; Initial Combo
 /// is a plain combo count ("+21.3"), not "x1+v" (issue #10).
-fn is_multiplier(tag: &str) -> bool {
+pub fn is_multiplier(tag: &str) -> bool {
     tag.contains("FactionDamage")
 }
 
@@ -651,6 +664,15 @@ mod tests {
                 assert!(near(*c, e), "{c} vs {e}");
             }
         }
+    }
+
+    #[test]
+    fn listing_differences_use_card_units() {
+        assert_eq!(listing_stat_text("Multishot", 111.1, "%", false, Some(109.3)), "+111.1% Multishot [+1.8%]");
+        assert_eq!(listing_stat_text("Zoom", -35.2, "%", false, Some(-30.0)), "-35.2% Zoom [-5.2%]");
+        assert_eq!(listing_stat_text("Initial Combo", 21.3, "", false, None), "+21.3 Initial Combo");
+        assert_eq!(listing_stat_text("Combo Duration", 6.0, "s", false, Some(7.5)), "+6s Combo Duration [-1.5s]");
+        assert_eq!(listing_stat_text("Damage to Corpus", 1.3, "", true, Some(1.25)), "x1.3 Damage to Corpus [+0.05x]");
     }
 
     #[test]

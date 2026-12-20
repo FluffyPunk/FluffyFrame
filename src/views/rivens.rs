@@ -76,6 +76,7 @@ pub struct RivensView {
     /// Detail window: hide bidding auctions, keep direct sales (off by default).
     direct_only: bool,
     hide_my_listings: bool,
+    show_difference: bool,
     grade_comparison: rivens::GradeComparison,
     show_all_listings: bool,
     /// The open riven's sale form.
@@ -571,6 +572,9 @@ impl RivensView {
                     if kit::chip(ui, self.hide_my_listings, tr("Hide my listings")).clicked() {
                         self.hide_my_listings = !self.hide_my_listings;
                     }
+                    if kit::chip(ui, self.show_difference, tr("Show difference")).clicked() {
+                        self.show_difference = !self.show_difference;
+                    }
                 });
                 ui.add_space(4.0);
                 kit::segmented(ui, &mut self.grade_comparison, &[
@@ -624,8 +628,40 @@ impl RivensView {
                                         ui.spacing_mut().item_spacing.y = 0.0;
                                         for ((attr, value, positive), hit) in a.attributes.iter().zip(matched) {
                                             let color = if *positive { POSITIVE() } else { NEGATIVE() };
-                                            let text = RichText::new(format!("{value:+} {}", format::title_case(&attr.replace('_', " ")))).size(12.0).color(if *hit { color } else { alpha(color, 0.4) });
-                                            ui.label(if *hit { text } else { text.strikethrough() });
+                                            let same_stat = |tag: &str| rivens_wfm::wfm_attribute(tag) == Some(attr.as_str());
+                                            let owned = d.stats.iter().find(|s| s.positive == *positive && same_stat(&s.tag));
+                                            let entry = state.db.as_ref().and_then(|db| {
+                                                db.rivens.entries(&riven.item_type).iter().find(|e| same_stat(&e.tag))
+                                            });
+                                            let (unit, multiplier) = match (owned, entry) {
+                                                (Some(s), _) => (s.unit, s.multiplier),
+                                                (_, Some(e)) => (e.unit, rivens::is_multiplier(&e.tag)),
+                                                _ => ("", false),
+                                            };
+                                            let name = match attr.as_str() {
+                                                "channeling_damage" => "Initial Combo".to_owned(),
+                                                _ => format::title_case(&attr.replace('_', " ")),
+                                            };
+                                            let reference = owned.filter(|_| self.show_difference).map(|s| s.value);
+                                            let label = rivens::listing_stat_text(&name, *value, unit, multiplier, reference);
+                                            if let Some(i) = label.rfind(" [") {
+                                                let (stat, diff) = label.split_at(i);
+                                                let tint = if diff.starts_with(" [+") {
+                                                    color.lerp_to_gamma(Color32::WHITE, 0.22)
+                                                } else if diff.starts_with(" [-") {
+                                                    alpha(color, 0.75)
+                                                } else {
+                                                    color
+                                                };
+                                                let font = FontId::proportional(12.0);
+                                                let mut job = egui::text::LayoutJob::default();
+                                                job.append(stat, 0.0, egui::TextFormat::simple(font.clone(), color));
+                                                job.append(diff, 0.0, egui::TextFormat::simple(font, tint));
+                                                ui.label(job);
+                                            } else {
+                                                let text = RichText::new(label).size(12.0).color(if *hit { color } else { alpha(color, 0.4) });
+                                                ui.label(if *hit { text } else { text.strikethrough() });
+                                            }
                                         }
                                     });
                                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
