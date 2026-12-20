@@ -652,9 +652,11 @@ impl RivensView {
                                             let label = rivens::listing_stat_text(&name, *value, unit, multiplier, reference);
                                             if let Some(i) = label.rfind(" [") {
                                                 let (stat, diff) = label.split_at(i);
-                                                let tint = if diff.starts_with(" [+") {
+                                                // Lower recoil is better for both buffs and curses.
+                                                let (better, worse) = if attr == "recoil" { (" [-", " [+") } else { (" [+", " [-") };
+                                                let tint = if diff.starts_with(better) {
                                                     color.lerp_to_gamma(Color32::WHITE, 0.22)
-                                                } else if diff.starts_with(" [-") {
+                                                } else if diff.starts_with(worse) {
                                                     alpha(color, 0.75)
                                                 } else {
                                                     color
