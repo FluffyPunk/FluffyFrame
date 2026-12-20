@@ -605,7 +605,7 @@ mod listing_tests {
     }
 
     #[test]
-    fn compares_average_buff_rolls_at_listing_rank() {
+    fn compares_individual_buff_rolls_at_listing_rank() {
         use crate::services::{riven_data::RivenTables, rivens::*};
         use serde_json::json;
         let rifle = "/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare";
@@ -621,7 +621,7 @@ mod listing_tests {
         let mine = [("WeaponCritChanceMod", true), ("WeaponCritDamageMod", true), ("WeaponZoomFovMod", false)];
         let mut a = auction("1", "gun", "test");
         let score = |a: &RivenAuction| {
-            let diff = buff_grade_difference(&owned, DISPOSITION, &tables, a);
+            let diff = buff_grade_difference(&owned, DISPOSITION, &tables, a, GradeComparison::default());
             diff.map(|d| similarity(&mine, &a.attributes, d).0)
         };
         let cx = StatContext { positive: true, buffs: 2, curses: 1, rank: a.mod_rank, disposition: DISPOSITION };
@@ -652,6 +652,14 @@ mod listing_tests {
         a.attributes[0].1 = max_value(mine[0].0, 0.04);
         let close = score(&a).unwrap();
         assert!(close < 100.0 && close.round() == 100.0);
+
+        // Opposite extremes have identical averages but differ on both buffs.
+        let mut swapped = owned.clone();
+        swapped.buffs[1].roll = 1.0;
+        a.attributes[0].1 = max_value(mine[0].0, 1.0);
+        let diff = |mode| buff_grade_difference(&swapped, DISPOSITION, &tables, &a, mode);
+        assert_eq!(diff(GradeComparison::default()), Some(1.0));
+        assert_eq!(diff(GradeComparison::AverageGrade), Some(0.0));
     }
 
     #[test]

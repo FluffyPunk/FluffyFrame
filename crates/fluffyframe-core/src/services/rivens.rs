@@ -334,7 +334,16 @@ impl DecodedRiven {
     }
 }
 
-/// Compare average roll quality on shared buffs. WFM reports rounded card
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum GradeComparison {
+    /// Compare each shared buff independently.
+    #[default]
+    MeanAbsolute,
+    /// Compare average rolls, allowing differences to cancel out.
+    AverageGrade,
+}
+
+/// Compare rolls across shared buffs. WFM reports rounded card
 /// values, so reconstruct each roll using the listing's own rank and setup.
 /// A curse affects the buff range, but its roll never affects this average.
 pub fn buff_grade_difference(
@@ -342,6 +351,7 @@ pub fn buff_grade_difference(
     disposition: f64,
     tables: &super::riven_data::RivenTables,
     listing: &super::wfm_riven_search::RivenAuction,
+    mode: GradeComparison,
 ) -> Option<f64> {
     let buffs = listing.attributes.iter().filter(|(_, _, positive)| *positive).count();
     let curses = listing.attributes.len() - buffs;
@@ -362,7 +372,11 @@ pub fn buff_grade_difference(
                 continue;
             }
             let roll = (value - low) / (high - low);
-            delta += stat.roll - roll;
+            let difference = stat.roll - roll;
+            delta += match mode {
+                GradeComparison::MeanAbsolute => difference.abs(),
+                GradeComparison::AverageGrade => difference,
+            };
             count += 1;
         }
         (count, delta)
@@ -387,7 +401,7 @@ pub fn buff_grade_difference(
 /// blind to sign), with a curse counting half a buff: buffs decide what a riven
 /// is used for and sells at. Each extra or missing buff or curse multiplies
 /// the score by 0.8, so a 3P1N compared with a 2P gets a factor of 0.64.
-/// The difference between average buff rolls reduces the result by up to 10%.
+/// The selected grade difference across matching buffs reduces the result by up to 10%.
 pub fn similarity(mine: &[(&str, bool)], listing: &[(String, f64, bool)], grade_difference: f64) -> (f64, Vec<bool>) {
     let weight = |positive: bool| if positive { 1.0 } else { 0.5 };
     let mine: Vec<(&str, bool)> = mine.iter().filter_map(|&(t, p)| Some((super::wfm_riven_search::wfm_attribute(t)?, p))).collect();

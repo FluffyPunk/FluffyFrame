@@ -76,6 +76,7 @@ pub struct RivensView {
     /// Detail window: hide bidding auctions, keep direct sales (off by default).
     direct_only: bool,
     hide_my_listings: bool,
+    grade_comparison: rivens::GradeComparison,
     show_all_listings: bool,
     /// The open riven's sale form.
     sell: SellForm,
@@ -572,6 +573,11 @@ impl RivensView {
                     }
                 });
                 ui.add_space(4.0);
+                kit::segmented(ui, &mut self.grade_comparison, &[
+                    (rivens::GradeComparison::MeanAbsolute, tr("Mean absolute difference")),
+                    (rivens::GradeComparison::AverageGrade, tr("Average grade")),
+                ]);
+                ui.add_space(4.0);
                 match slug.as_ref().and_then(|s| state.similar_rivens.get(&Self::similar_query(s, d))) {
                     None if slug.is_some() => {
                         ui.horizontal(|ui| {
@@ -592,7 +598,7 @@ impl RivensView {
                             .filter(|a| !self.hide_my_listings || !a.is_mine(player.as_deref(), &state.my_auctions))
                             .map(|a| {
                                 let difference = state.db.as_ref().and_then(|db| {
-                                    rivens::buff_grade_difference(riven, d.disposition, &db.rivens, a)
+                                    rivens::buff_grade_difference(riven, d.disposition, &db.rivens, a, self.grade_comparison)
                                 });
                                 let (pct, matched) = rivens::similarity(&mine, &a.attributes, difference.unwrap_or(1.0));
                                 (pct, matched, a, difference.is_some())
