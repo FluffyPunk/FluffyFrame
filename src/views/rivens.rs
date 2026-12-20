@@ -609,7 +609,11 @@ impl RivensView {
                             })
                             .filter(|(pct, _, _, graded)| (if *graded { *pct } else { *pct / 0.9 }).round() >= 25.0)
                             .collect();
-                        similar.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.3.cmp(&a.3)).then(a.2.price().unwrap_or(u32::MAX).cmp(&b.2.price().unwrap_or(u32::MAX))));
+                        // Use the displayed precision so price decides ties between equally graded listings.
+                        let tenths = |pct: f64| (pct * 10.0).round() as u32;
+                        similar.sort_by_key(|(pct, _, auction, graded)| {
+                            (std::cmp::Reverse(tenths(*pct)), !*graded, auction.price().unwrap_or(u32::MAX))
+                        });
                         if similar.is_empty() {
                             ui.label(RichText::new(tr("No similar rivens listed.")).color(TEXT_MUTED()));
                         }
@@ -620,7 +624,8 @@ impl RivensView {
                                 ui.horizontal_top(|ui| {
                                     let pct_color = if *pct >= 75.0 { POSITIVE() } else if *pct >= 40.0 { WARNING() } else { NEGATIVE() };
                                     // Unreadable rolls sort at the lower end of their possible range.
-                                    let label = if *graded { format!("{pct:.1}%") } else { format!("{pct:.1}–{:.1}%", pct / 0.9) };
+                                    let shown_pct = tenths(*pct) as f64 / 10.0;
+                                    let label = if *graded { format!("{shown_pct:.1}%") } else { format!("{shown_pct:.1}–{:.1}%", pct / 0.9) };
                                     kit::pill(ui, &label, pct_color);
                                     kit::plat(ui, a.price().map(f64::from), 14.0);
                                     ui.label(RichText::new(format!("⟳ {}", a.rerolls)).size(12.0).color(REROLL));

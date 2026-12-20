@@ -356,6 +356,18 @@ pub enum GradeComparison {
     AverageGrade,
 }
 
+/// Sellers may round card values to whole numbers. Allow one unit of the
+/// entered precision at either endpoint, including for descending ranges.
+fn listing_roll(value: f64, low: f64, high: f64) -> Option<f64> {
+    let tolerance = if value.fract() == 0.0 { 1.0 } else { 0.1 };
+    // Card values have at most two decimals. Absorb floating-point error at the boundary.
+    let margin = tolerance + 1e-9;
+    if low == high || !(low.min(high) - margin..=low.max(high) + margin).contains(&value) {
+        return None;
+    }
+    Some(((value - low) / (high - low)).clamp(0.0, 1.0))
+}
+
 /// Compare rolls across shared buffs. WFM reports rounded card
 /// values, so reconstruct each roll using the listing's own rank and setup.
 /// A curse affects the buff range, but its roll never affects this average.
@@ -381,10 +393,7 @@ pub fn buff_grade_difference(
             let Some(entry) = tables.entry(&owned.item_type, &stat.tag) else { continue };
             let low = card_value(Some(entry), &stat.tag, 0.0, cx);
             let high = card_value(Some(entry), &stat.tag, 1.0, cx);
-            if low == high || !(low.min(high)..=low.max(high)).contains(value) {
-                continue;
-            }
-            let roll = (value - low) / (high - low);
+            let Some(roll) = listing_roll(*value, low, high) else { continue };
             let difference = stat.roll - roll;
             delta += match mode {
                 GradeComparison::MeanAbsolute => difference.abs(),
@@ -673,6 +682,19 @@ mod tests {
         assert_eq!(listing_stat_text("Initial Combo", 21.3, "", false, None), "+21.3 Initial Combo");
         assert_eq!(listing_stat_text("Combo Duration", 6.0, "s", false, Some(7.5)), "+6s Combo Duration [-1.5s]");
         assert_eq!(listing_stat_text("Damage to Corpus", 1.3, "", true, Some(1.25)), "x1.3 Damage to Corpus [+0.05x]");
+    }
+
+    #[test]
+    fn rounded_listing_values_keep_endpoint_grades() {
+        let roll = |value| listing_roll(value, 160.4, 196.0);
+        assert_eq!(roll(160.0), Some(0.0));
+        assert_eq!(roll(160.3), Some(0.0));
+        assert_eq!(roll(196.1), Some(1.0));
+        assert_eq!(roll(197.0), Some(1.0));
+        assert_eq!(roll(160.2), None);
+        assert_eq!(roll(198.0), None);
+        assert_eq!(listing_roll(-10.1, -8.0, -10.0), Some(1.0));
+        assert_eq!(listing_roll(1.0, 1.0, 1.0), None);
     }
 
     #[test]
