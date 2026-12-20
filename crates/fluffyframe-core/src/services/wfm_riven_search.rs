@@ -621,7 +621,7 @@ mod listing_tests {
         let mine = [("WeaponCritChanceMod", true), ("WeaponCritDamageMod", true), ("WeaponZoomFovMod", false)];
         let mut a = auction("1", "gun", "test");
         let score = |a: &RivenAuction| {
-            let diff = buff_grade_difference(&owned, DISPOSITION, &tables, a, GradeComparison::default());
+            let diff = compare_listing(&owned, DISPOSITION, &tables, a, GradeComparison::default()).grade_difference;
             diff.map(|d| similarity(&mine, &a.attributes, d).0)
         };
         let cx = StatContext { positive: true, buffs: 2, curses: 1, rank: a.mod_rank, disposition: DISPOSITION };
@@ -632,6 +632,13 @@ mod listing_tests {
             ("zoom".into(), -5.0, false),
         ];
         assert_eq!(score(&a), Some(100.0));
+        let scale = |listing: &RivenAuction| compare_listing(&owned, DISPOSITION, &tables, listing, GradeComparison::default()).difference_scale;
+        assert_eq!(scale(&a), Some(9.0));
+        let mut other = a.clone();
+        other.attributes.pop();
+        assert_eq!(scale(&other), None);
+        other.attributes.push(("multishot".into(), 10.0, true));
+        assert_eq!(scale(&other), None);
         a.attributes[2].1 = -10.0;
         assert_eq!(score(&a), Some(100.0));
         a.attributes[0].1 = value(mine[0].0, 1.0);
@@ -649,6 +656,7 @@ mod listing_tests {
         assert_eq!(score(&a), None);
         a.attributes[1].1 = max_value(mine[1].0, 0.0);
         assert_eq!(score(&a), Some(100.0));
+        assert_eq!(scale(&a), Some(1.0));
         a.attributes[0].1 = max_value(mine[0].0, 0.04);
         let close = score(&a).unwrap();
         assert!(close < 100.0 && close.round() == 100.0);
@@ -657,7 +665,7 @@ mod listing_tests {
         let mut swapped = owned.clone();
         swapped.buffs[1].roll = 1.0;
         a.attributes[0].1 = max_value(mine[0].0, 1.0);
-        let diff = |mode| buff_grade_difference(&swapped, DISPOSITION, &tables, &a, mode);
+        let diff = |mode| compare_listing(&swapped, DISPOSITION, &tables, &a, mode).grade_difference;
         assert_eq!(diff(GradeComparison::default()), Some(1.0));
         assert_eq!(diff(GradeComparison::AverageGrade), Some(0.0));
     }

@@ -596,36 +596,36 @@ impl RivensView {
                         let mine: Vec<(&str, bool)> = d.stats.iter().map(|s| (s.tag.as_str(), s.positive)).collect();
                         let player = state.session.as_ref().and_then(|s| s.ingame_name.clone())
                             .or_else(|| crate::stores::settings(backend).player_name);
-                        let mut similar: Vec<(f64, Vec<bool>, &rivens_wfm::RivenAuction, bool)> = auctions
+                        let mut similar: Vec<(f64, Vec<bool>, &rivens_wfm::RivenAuction, rivens::ListingComparison)> = auctions
                             .iter()
                             .filter(|a| !self.direct_only || a.direct_sell)
                             .filter(|a| !self.hide_my_listings || !a.is_mine(player.as_deref(), &state.my_auctions))
                             .map(|a| {
-                                let difference = state.db.as_ref().and_then(|db| {
-                                    rivens::buff_grade_difference(riven, d.disposition, &db.rivens, a, self.grade_comparison)
-                                });
-                                let (pct, matched) = rivens::similarity(&mine, &a.attributes, difference.unwrap_or(1.0));
-                                (pct, matched, a, difference.is_some())
+                                let comparison = state.db.as_ref().map(|db| {
+                                    rivens::compare_listing(riven, d.disposition, &db.rivens, a, self.grade_comparison)
+                                }).unwrap_or_default();
+                                let (pct, matched) = rivens::similarity(&mine, &a.attributes, comparison.grade_difference.unwrap_or(1.0));
+                                (pct, matched, a, comparison)
                             })
-                            .filter(|(pct, _, _, graded)| (if *graded { *pct } else { *pct / 0.9 }).round() >= 25.0)
+                            .filter(|(pct, _, _, comparison)| (if comparison.grade_difference.is_some() { *pct } else { *pct / 0.9 }).round() >= 25.0)
                             .collect();
                         // Use the displayed precision so price decides ties between equally graded listings.
                         let tenths = |pct: f64| (pct * 10.0).round() as u32;
-                        similar.sort_by_key(|(pct, _, auction, graded)| {
-                            (std::cmp::Reverse(tenths(*pct)), !*graded, auction.price().unwrap_or(u32::MAX))
+                        similar.sort_by_key(|(pct, _, auction, comparison)| {
+                            (std::cmp::Reverse(tenths(*pct)), comparison.grade_difference.is_none(), auction.price().unwrap_or(u32::MAX))
                         });
                         if similar.is_empty() {
                             ui.label(RichText::new(tr("No similar rivens listed.")).color(TEXT_MUTED()));
                         }
                         let shown = if self.show_all_listings { similar.len() } else { similar.len().min(20) };
-                        for (pct, matched, a, graded) in &similar[..shown] {
+                        for (pct, matched, a, comparison) in &similar[..shown] {
                             kit::raised(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.horizontal_top(|ui| {
                                     let pct_color = if *pct >= 75.0 { POSITIVE() } else if *pct >= 40.0 { WARNING() } else { NEGATIVE() };
                                     // Unreadable rolls sort at the lower end of their possible range.
                                     let shown_pct = tenths(*pct) as f64 / 10.0;
-                                    let label = if *graded { format!("{shown_pct:.1}%") } else { format!("{shown_pct:.1}–{:.1}%", pct / 0.9) };
+                                    let label = if comparison.grade_difference.is_some() { format!("{shown_pct:.1}%") } else { format!("{shown_pct:.1}–{:.1}%", pct / 0.9) };
                                     kit::pill(ui, &label, pct_color);
                                     kit::plat(ui, a.price().map(f64::from), 14.0);
                                     ui.label(RichText::new(format!("⟳ {}", a.rerolls)).size(12.0).color(REROLL));
@@ -647,7 +647,8 @@ impl RivensView {
                                                 "channeling_damage" => "Initial Combo".to_owned(),
                                                 _ => format::title_case(&attr.replace('_', " ")),
                                             };
-                                            let reference = owned.filter(|_| self.show_difference).map(|s| s.value);
+                                            let reference = owned.filter(|_| self.show_difference).map(|s| s.value)
+                                                .zip(comparison.difference_scale);
                                             let label = rivens::listing_stat_text(&name, *value, unit, multiplier, reference);
                                             if let Some(i) = label.rfind(" [") {
                                                 let (stat, diff) = label.split_at(i);

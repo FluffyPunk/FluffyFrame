@@ -300,11 +300,15 @@ fn card_text(value: f64, multiplier: bool, unit: &str) -> String {
     format!("{sign}{}{unit}", trim_float(value))
 }
 
-/// Format a market stat and optionally compare the two displayed card values.
-pub fn listing_stat_text(name: &str, value: f64, unit: &str, multiplier: bool, owned: Option<f64>) -> String {
+/// Keep the listed value as entered, but compare at the owned card's rank.
+/// The optional pair contains the owned value and the listing's rank scale.
+pub fn listing_stat_text(name: &str, value: f64, unit: &str, multiplier: bool, reference: Option<(f64, f64)>) -> String {
     let mut text = format!("{} {name}", card_text(value, multiplier, unit));
-    if let Some(mine) = owned {
-        let delta = (value * 100.0).round() - (mine * 100.0).round();
+    if let Some((mine, scale)) = reference {
+        let baseline = if multiplier { 1.0 } else { 0.0 };
+        let scaled = baseline + (value - baseline) * scale;
+        let scaled = if scale != 1.0 && unit == "%" { (scaled * 10.0).round() / 10.0 } else { scaled };
+        let delta = (scaled * 100.0).round() - (mine * 100.0).round();
         let delta = if delta == 0.0 { 0.0 } else { delta / 100.0 };
         let sign = if delta > 0.0 { "+" } else { "" };
         let suffix = if multiplier { "x" } else { unit };
@@ -368,20 +372,27 @@ fn listing_roll(value: f64, low: f64, high: f64) -> Option<f64> {
     Some(((value - low) / (high - low)).clamp(0.0, 1.0))
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ListingComparison {
+    pub grade_difference: Option<f64>,
+    /// Scale to the owned rank only for listings with the same buff and curse counts.
+    pub difference_scale: Option<f64>,
+}
+
 /// Compare rolls across shared buffs. WFM reports rounded card
 /// values, so reconstruct each roll using the listing's own rank and setup.
 /// A curse affects the buff range, but its roll never affects this average.
-pub fn buff_grade_difference(
+pub fn compare_listing(
     owned: &OwnedRiven,
     disposition: f64,
     tables: &super::riven_data::RivenTables,
     listing: &super::wfm_riven_search::RivenAuction,
     mode: GradeComparison,
-) -> Option<f64> {
+) -> ListingComparison {
     let buffs = listing.attributes.iter().filter(|(_, _, positive)| *positive).count();
     let curses = listing.attributes.len() - buffs;
     if !(2..=3).contains(&buffs) || curses > 1 || listing.mod_rank > MAX_RANK {
-        return None;
+        return ListingComparison::default();
     }
     let compare = |rank| {
         let cx = StatContext { positive: true, buffs, curses, rank, disposition };
@@ -403,16 +414,22 @@ pub fn buff_grade_difference(
         }
         (count, delta)
     };
-    let (mut count, mut delta) = compare(listing.mod_rank);
+    let mut rank = listing.mod_rank;
+    let (mut count, mut delta) = compare(rank);
     // Some unranked listings quote max-rank values. Require two corroborating
     // buffs before overriding the listed rank, and never mix scales.
     if count == 0 && listing.mod_rank == 0 {
         let max_rank = compare(MAX_RANK);
         if max_rank.0 >= 2 {
+            rank = MAX_RANK;
             (count, delta) = max_rank;
         }
     }
-    (count > 0).then(|| (delta / count as f64).abs())
+    let same_type = buffs == owned.buffs.len() && curses == owned.curses.len();
+    ListingComparison {
+        grade_difference: (count > 0).then(|| (delta / count as f64).abs()),
+        difference_scale: same_type.then(|| (owned.rank as f64 + 1.0) / (rank as f64 + 1.0)),
+    }
 }
 
 /// How alike a listing is to a riven, 0–100, compared on warframe.market
@@ -677,11 +694,14 @@ mod tests {
 
     #[test]
     fn listing_differences_use_card_units() {
-        assert_eq!(listing_stat_text("Multishot", 111.1, "%", false, Some(109.3)), "+111.1% Multishot [+1.8%]");
-        assert_eq!(listing_stat_text("Zoom", -35.2, "%", false, Some(-30.0)), "-35.2% Zoom [-5.2%]");
+        assert_eq!(listing_stat_text("Multishot", 111.1, "%", false, Some((109.3, 1.0))), "+111.1% Multishot [+1.8%]");
+        assert_eq!(listing_stat_text("Zoom", -35.2, "%", false, Some((-30.0, 1.0))), "-35.2% Zoom [-5.2%]");
         assert_eq!(listing_stat_text("Initial Combo", 21.3, "", false, None), "+21.3 Initial Combo");
-        assert_eq!(listing_stat_text("Combo Duration", 6.0, "s", false, Some(7.5)), "+6s Combo Duration [-1.5s]");
-        assert_eq!(listing_stat_text("Damage to Corpus", 1.3, "", true, Some(1.25)), "x1.3 Damage to Corpus [+0.05x]");
+        assert_eq!(listing_stat_text("Combo Duration", 6.0, "s", false, Some((7.5, 1.0))), "+6s Combo Duration [-1.5s]");
+        assert_eq!(listing_stat_text("Damage to Corpus", 1.3, "", true, Some((1.25, 1.0))), "x1.3 Damage to Corpus [+0.05x]");
+        assert_eq!(listing_stat_text("Multishot", 12.3, "%", false, Some((109.3, 9.0))), "+12.3% Multishot [+1.4%]");
+        assert_eq!(listing_stat_text("Zoom", -35.2, "%", false, Some((-4.0, 1.0 / 9.0))), "-35.2% Zoom [+0.1%]");
+        assert_eq!(listing_stat_text("Damage to Corpus", 1.05, "", true, Some((1.3, 9.0))), "x1.05 Damage to Corpus [+0.15x]");
     }
 
     #[test]
