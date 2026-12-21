@@ -351,15 +351,6 @@ impl DecodedRiven {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum GradeComparison {
-    /// Compare each shared buff independently.
-    #[default]
-    MeanAbsolute,
-    /// Compare average rolls, allowing differences to cancel out.
-    AverageGrade,
-}
-
 /// Whole percentages can be rounded twice: to a tenth on the card, then
 /// to an integer by the seller. Other values get only the usual 0.1 margin.
 fn listing_roll(value: f64, low: f64, high: f64, percent: bool) -> Option<f64> {
@@ -379,7 +370,7 @@ pub struct ListingComparison {
     pub difference_scale: Option<f64>,
 }
 
-/// Compare rolls across shared buffs. WFM reports rounded card
+/// Compute the mean absolute roll difference across shared buffs. WFM reports rounded card
 /// values, so reconstruct each roll using the listing's own rank and setup.
 /// A curse affects the buff range, but its roll never affects this average.
 pub fn compare_listing(
@@ -387,7 +378,6 @@ pub fn compare_listing(
     disposition: f64,
     tables: &super::riven_data::RivenTables,
     listing: &super::wfm_riven_search::RivenAuction,
-    mode: GradeComparison,
 ) -> ListingComparison {
     let buffs = listing.attributes.iter().filter(|(_, _, positive)| *positive).count();
     let curses = listing.attributes.len() - buffs;
@@ -406,11 +396,7 @@ pub fn compare_listing(
             let high = card_value(Some(entry), &stat.tag, 1.0, cx);
             let percent = entry.unit == "%" && !is_multiplier(&stat.tag);
             let Some(roll) = listing_roll(*value, low, high, percent) else { continue };
-            let difference = stat.roll - roll;
-            delta += match mode {
-                GradeComparison::MeanAbsolute => difference.abs(),
-                GradeComparison::AverageGrade => difference,
-            };
+            delta += (stat.roll - roll).abs();
             count += 1;
         }
         (count, delta)
@@ -428,7 +414,7 @@ pub fn compare_listing(
     }
     let same_type = buffs == owned.buffs.len() && curses == owned.curses.len();
     ListingComparison {
-        grade_difference: (count > 0).then(|| (delta / count as f64).abs()),
+        grade_difference: (count > 0).then(|| delta / count as f64),
         difference_scale: same_type.then(|| (owned.rank as f64 + 1.0) / (rank as f64 + 1.0)),
     }
 }
@@ -441,7 +427,7 @@ pub fn compare_listing(
 /// blind to sign), with a curse counting half a buff: buffs decide what a riven
 /// is used for and sells at. Each extra or missing buff or curse multiplies
 /// the score by 0.8, so a 3P1N compared with a 2P gets a factor of 0.64.
-/// The selected grade difference across matching buffs reduces the result by up to 10%.
+/// The mean absolute roll difference across matching buffs reduces the result by up to 10%.
 pub fn similarity(mine: &[(&str, bool)], listing: &[(String, f64, bool)], grade_difference: f64) -> (f64, Vec<bool>) {
     let weight = |positive: bool| if positive { 1.0 } else { 0.5 };
     let mine: Vec<(&str, bool)> = mine.iter().filter_map(|&(t, p)| Some((super::wfm_riven_search::wfm_attribute(t)?, p))).collect();

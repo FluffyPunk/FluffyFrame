@@ -621,7 +621,7 @@ mod listing_tests {
         let mine = [("WeaponCritChanceMod", true), ("WeaponCritDamageMod", true), ("WeaponZoomFovMod", false)];
         let mut a = auction("1", "gun", "test");
         let score = |a: &RivenAuction| {
-            let diff = compare_listing(&owned, DISPOSITION, &tables, a, GradeComparison::default()).grade_difference;
+            let diff = compare_listing(&owned, DISPOSITION, &tables, a).grade_difference;
             diff.map(|d| similarity(&mine, &a.attributes, d).0)
         };
         let cx = StatContext { positive: true, buffs: 2, curses: 1, rank: a.mod_rank, disposition: DISPOSITION };
@@ -632,7 +632,7 @@ mod listing_tests {
             ("zoom".into(), -5.0, false),
         ];
         assert_eq!(score(&a), Some(100.0));
-        let scale = |listing: &RivenAuction| compare_listing(&owned, DISPOSITION, &tables, listing, GradeComparison::default()).difference_scale;
+        let scale = |listing: &RivenAuction| compare_listing(&owned, DISPOSITION, &tables, listing).difference_scale;
         assert_eq!(scale(&a), Some(9.0));
         let mut other = a.clone();
         other.attributes.pop();
@@ -665,9 +665,8 @@ mod listing_tests {
         let mut swapped = owned.clone();
         swapped.buffs[1].roll = 1.0;
         a.attributes[0].1 = max_value(mine[0].0, 1.0);
-        let diff = |mode| compare_listing(&swapped, DISPOSITION, &tables, &a, mode).grade_difference;
-        assert_eq!(diff(GradeComparison::default()), Some(1.0));
-        assert_eq!(diff(GradeComparison::AverageGrade), Some(0.0));
+        let diff = compare_listing(&swapped, DISPOSITION, &tables, &a).grade_difference;
+        assert_eq!(diff, Some(1.0));
     }
 
     #[test]
