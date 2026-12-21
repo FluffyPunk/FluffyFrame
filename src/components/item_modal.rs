@@ -52,15 +52,18 @@ fn drops_section(ui: &mut Ui, state: &AppState, db: &ItemDb, unique: &str) {
     if !sources.is_empty() {
         ui.label(RichText::new(tr("Drops")).font(FontId::new(15.0, theme::display_bold())));
         for s in sources.iter().take(10) {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(format::drop_location(&s.location)).size(13.0));
-                if !s.detail.is_empty() {
-                    ui.label(RichText::new(&s.detail).size(11.5).color(TEXT_MUTED()));
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            kit::split_row(
+                ui,
+                |ui| {
+                    ui.label(RichText::new(format::drop_location(&s.location)).size(13.0));
+                    if !s.detail.is_empty() {
+                        ui.label(RichText::new(&s.detail).size(11.5).color(TEXT_MUTED()));
+                    }
+                },
+                |ui| {
                     ui.label(RichText::new(format!("{:.2}%", s.chance)).family(theme::body_strong()));
-                });
-            });
+                },
+            );
         }
     }
 }
@@ -153,7 +156,10 @@ impl ItemModal {
             .inner_margin(Margin::same(18));
         let resp = egui::Modal::new(egui::Id::unique("item-modal")).frame(frame).show(ctx, |ui| {
             let wide = self.component.is_some() || self.crafting_tree;
-            ui.set_width(if wide { 940.0 } else { 620.0 });
+            // Never past the app window: the body scrolls under the action row instead.
+            let max = kit::modal_max_size(ctx, 18.0);
+            ui.set_width(if wide { 940.0_f32 } else { 620.0 }.min(max.x));
+            ui.set_max_height(max.y);
             // Top actions.
             ui.horizontal(|ui| {
                 if state.item_stack.len() > 1 && kit::ghost_button(ui, tr("‹ Back")).clicked() {
@@ -171,172 +177,171 @@ impl ItemModal {
                 });
             });
 
-            if self.crafting_tree {
-                ui.label(RichText::new(tr_any(&name)).font(FontId::new(20.0, theme::display_bold())));
-                kit::caption(ui, tr("Crafting tree"));
-                egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("item-modal-body").auto_shrink([false, true]).show(ui, |ui| {
+                if self.crafting_tree {
+                    ui.label(RichText::new(tr_any(&name)).font(FontId::new(20.0, theme::display_bold())));
+                    kit::caption(ui, tr("Crafting tree"));
                     let result = db.recipes.get(&unique).map(|r| r.result_type.clone()).unwrap_or(unique.clone());
                     if let Some(r) = db.recipe_for_result(&result) {
                         for ing in &r.ingredients {
                             tree(ui, &db, &counts, &ing.item_type, ing.count as u64, 0, &mut open_next);
                         }
                     }
-                });
-                return;
-            }
+                    return;
+                }
 
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(if wide { 600.0 } else { ui.available_width() });
-                    // Header.
-                    ui.horizontal_top(|ui| {
-                        egui::Frame::new().fill(BG_WELL()).corner_radius(RADIUS_MD()).inner_margin(Margin::same(8)).show(ui, |ui| {
-                            kit::remote_image(ui, db.image_url(&unique).as_deref(), vec2(104.0, 104.0));
-                        });
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(tr_any(&name)).font(FontId::new(26.0, theme::display_bold())));
-                            ui.horizontal_wrapped(|ui| {
-                                if name.contains("Prime") {
-                                    kit::pill(ui, tr("Prime"), ACCENT());
-                                }
-                                if state.rows.iter().any(|r| r.unique_name == unique && r.vaulted) {
-                                    kit::pill(ui, tr("Vaulted"), NEGATIVE());
-                                }
-                                let parent = state.parent(&unique).cloned();
-                                let target = parent.clone().unwrap_or(unique.clone());
-                                if state.mastered.contains(&target) {
-                                    kit::pill(ui, tr("Mastered"), POSITIVE());
-                                }
-                                if parent.as_ref().is_some_and(|p| counts.get(p.as_str()).copied().unwrap_or(0) > 0) {
-                                    kit::pill(ui, tr("Parent owned"), INFO());
-                                }
-                                if let Some(i) = &info {
-                                    ui.label(RichText::new(tr(i.kind.label())).size(12.0).color(TEXT_MUTED()));
-                                }
-                                if let Some(p) = parent
-                                    && kit::ghost_button(ui, &trf("Part of {}", &[&tr_any(&db.name(&p))])).clicked()
-                                {
-                                    open_next = Some(p);
-                                }
-                            });
-                            let owned = counts.get(unique.as_str()).copied().unwrap_or(0);
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(trf("Owned {}", &[&format::int(owned)])).size(12.5).color(TEXT_SECONDARY()));
-                                if let Some(i) = &info
-                                    && i.mastery_req > 0
-                                {
-                                    ui.label(RichText::new(trf("MR {}", &[&i.mastery_req])).size(12.5).color(TEXT_SECONDARY()));
-                                }
-                            });
-                            if let Some(i) = &info
-                                && !i.description.is_empty()
-                            {
-                                ui.label(RichText::new(&i.description).size(12.5).color(TEXT_SECONDARY()));
-                            }
-                        });
-                    });
-                    ui.add_space(8.0);
-
-                    // Components.
-                    let recipe = db.recipe_for_result(&unique).or_else(|| db.recipes.get(&unique));
-                    if let Some(r) = recipe {
-                        ui.label(RichText::new(tr("Components")).font(FontId::new(16.0, theme::display_bold())));
-                        let mut rows: Vec<(String, u64)> = vec![(r.unique_name.clone(), 1)];
-                        if db.recipes.contains_key(&unique) {
-                            rows.clear();
-                        }
-                        rows.extend(r.ingredients.iter().map(|i| (i.item_type.clone(), i.count as u64)));
-                        // "Gara Prime Chassis" reads "Chassis" under Gara Prime, sorted by that label.
-                        let prefix = tr_any(&name);
-                        let mut rows: Vec<(String, u64, String)> = rows
-                            .into_iter()
-                            .map(|(comp, need)| {
-                                let full = tr_any(&db.name(&comp));
-                                // "Гара-прайм: каркас" under Гара-прайм reads "каркас" too.
-                                let label = full
-                                    .strip_prefix(&prefix)
-                                    .filter(|rest| rest.starts_with([':', ' ']))
-                                    .map(|rest| rest.trim_start_matches([':', ' ']))
-                                    .filter(|rest| !rest.is_empty())
-                                    .map_or_else(|| full.clone(), str::to_string);
-                                (comp, need, label)
-                            })
-                            .collect();
-                        rows.sort_by(|a, b| a.2.cmp(&b.2));
-                        for (comp, need, label) in rows {
-                            let have = counts.get(comp.as_str()).copied().unwrap_or(0);
-                            let bp_held = db.recipe_by_result.get(&comp).is_some_and(|b| counts.get(b.as_str()).copied().unwrap_or(0) > 0);
-                            let color = if have >= need { POSITIVE() } else if have > 0 || bp_held { WARNING() } else { NEGATIVE() };
-                            let selected = self.component.as_deref() == Some(comp.as_str());
-                            let resp = egui::Frame::new()
-                                .fill(if selected { alpha(ACCENT(), 0.12) } else { egui::Color32::TRANSPARENT })
-                                .corner_radius(RADIUS_SM())
-                                .inner_margin(Margin::symmetric(4, 5))
-                                .show(ui, |ui| {
-                                    ui.set_width(ui.available_width());
-                                    ui.horizontal(|ui| {
-                                        ui.label(RichText::new(label).size(15.0));
-                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                            ui.label(RichText::new(format!("{}/{}", have, need)).color(color).family(theme::body_strong()))
-                                                .on_hover_text(if bp_held { tr("Blueprint owned, not built") } else { "" });
-                                        });
-                                    });
-                                })
-                                .response
-                                .interact(egui::Sense::click());
-                            if resp.clicked() {
-                                self.component = if selected { None } else { Some(comp.clone()) };
-                            }
-                            let r = ui.min_rect();
-                            ui.painter().hline(r.x_range(), ui.cursor().top() - 3.0, Stroke::new(1.0, BORDER_SUBTLE()));
-                        }
-                        ui.add_space(8.0);
-                    }
-
-                    shards_section(ui, state, &unique);
-
-                    if !wide {
-                        drops_section(ui, state, &db, &unique);
-                    }
-
-                    ui.label(RichText::new(tr("Warframe.market")).font(FontId::new(16.0, theme::display_bold())));
-                    match state.catalog.as_ref().and_then(|c| c.by_game_ref(&unique)) {
-                        Some(c) => {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(tr("48h average")).color(TEXT_MUTED()));
-                                kit::plat(ui, state.price_of_unique(&unique), 14.0);
-                                if let Some(d) = info.as_ref().and_then(|i| i.ducats) {
-                                    kit::ducats(ui, Some(d), 14.0);
-                                }
-                                widgets::open_link(ui, tr("Open WFM"), &c.market_url());
-                            });
-                        }
-                        None => {
-                            ui.label(RichText::new(tr("Item is not tradable.")).size(12.5).color(TEXT_MUTED()));
-                        }
-                    }
-                });
-
-                // Component side panel.
-                if let Some(comp) = self.component.clone() {
-                    ui.separator();
+                ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
-                        ui.set_width(280.0);
-                        ui.horizontal(|ui| {
-                            kit::remote_image(ui, db.image_url(&comp).as_deref(), vec2(40.0, 40.0));
-                            ui.label(RichText::new(tr_any(&db.name(&comp))).font(FontId::new(17.0, theme::display_bold())));
+                        // What the component panel (280 px) and the separator leave.
+                        ui.set_width(if wide { ui.available_width() - 340.0 } else { ui.available_width() });
+                        // Header.
+                        ui.horizontal_top(|ui| {
+                            egui::Frame::new().fill(BG_WELL()).corner_radius(RADIUS_MD()).inner_margin(Margin::same(8)).show(ui, |ui| {
+                                kit::remote_image(ui, db.image_url(&unique).as_deref(), vec2(104.0, 104.0));
+                            });
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(tr_any(&name)).font(FontId::new(26.0, theme::display_bold())));
+                                ui.horizontal_wrapped(|ui| {
+                                    if name.contains("Prime") {
+                                        kit::pill(ui, tr("Prime"), ACCENT());
+                                    }
+                                    if state.rows.iter().any(|r| r.unique_name == unique && r.vaulted) {
+                                        kit::pill(ui, tr("Vaulted"), NEGATIVE());
+                                    }
+                                    let parent = state.parent(&unique).cloned();
+                                    let target = parent.clone().unwrap_or(unique.clone());
+                                    if state.mastered.contains(&target) {
+                                        kit::pill(ui, tr("Mastered"), POSITIVE());
+                                    }
+                                    if parent.as_ref().is_some_and(|p| counts.get(p.as_str()).copied().unwrap_or(0) > 0) {
+                                        kit::pill(ui, tr("Parent owned"), INFO());
+                                    }
+                                    if let Some(i) = &info {
+                                        ui.label(RichText::new(tr(i.kind.label())).size(12.0).color(TEXT_MUTED()));
+                                    }
+                                    if let Some(p) = parent
+                                        && kit::ghost_button(ui, &trf("Part of {}", &[&tr_any(&db.name(&p))])).clicked()
+                                    {
+                                        open_next = Some(p);
+                                    }
+                                });
+                                let owned = counts.get(unique.as_str()).copied().unwrap_or(0);
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(trf("Owned {}", &[&format::int(owned)])).size(12.5).color(TEXT_SECONDARY()));
+                                    if let Some(i) = &info
+                                        && i.mastery_req > 0
+                                    {
+                                        ui.label(RichText::new(trf("MR {}", &[&i.mastery_req])).size(12.5).color(TEXT_SECONDARY()));
+                                    }
+                                });
+                                if let Some(i) = &info
+                                    && !i.description.is_empty()
+                                {
+                                    ui.label(RichText::new(&i.description).size(12.5).color(TEXT_SECONDARY()));
+                                }
+                            });
                         });
-                        ui.horizontal(|ui| {
-                            kit::plat(ui, state.price_of_unique(&comp), 13.0);
-                            if kit::ghost_button(ui, tr("Open")).clicked() {
-                                open_next = Some(comp.clone());
+                        ui.add_space(8.0);
+
+                        // Components.
+                        let recipe = db.recipe_for_result(&unique).or_else(|| db.recipes.get(&unique));
+                        if let Some(r) = recipe {
+                            ui.label(RichText::new(tr("Components")).font(FontId::new(16.0, theme::display_bold())));
+                            let mut rows: Vec<(String, u64)> = vec![(r.unique_name.clone(), 1)];
+                            if db.recipes.contains_key(&unique) {
+                                rows.clear();
                             }
-                        });
-                        egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                            rows.extend(r.ingredients.iter().map(|i| (i.item_type.clone(), i.count as u64)));
+                            // "Gara Prime Chassis" reads "Chassis" under Gara Prime, sorted by that label.
+                            let prefix = tr_any(&name);
+                            let mut rows: Vec<(String, u64, String)> = rows
+                                .into_iter()
+                                .map(|(comp, need)| {
+                                    let full = tr_any(&db.name(&comp));
+                                    // "Гара-прайм: каркас" under Гара-прайм reads "каркас" too.
+                                    let label = full
+                                        .strip_prefix(&prefix)
+                                        .filter(|rest| rest.starts_with([':', ' ']))
+                                        .map(|rest| rest.trim_start_matches([':', ' ']))
+                                        .filter(|rest| !rest.is_empty())
+                                        .map_or_else(|| full.clone(), str::to_string);
+                                    (comp, need, label)
+                                })
+                                .collect();
+                            rows.sort_by(|a, b| a.2.cmp(&b.2));
+                            for (comp, need, label) in rows {
+                                let have = counts.get(comp.as_str()).copied().unwrap_or(0);
+                                let bp_held = db.recipe_by_result.get(&comp).is_some_and(|b| counts.get(b.as_str()).copied().unwrap_or(0) > 0);
+                                let color = if have >= need { POSITIVE() } else if have > 0 || bp_held { WARNING() } else { NEGATIVE() };
+                                let selected = self.component.as_deref() == Some(comp.as_str());
+                                let resp = egui::Frame::new()
+                                    .fill(if selected { alpha(ACCENT(), 0.12) } else { egui::Color32::TRANSPARENT })
+                                    .corner_radius(RADIUS_SM())
+                                    .inner_margin(Margin::symmetric(4, 5))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.horizontal(|ui| {
+                                            ui.label(RichText::new(label).size(15.0));
+                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                                ui.label(RichText::new(format!("{}/{}", have, need)).color(color).family(theme::body_strong()))
+                                                    .on_hover_text(if bp_held { tr("Blueprint owned, not built") } else { "" });
+                                            });
+                                        });
+                                    })
+                                    .response
+                                    .interact(egui::Sense::click());
+                                if resp.clicked() {
+                                    self.component = if selected { None } else { Some(comp.clone()) };
+                                }
+                                let r = ui.min_rect();
+                                ui.painter().hline(r.x_range(), ui.cursor().top() - 3.0, Stroke::new(1.0, BORDER_SUBTLE()));
+                            }
+                            ui.add_space(8.0);
+                        }
+
+                        shards_section(ui, state, &unique);
+
+                        if !wide {
+                            drops_section(ui, state, &db, &unique);
+                        }
+
+                        ui.label(RichText::new(tr("Warframe.market")).font(FontId::new(16.0, theme::display_bold())));
+                        match state.catalog.as_ref().and_then(|c| c.by_game_ref(&unique)) {
+                            Some(c) => {
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(tr("48h average")).color(TEXT_MUTED()));
+                                    kit::plat(ui, state.price_of_unique(&unique), 14.0);
+                                    if let Some(d) = info.as_ref().and_then(|i| i.ducats) {
+                                        kit::ducats(ui, Some(d), 14.0);
+                                    }
+                                    widgets::open_link(ui, tr("Open WFM"), &c.market_url());
+                                });
+                            }
+                            None => {
+                                ui.label(RichText::new(tr("Item is not tradable.")).size(12.5).color(TEXT_MUTED()));
+                            }
+                        }
+                    });
+
+                    // Component side panel.
+                    if let Some(comp) = self.component.clone() {
+                        ui.separator();
+                        ui.vertical(|ui| {
+                            ui.set_width(280.0);
+                            ui.horizontal(|ui| {
+                                kit::remote_image(ui, db.image_url(&comp).as_deref(), vec2(40.0, 40.0));
+                                ui.label(RichText::new(tr_any(&db.name(&comp))).font(FontId::new(17.0, theme::display_bold())));
+                            });
+                            ui.horizontal(|ui| {
+                                kit::plat(ui, state.price_of_unique(&comp), 13.0);
+                                if kit::ghost_button(ui, tr("Open")).clicked() {
+                                    open_next = Some(comp.clone());
+                                }
+                            });
                             drops_section(ui, state, &db, &comp);
                         });
-                    });
-                }
+                    }
+                });
             });
             let _ = ItemKind::Other;
         });

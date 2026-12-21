@@ -55,7 +55,12 @@ fn summary(ui: &mut Ui, runs: &[PtRecord]) {
     });
 }
 
+/// Scrolls sideways when the window is too narrow for its columns.
 fn history(ui: &mut Ui, runs: &[PtRecord], selected: &mut Option<DateTime<Utc>>) {
+    egui::ScrollArea::horizontal().id_salt("pt-history").show(ui, |ui| history_table(ui, runs, selected));
+}
+
+fn history_table(ui: &mut Ui, runs: &[PtRecord], selected: &mut Option<DateTime<Utc>>) {
     TableBuilder::new(ui)
         .striped(true)
         .sense(Sense::click())

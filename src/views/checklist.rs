@@ -362,22 +362,31 @@ fn syndicate_standing(ui: &mut Ui, state: &AppState) {
         });
 }
 
-/// Floors per row of the Descendia grid: its 21 floors make 3 rows.
+/// Floors per row of the Descendia grid: its 21 floors make 3 rows when the card is wide enough.
 const DESCENDIA_COLUMNS: usize = 7;
 
 /// Each floor's task, in floor order along the rows; its challenge, named and
-/// described, on hover.
+/// described, on hover. Fewer floors per row when the widest task name
+/// would push 7 of them past the card.
 fn descendia(ui: &mut Ui, d: &world_state::Descendia) {
-    egui::Grid::new("descendia-floors").num_columns(DESCENDIA_COLUMNS).spacing([14.0, 2.0]).show(ui, |ui| {
-        for (i, (floor, kind, tag)) in d.floors.iter().enumerate() {
+    const GAP: f32 = 14.0;
+    let labels: Vec<RichText> = d.floors.iter().map(|(_, kind, _)| RichText::new(tr_any(kind)).size(12.5).color(TEXT_SECONDARY())).collect();
+    let widest = labels
+        .iter()
+        .map(|l| egui::WidgetText::from(l.clone()).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x)
+        .fold(0.0, f32::max);
+    let fit = (((ui.available_width() + GAP) / (widest + GAP)) as usize).clamp(1, DESCENDIA_COLUMNS);
+    let columns = kit::balanced(fit, labels.len());
+    egui::Grid::new("descendia-floors").num_columns(columns).spacing([GAP, 2.0]).show(ui, |ui| {
+        for (i, ((floor, _, tag), label)) in d.floors.iter().zip(labels).enumerate() {
             let (name, desc) = super::descendia_text::challenge(tag);
-            ui.label(RichText::new(tr_any(kind)).size(12.5).color(TEXT_SECONDARY())).on_hover_cursor(egui::CursorIcon::Help).on_hover_ui(|ui| {
+            ui.label(label).on_hover_cursor(egui::CursorIcon::Help).on_hover_ui(|ui| {
                 ui.label(RichText::new(format!("{floor}. {name}")).family(theme::body_strong()));
                 if let Some(desc) = desc {
                     ui.label(desc);
                 }
             });
-            if (i + 1) % DESCENDIA_COLUMNS == 0 {
+            if (i + 1) % columns == 0 {
                 ui.end_row();
             }
         }

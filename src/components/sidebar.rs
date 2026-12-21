@@ -62,15 +62,24 @@ pub fn show(ui: &mut Ui, current: &mut ViewName, hidden: &[String], mode: Mode) 
     let resp = ui.add(egui::Label::new(RichText::new(label).font(FontId::new(15.0, theme::display())).color(TEXT_SECONDARY())).sense(Sense::click()));
     let toggled = resp.clicked();
     ui.add_space(10.0);
-    for view in ViewName::SIDEBAR {
-        if view.hideable() && hidden.iter().any(|h| h == view.id()) {
-            continue;
-        }
-        if nav_item(ui, *current == view, collapsed, assets::view_icon(view), view.label()).clicked() {
-            *current = view;
-        }
-        ui.add_space(3.0);
-    }
+    // The views scroll above the pinned Feedback item: all of them need ~600 px,
+    // more than the minimum window leaves.
+    let footer = 40.0 + 12.0 + ui.spacing().item_spacing.y;
+    egui::ScrollArea::vertical()
+        .id_salt("sidebar-views")
+        .max_height((ui.available_height() - footer).max(0.0))
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for view in ViewName::SIDEBAR {
+                if view.hideable() && hidden.iter().any(|h| h == view.id()) {
+                    continue;
+                }
+                if nav_item(ui, *current == view, collapsed, assets::view_icon(view), view.label()).clicked() {
+                    *current = view;
+                }
+                ui.add_space(3.0);
+            }
+        });
     ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
         ui.add_space(12.0);
         let feedback = nav_item(ui, false, collapsed, assets::TRADE, tr("Feedback"));
