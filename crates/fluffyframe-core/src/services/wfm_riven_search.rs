@@ -172,6 +172,20 @@ pub fn wfm_attribute(tag: &str) -> Option<&'static str> {
 }
 
 impl RivenAuction {
+    /// Search results can arrive before the player's contracts have loaded.
+    pub fn is_mine(&self, player: Option<&str>, contracts: &[Self]) -> bool {
+        if !self.id.is_empty() && contracts.iter().any(|a| a.id == self.id) {
+            return true;
+        }
+        let owner = self.owner.trim();
+        player.is_some_and(|name| {
+            let name = name.trim();
+            !name.is_empty() && owner != "?" && (owner.eq_ignore_ascii_case(name)
+                || name.split_once('#').is_some_and(|(base, _)| !base.is_empty() && owner.eq_ignore_ascii_case(base)))
+        })
+    }
+
+
     pub fn url(&self) -> String {
         format!("https://warframe.market/auction/{}", self.id)
     }
@@ -575,6 +589,84 @@ mod listing_tests {
             private: false,
             closed: false,
         }
+    }
+
+    #[test]
+    fn identifies_own_listings_by_contract_or_player_name() {
+        let mut a = auction("1", "soma", "test");
+        a.owner = "Seller".into();
+        assert!(a.is_mine(Some("seller"), &[]));
+        assert!(a.is_mine(Some("Seller#1234"), &[]));
+        assert!(!a.is_mine(None, &[]));
+        assert!(!a.is_mine(Some("Another"), &[auction("2", "soma", "test")]));
+        a.owner = "?".into();
+        assert!(a.is_mine(None, &[auction("1", "soma", "test")]));
+        assert!(!a.is_mine(Some("?"), &[]));
+    }
+
+    #[test]
+    fn compares_individual_buff_rolls_at_listing_rank() {
+        use crate::services::{riven_data::RivenTables, rivens::*};
+        use serde_json::json;
+        let rifle = "/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare";
+        let mut tables = RivenTables::default();
+        tables.add_mods(&[json!({"uniqueName": rifle, "upgradeEntries": [
+            {"tag": "WeaponCritChanceMod", "upgradeValues": [{"value": 0.016666, "locTag": "|val|% Critical Chance"}]},
+            {"tag": "WeaponCritDamageMod", "upgradeValues": [{"value": 0.01, "locTag": "|val|% Critical Damage"}]}
+        ]})]);
+        let owned = parse_owned(&json!({
+            "ItemType": rifle,
+            "UpgradeFingerprint": r#"{"compat":"/W/Gun","lvl":8,"buffs":[{"Tag":"WeaponCritChanceMod","Value":0},{"Tag":"WeaponCritDamageMod","Value":0}],"curses":[{"Tag":"WeaponZoomFovMod","Value":0}]}"#
+        })).unwrap();
+        let mine = [("WeaponCritChanceMod", true), ("WeaponCritDamageMod", true), ("WeaponZoomFovMod", false)];
+        let mut a = auction("1", "gun", "test");
+        let score = |a: &RivenAuction| {
+            let diff = compare_listing(&owned, DISPOSITION, &tables, a).grade_difference;
+            diff.map(|d| similarity(&mine, &a.attributes, d).0)
+        };
+        let cx = StatContext { positive: true, buffs: 2, curses: 1, rank: a.mod_rank, disposition: DISPOSITION };
+        let value = |tag, roll| card_value(tables.entry(rifle, tag), tag, roll, cx);
+        a.attributes = vec![
+            ("critical_chance".into(), value(mine[0].0, 0.0), true),
+            ("critical_damage".into(), value(mine[1].0, 0.0), true),
+            ("zoom".into(), -5.0, false),
+        ];
+        assert_eq!(score(&a), Some(100.0));
+        let scale = |listing: &RivenAuction| compare_listing(&owned, DISPOSITION, &tables, listing).difference_scale;
+        assert_eq!(scale(&a), Some(9.0));
+        let mut other = a.clone();
+        other.attributes.pop();
+        assert_eq!(scale(&other), None);
+        other.attributes.push(("multishot".into(), 10.0, true));
+        assert_eq!(scale(&other), None);
+        a.attributes[2].1 = -10.0;
+        assert_eq!(score(&a), Some(100.0));
+        a.attributes[0].1 = value(mine[0].0, 1.0);
+        assert_eq!(score(&a), Some(95.0));
+        a.attributes[1].1 = value(mine[1].0, 1.0);
+        assert_eq!(score(&a), Some(90.0));
+        a.attributes[0].1 = 9999.0;
+        a.attributes[1].1 = 9999.0;
+        assert_eq!(score(&a), None);
+
+        // A rank-zero listing with both values entered at max rank.
+        let max = StatContext { rank: MAX_RANK, ..cx };
+        let max_value = |tag, roll| card_value(tables.entry(rifle, tag), tag, roll, max);
+        a.attributes[0].1 = max_value(mine[0].0, 0.0);
+        assert_eq!(score(&a), None);
+        a.attributes[1].1 = max_value(mine[1].0, 0.0);
+        assert_eq!(score(&a), Some(100.0));
+        assert_eq!(scale(&a), Some(1.0));
+        a.attributes[0].1 = max_value(mine[0].0, 0.04);
+        let close = score(&a).unwrap();
+        assert!(close < 100.0 && close.round() == 100.0);
+
+        // Opposite extremes have identical averages but differ on both buffs.
+        let mut swapped = owned.clone();
+        swapped.buffs[1].roll = 1.0;
+        a.attributes[0].1 = max_value(mine[0].0, 1.0);
+        let diff = compare_listing(&swapped, DISPOSITION, &tables, &a).grade_difference;
+        assert_eq!(diff, Some(1.0));
     }
 
     #[test]

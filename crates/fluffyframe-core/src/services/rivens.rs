@@ -300,6 +300,23 @@ fn card_text(value: f64, multiplier: bool, unit: &str) -> String {
     format!("{sign}{}{unit}", trim_float(value))
 }
 
+/// Keep the listed value as entered, but compare at the owned card's rank.
+/// The optional pair contains the owned value and the listing's rank scale.
+pub fn listing_stat_text(name: &str, value: f64, unit: &str, multiplier: bool, reference: Option<(f64, f64)>) -> String {
+    let mut text = format!("{} {name}", card_text(value, multiplier, unit));
+    if let Some((mine, scale)) = reference {
+        let baseline = if multiplier { 1.0 } else { 0.0 };
+        let scaled = baseline + (value - baseline) * scale;
+        let scaled = if scale != 1.0 && unit == "%" { (scaled * 10.0).round() / 10.0 } else { scaled };
+        let delta = (scaled * 100.0).round() - (mine * 100.0).round();
+        let delta = if delta == 0.0 { 0.0 } else { delta / 100.0 };
+        let sign = if delta > 0.0 { "+" } else { "" };
+        let suffix = if multiplier { "x" } else { unit };
+        text.push_str(&format!(" [{sign}{}{suffix}]", trim_float(delta)));
+    }
+    text
+}
+
 fn trim_float(v: f64) -> String {
     let s = format!("{v:.2}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -313,9 +330,9 @@ pub struct DecodedRiven {
     pub suffix: String,
     pub disposition: f64,
     pub stats: Vec<DecodedStat>,
-    /// Letter grade of the average roll (S, A+ … C-, F).
+    /// Letter grade of the average buff roll (S, A+ … C-, F).
     pub grade: &'static str,
-    /// Average roll quality 0..1 (curses inverted): "N% perfect".
+    /// Average buff roll quality 0..1: "N% perfect".
     pub perfect: f64,
     /// Against the community good-rolls sheet; None when the weapon has no row.
     pub attr_grade: Option<super::riven_good_rolls::AttrGrade>,
@@ -334,25 +351,101 @@ impl DecodedRiven {
     }
 }
 
+/// Whole percentages can be rounded twice: to a tenth on the card, then
+/// to an integer by the seller. Other values get only the usual 0.1 margin.
+fn listing_roll(value: f64, low: f64, high: f64, percent: bool) -> Option<f64> {
+    let tolerance = if percent && value.fract() == 0.0 { 0.55 } else { 0.1 };
+    // Card values have at most two decimals. Absorb floating-point error at the boundary.
+    let margin = tolerance + 1e-9;
+    if low == high || !(low.min(high) - margin..=low.max(high) + margin).contains(&value) {
+        return None;
+    }
+    Some(((value - low) / (high - low)).clamp(0.0, 1.0))
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ListingComparison {
+    pub grade_difference: Option<f64>,
+    /// Scale to the owned rank only for listings with the same buff and curse counts.
+    pub difference_scale: Option<f64>,
+}
+
+/// Compute the mean absolute roll difference across shared buffs. WFM reports rounded card
+/// values, so reconstruct each roll using the listing's own rank and setup.
+/// A curse affects the buff range, but its roll never affects this average.
+pub fn compare_listing(
+    owned: &OwnedRiven,
+    disposition: f64,
+    tables: &super::riven_data::RivenTables,
+    listing: &super::wfm_riven_search::RivenAuction,
+) -> ListingComparison {
+    let buffs = listing.attributes.iter().filter(|(_, _, positive)| *positive).count();
+    let curses = listing.attributes.len() - buffs;
+    if !(2..=3).contains(&buffs) || curses > 1 || listing.mod_rank > MAX_RANK {
+        return ListingComparison::default();
+    }
+    let compare = |rank| {
+        let cx = StatContext { positive: true, buffs, curses, rank, disposition };
+        let mut delta = 0.0;
+        let mut count = 0;
+        for stat in &owned.buffs {
+            let Some(name) = super::wfm_riven_search::wfm_attribute(&stat.tag) else { continue };
+            let Some((_, value, _)) = listing.attributes.iter().find(|(n, _, positive)| *positive && n == name) else { continue };
+            let Some(entry) = tables.entry(&owned.item_type, &stat.tag) else { continue };
+            let low = card_value(Some(entry), &stat.tag, 0.0, cx);
+            let high = card_value(Some(entry), &stat.tag, 1.0, cx);
+            let percent = entry.unit == "%" && !is_multiplier(&stat.tag);
+            let Some(roll) = listing_roll(*value, low, high, percent) else { continue };
+            delta += (stat.roll - roll).abs();
+            count += 1;
+        }
+        (count, delta)
+    };
+    let mut rank = listing.mod_rank;
+    let (mut count, mut delta) = compare(rank);
+    // Some unranked listings quote max-rank values. Require two corroborating
+    // buffs before overriding the listed rank, and never mix scales.
+    if count == 0 && listing.mod_rank == 0 {
+        let max_rank = compare(MAX_RANK);
+        if max_rank.0 >= 2 {
+            rank = MAX_RANK;
+            (count, delta) = max_rank;
+        }
+    }
+    let same_type = buffs == owned.buffs.len() && curses == owned.curses.len();
+    ListingComparison {
+        grade_difference: (count > 0).then(|| delta / count as f64),
+        difference_scale: same_type.then(|| (owned.rank as f64 + 1.0) / (rank as f64 + 1.0)),
+    }
+}
+
 /// How alike a listing is to a riven, 0–100, compared on warframe.market
 /// attribute names; also returns which listing attributes matched. A stat
 /// matches only as the same buff or curse (a +Multishot buff is no match for a
 /// −Multishot curse). The score is the weighted share of all distinct stats the
 /// two have in common (original: `computeRivenStatSimilarity`, unweighted and
 /// blind to sign), with a curse counting half a buff: buffs decide what a riven
-/// is used for and sells at. Every stat one has and the other lacks lowers it,
-/// so a listing of another kind (3 buffs against 2 and a curse) scores below one
-/// of the same kind with the same stats.
-pub fn similarity(mine: &[(&str, bool)], listing: &[(String, f64, bool)]) -> (u32, Vec<bool>) {
+/// is used for and sells at. Each extra or missing buff or curse multiplies
+/// the score by 0.8, so a 3P1N compared with a 2P gets a factor of 0.64.
+/// The mean absolute roll difference across matching buffs reduces the result by up to 10%.
+pub fn similarity(mine: &[(&str, bool)], listing: &[(String, f64, bool)], grade_difference: f64) -> (f64, Vec<bool>) {
     let weight = |positive: bool| if positive { 1.0 } else { 0.5 };
     let mine: Vec<(&str, bool)> = mine.iter().filter_map(|&(t, p)| Some((super::wfm_riven_search::wfm_attribute(t)?, p))).collect();
     if mine.is_empty() || listing.is_empty() {
-        return (0, vec![false; listing.len()]);
+        return (0.0, vec![false; listing.len()]);
     }
     let matched: Vec<bool> = listing.iter().map(|(a, _, p)| mine.contains(&(a.as_str(), *p))).collect();
     let hits: f64 = listing.iter().zip(&matched).filter(|(_, m)| **m).map(|((_, _, p), _)| weight(*p)).sum();
     let total: f64 = mine.iter().map(|(_, p)| weight(*p)).sum::<f64>() + listing.iter().map(|(_, _, p)| weight(*p)).sum::<f64>();
-    (((hits / (total - hits)) * 100.0).round() as u32, matched)
+    let my_buffs = mine.iter().filter(|(_, positive)| *positive).count();
+    let their_buffs = listing.iter().filter(|(_, _, positive)| *positive).count();
+    let my_curses = mine.len() - my_buffs;
+    let their_curses = listing.len() - their_buffs;
+    let difference = my_buffs.abs_diff(their_buffs) + my_curses.abs_diff(their_curses);
+    let type_multiplier = 0.8_f64.powi(difference as i32);
+    let grade_multiplier = 1.0 - 0.10 * grade_difference.clamp(0.0, 1.0);
+    let score = hits / (total - hits) * type_multiplier * grade_multiplier;
+    (score * 100.0, matched)
 }
 
 /// Letter grade of a roll (original: `floatToGrade`).
@@ -384,7 +477,7 @@ pub fn dissolve_endo(mastery: u32, rank: u32, rerolls: u32) -> u32 {
 
 /// Faction damage is the only stat the card prints as a factor; Initial Combo
 /// is a plain combo count ("+21.3"), not "x1+v" (issue #10).
-fn is_multiplier(tag: &str) -> bool {
+pub fn is_multiplier(tag: &str) -> bool {
     tag.contains("FactionDamage")
 }
 
@@ -549,8 +642,7 @@ pub fn decode(
             grade: roll_grade(stat.roll, !positive),
         });
     }
-    let scored: Vec<f64> = riven.buffs.iter().map(|b| b.roll).chain(riven.curses.iter().map(|c| 1.0 - c.roll)).collect();
-    let avg = if scored.is_empty() { 0.5 } else { scored.iter().sum::<f64>() / scored.len() as f64 };
+    let avg = if nb == 0 { 0.5 } else { riven.buffs.iter().map(|b| b.roll).sum::<f64>() / nb as f64 };
     let attr_grade = good_rolls.and_then(|g| g.get(&weapon_name, tables)).map(|data| {
         let buffs: Vec<&str> = riven.buffs.iter().map(|b| b.tag.as_str()).collect();
         let curses: Vec<&str> = riven.curses.iter().map(|c| c.tag.as_str()).collect();
@@ -588,6 +680,34 @@ mod tests {
     }
 
     #[test]
+    fn listing_differences_use_card_units() {
+        assert_eq!(listing_stat_text("Multishot", 111.1, "%", false, Some((109.3, 1.0))), "+111.1% Multishot [+1.8%]");
+        assert_eq!(listing_stat_text("Zoom", -35.2, "%", false, Some((-30.0, 1.0))), "-35.2% Zoom [-5.2%]");
+        assert_eq!(listing_stat_text("Initial Combo", 21.3, "", false, None), "+21.3 Initial Combo");
+        assert_eq!(listing_stat_text("Combo Duration", 6.0, "s", false, Some((7.5, 1.0))), "+6s Combo Duration [-1.5s]");
+        assert_eq!(listing_stat_text("Damage to Corpus", 1.3, "", true, Some((1.25, 1.0))), "x1.3 Damage to Corpus [+0.05x]");
+        assert_eq!(listing_stat_text("Multishot", 12.3, "%", false, Some((109.3, 9.0))), "+12.3% Multishot [+1.4%]");
+        assert_eq!(listing_stat_text("Zoom", -35.2, "%", false, Some((-4.0, 1.0 / 9.0))), "-35.2% Zoom [+0.1%]");
+        assert_eq!(listing_stat_text("Damage to Corpus", 1.05, "", true, Some((1.3, 9.0))), "x1.05 Damage to Corpus [+0.15x]");
+    }
+
+    #[test]
+    fn rounded_listing_values_keep_endpoint_grades() {
+        let roll = |value| listing_roll(value, 160.4, 196.0, true);
+        assert_eq!(roll(160.0), Some(0.0));
+        assert_eq!(roll(160.3), Some(0.0));
+        assert_eq!(roll(196.1), Some(1.0));
+        assert_eq!(roll(197.0), None);
+        assert_eq!(roll(160.2), None);
+        assert_eq!(listing_roll(196.0, 160.4, 195.45, true), Some(1.0));
+        assert_eq!(listing_roll(196.0, 160.4, 195.44, true), None);
+        assert_eq!(listing_roll(2.0, 2.4, 3.0, false), None);
+        assert_eq!(listing_roll(2.0, 2.1, 3.0, false), Some(0.0));
+        assert_eq!(listing_roll(-10.1, -8.0, -10.0, true), Some(1.0));
+        assert_eq!(listing_roll(1.0, 1.0, 1.0, false), None);
+    }
+
+    #[test]
     fn card_value_matches_setup_factor() {
         let entry = super::super::riven_data::RivenEntry {
             tag: "WeaponCritChanceMod".into(),
@@ -614,6 +734,22 @@ mod tests {
         }
         assert!(super::is_multiplier("WeaponFactionDamageTechrot"), "new factions print as x1.05");
         assert!(!super::is_multiplier("WeaponMeleeComboInitialBonusMod"), "Initial Combo prints as +21.3");
+    }
+
+    #[test]
+    fn overall_grade_averages_only_buffs() {
+        let mut tables = crate::services::riven_data::RivenTables::default();
+        tables.add_weapons(&[serde_json::json!({"uniqueName": "/W/Gun", "name": "Gun", "omegaAttenuation": 1.2})]);
+        let mut riven = parse_owned(&serde_json::json!({
+            "ItemType": "/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare",
+            "UpgradeFingerprint": r#"{"compat":"/W/Gun","buffs":[{"Tag":"WeaponCritChanceMod","Value":0},{"Tag":"WeaponCritDamageMod","Value":1073741823}],"curses":[{"Tag":"WeaponZoomFovMod","Value":0}]}"#
+        })).unwrap();
+        for (roll, grade) in [(0.0, "S"), (1.0, "F")] {
+            riven.curses[0].roll = roll;
+            let decoded = decode(&riven, &tables, None).unwrap();
+            assert_eq!((decoded.perfect, decoded.grade), (0.5, "B"));
+            assert_eq!(decoded.stats[2].grade, grade);
+        }
     }
 
     #[test]
@@ -689,8 +825,12 @@ mod tests {
 
     #[test]
     fn similarity() {
+        let rounded = |mine: &[(&str, bool)], listing: &[(String, f64, bool)], difference| {
+            let (pct, matched) = super::similarity(mine, listing, difference);
+            (pct.round() as u32, matched)
+        };
         let listing = |a: &[(&str, bool)]| a.iter().map(|&(n, p)| (n.to_string(), 0.0, p)).collect::<Vec<_>>();
-        let score = |l: &[(&str, bool)]| super::similarity(&[("WeaponCritDamageMod", true), ("WeaponFireIterationsMod", true), ("WeaponZoomFovMod", false)], &listing(l));
+        let score = |l: &[(&str, bool)]| rounded(&[("WeaponCritDamageMod", true), ("WeaponFireIterationsMod", true), ("WeaponZoomFovMod", false)], &listing(l), 0.0);
 
         let (pct, matched) = score(&[("critical_damage", true), ("multishot", true), ("zoom", false)]);
         assert_eq!((pct, matched), (100, vec![true, true, true]));
@@ -699,10 +839,17 @@ mod tests {
         let other_curse = score(&[("critical_damage", true), ("multishot", true), ("recoil", false)]).0;
         let (flipped, matched) = score(&[("critical_damage", true), ("multishot", true), ("zoom", true)]);
         let one_buff = score(&[("critical_damage", true), ("status_chance", true), ("zoom", false)]).0;
-        assert_eq!([no_curse, extra_buff, other_curse, flipped, one_buff], [80, 71, 67, 57, 43]);
+        assert_eq!([no_curse, extra_buff, other_curse, flipped, one_buff], [64, 57, 67, 37, 43]);
         assert_eq!(matched, vec![true, true, false], "a buff is no match for the same stat as a curse");
 
-        assert_eq!(super::similarity(&[("WeaponMeleeDamageMod", true)], &listing(&[("base_damage_/_melee_damage", true)])).0, 100);
+        let mine = [("WeaponCritChanceMod", true), ("WeaponCritDamageMod", true), ("WeaponFireIterationsMod", true), ("WeaponZoomFovMod", false)];
+        let mut buffs = listing(&[("critical_chance", true), ("critical_damage", true), ("multishot", true)]);
+        assert_eq!(rounded(&mine, &buffs[..2], 0.0).0, 37);
+        assert_eq!(rounded(&mine, &buffs, 0.0).0, 69);
+        buffs.push(("recoil".into(), 0.0, false));
+        assert_eq!(rounded(&mine, &buffs, 0.0).0, 75);
+
+        assert_eq!(rounded(&[("WeaponMeleeDamageMod", true)], &listing(&[("base_damage_/_melee_damage", true)]), 0.0).0, 100);
     }
 
     #[test]

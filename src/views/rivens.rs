@@ -75,6 +75,8 @@ pub struct RivensView {
     open: Option<usize>,
     /// Detail window: hide bidding auctions, keep direct sales (off by default).
     direct_only: bool,
+    hide_my_listings: bool,
+    show_difference: bool,
     show_all_listings: bool,
     /// The open riven's sale form.
     sell: SellForm,
@@ -149,6 +151,7 @@ impl RivensView {
         if self.type_filter.is_empty() {
             self.type_filter = "All";
             self.grade_filter = "All";
+            self.hide_my_listings = true;
         }
         self.refresh_decoded(state);
         let inv = state.inventory.clone();
@@ -560,10 +563,16 @@ impl RivensView {
 
                 // Similar live listings.
                 ui.add_space(10.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(tr("Similar on warframe.market")).font(FontId::new(16.0, theme::display_bold())).color(TEXT()));
                     if kit::chip(ui, !self.direct_only, tr("Auctions")).on_hover_text(tr("Include bidding auctions, not only direct sales")).clicked() {
                         self.direct_only = !self.direct_only;
+                    }
+                    if kit::chip(ui, self.hide_my_listings, tr("Hide my listings")).clicked() {
+                        self.hide_my_listings = !self.hide_my_listings;
+                    }
+                    if kit::chip(ui, self.show_difference, tr("Show difference")).clicked() {
+                        self.show_difference = !self.show_difference;
                     }
                 });
                 ui.add_space(4.0);
@@ -579,34 +588,82 @@ impl RivensView {
                     }
                     Some(auctions) => {
                         let mine: Vec<(&str, bool)> = d.stats.iter().map(|s| (s.tag.as_str(), s.positive)).collect();
-                        let mut similar: Vec<(u32, Vec<bool>, &rivens_wfm::RivenAuction)> = auctions
+                        let player = state.session.as_ref().and_then(|s| s.ingame_name.clone())
+                            .or_else(|| crate::stores::settings(backend).player_name);
+                        let mut similar: Vec<(f64, Vec<bool>, &rivens_wfm::RivenAuction, rivens::ListingComparison)> = auctions
                             .iter()
                             .filter(|a| !self.direct_only || a.direct_sell)
+                            .filter(|a| !self.hide_my_listings || !a.is_mine(player.as_deref(), &state.my_auctions))
                             .map(|a| {
-                                let (pct, matched) = rivens::similarity(&mine, &a.attributes);
-                                (pct, matched, a)
+                                let comparison = state.db.as_ref().map(|db| {
+                                    rivens::compare_listing(riven, d.disposition, &db.rivens, a)
+                                }).unwrap_or_default();
+                                let (pct, matched) = rivens::similarity(&mine, &a.attributes, comparison.grade_difference.unwrap_or(1.0));
+                                (pct, matched, a, comparison)
                             })
-                            .filter(|(pct, _, _)| *pct >= 25)
+                            .filter(|(pct, _, _, comparison)| (if comparison.grade_difference.is_some() { *pct } else { *pct / 0.9 }).round() >= 25.0)
                             .collect();
-                        similar.sort_by(|a, b| b.0.cmp(&a.0).then(a.2.price().unwrap_or(u32::MAX).cmp(&b.2.price().unwrap_or(u32::MAX))));
+                        // Use the displayed precision so price decides ties between equally graded listings.
+                        let tenths = |pct: f64| (pct * 10.0).round() as u32;
+                        similar.sort_by_key(|(pct, _, auction, comparison)| {
+                            (std::cmp::Reverse(tenths(*pct)), comparison.grade_difference.is_none(), auction.price().unwrap_or(u32::MAX))
+                        });
                         if similar.is_empty() {
                             ui.label(RichText::new(tr("No similar rivens listed.")).color(TEXT_MUTED()));
                         }
                         let shown = if self.show_all_listings { similar.len() } else { similar.len().min(20) };
-                        for (pct, matched, a) in &similar[..shown] {
+                        for (pct, matched, a, comparison) in &similar[..shown] {
                             kit::raised(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.horizontal_top(|ui| {
-                                    let pct_color = if *pct >= 75 { POSITIVE() } else if *pct >= 40 { WARNING() } else { NEGATIVE() };
-                                    kit::pill(ui, &format!("{pct}%"), pct_color);
+                                    let pct_color = if *pct >= 75.0 { POSITIVE() } else if *pct >= 40.0 { WARNING() } else { NEGATIVE() };
+                                    // Unreadable rolls sort at the lower end of their possible range.
+                                    let shown_pct = tenths(*pct) as f64 / 10.0;
+                                    let label = if comparison.grade_difference.is_some() { format!("{shown_pct:.1}%") } else { format!("{shown_pct:.1}–{:.1}%", pct / 0.9) };
+                                    kit::pill(ui, &label, pct_color);
                                     kit::plat(ui, a.price().map(f64::from), 14.0);
                                     ui.label(RichText::new(format!("⟳ {}", a.rerolls)).size(12.0).color(REROLL));
                                     ui.vertical(|ui| {
                                         ui.spacing_mut().item_spacing.y = 0.0;
                                         for ((attr, value, positive), hit) in a.attributes.iter().zip(matched) {
                                             let color = if *positive { POSITIVE() } else { NEGATIVE() };
-                                            let text = RichText::new(format!("{value:+} {}", format::title_case(&attr.replace('_', " ")))).size(12.0).color(if *hit { color } else { alpha(color, 0.4) });
-                                            ui.label(if *hit { text } else { text.strikethrough() });
+                                            let same_stat = |tag: &str| rivens_wfm::wfm_attribute(tag) == Some(attr.as_str());
+                                            let owned = d.stats.iter().find(|s| s.positive == *positive && same_stat(&s.tag));
+                                            let entry = state.db.as_ref().and_then(|db| {
+                                                db.rivens.entries(&riven.item_type).iter().find(|e| same_stat(&e.tag))
+                                            });
+                                            let (unit, multiplier) = match (owned, entry) {
+                                                (Some(s), _) => (s.unit, s.multiplier),
+                                                (_, Some(e)) => (e.unit, rivens::is_multiplier(&e.tag)),
+                                                _ => ("", false),
+                                            };
+                                            let name = match attr.as_str() {
+                                                "channeling_damage" => "Initial Combo".to_owned(),
+                                                _ => format::title_case(&attr.replace('_', " ")),
+                                            };
+                                            let reference = owned.filter(|_| self.show_difference).map(|s| s.value)
+                                                .zip(comparison.difference_scale);
+                                            let label = rivens::listing_stat_text(&name, *value, unit, multiplier, reference);
+                                            if let Some(i) = label.rfind(" [") {
+                                                let (stat, diff) = label.split_at(i);
+                                                // Lower recoil is better for both buffs and curses.
+                                                let (better, worse) = if attr == "recoil" { (" [-", " [+") } else { (" [+", " [-") };
+                                                let tint = if diff.starts_with(better) {
+                                                    color.lerp_to_gamma(Color32::WHITE, 0.22)
+                                                } else if diff.starts_with(worse) {
+                                                    alpha(color, 0.75)
+                                                } else {
+                                                    color
+                                                };
+                                                let font = FontId::proportional(12.0);
+                                                let mut job = egui::text::LayoutJob::default();
+                                                job.append(stat, 0.0, egui::TextFormat::simple(font.clone(), color));
+                                                job.append(diff, 0.0, egui::TextFormat::simple(font, tint));
+                                                ui.label(job);
+                                            } else {
+                                                let text = RichText::new(label).size(12.0).color(if *hit { color } else { alpha(color, 0.4) });
+                                                ui.label(if *hit { text } else { text.strikethrough() });
+                                            }
                                         }
                                     });
                                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
