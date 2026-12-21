@@ -12,6 +12,36 @@ use crate::stores::{self, AppState};
 use crate::theme::{self, *};
 use crate::i18n::{tr, trf, trn};
 
+/// Fixed schedule columns: time, faction, and the "starts in" and favorite star at the end.
+const TIME_WIDTH: f32 = 80.0;
+const FACTION_WIDTH: f32 = 120.0;
+const TAIL_WIDTH: f32 = 110.0;
+/// Widest the node and mission columns get.
+const NODE_WIDTH: f32 = 300.0;
+const MISSION_WIDTH: f32 = 220.0;
+
+/// The node and mission columns' widths in the space the fixed ones leave.
+/// Too narrow for both side by side, the mission goes under the node.
+#[derive(Clone, Copy)]
+struct Columns {
+    node: f32,
+    mission: f32,
+    stacked: bool,
+}
+
+impl Columns {
+    fn fit(ui: &Ui) -> Self {
+        // A row's frame margin (6 a side) and the gaps between its five parts.
+        let rest = ui.available_width() - 12.0 - 4.0 * ui.spacing().item_spacing.x - TIME_WIDTH - FACTION_WIDTH - TAIL_WIDTH;
+        let share = rest / (NODE_WIDTH + MISSION_WIDTH);
+        if rest < 0.7 * (NODE_WIDTH + MISSION_WIDTH) {
+            Columns { node: rest.clamp(80.0, NODE_WIDTH), mission: 0.0, stacked: true }
+        } else {
+            Columns { node: (NODE_WIDTH * share).min(NODE_WIDTH), mission: (MISSION_WIDTH * share).min(MISSION_WIDTH), stacked: false }
+        }
+    }
+}
+
 pub struct ArbiView {
     days: i64,
     node_search: String,
@@ -39,10 +69,11 @@ impl ArbiView {
             .collect();
         let mut favorites = settings.arbi_favorites.clone();
 
-        // Left: every node in the rotation, with favorites.
+        // Left: every node in the rotation, with favorites; narrower on small
+        // windows, to leave the schedule its columns.
         egui::Panel::left("arbi-nodes")
             .resizable(false)
-            .exact_size(280.0)
+            .exact_size((ui.available_width() * 0.3).clamp(220.0, 280.0))
             .frame(egui::Frame::new().inner_margin(Margin { left: 0, right: 12, top: 0, bottom: 0 }))
             .show(ui, |ui| {
                 let mut nodes: BTreeMap<String, String> = BTreeMap::new();
@@ -114,9 +145,11 @@ impl ArbiView {
         ui.add_space(4.0);
         egui::Frame::new().fill(BG_SURFACE()).stroke(Stroke::new(1.0, BORDER_STRONG())).corner_radius(RADIUS_MD()).inner_margin(Margin::same(8)).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            let cols = Columns::fit(ui);
             let header = |ui: &mut Ui| {
                 ui.horizontal(|ui| {
-                    for (t, w) in [(tr("Time"), 90.0), (tr("Node"), 300.0), (tr("Mission"), 220.0), (tr("Faction"), 140.0)] {
+                    let mission = (!cols.stacked).then(|| (tr("Mission"), cols.mission));
+                    for (t, w) in [Some((tr("Time"), TIME_WIDTH)), Some((tr("Node"), cols.node)), mission, Some((tr("Faction"), FACTION_WIDTH))].into_iter().flatten() {
                         ui.allocate_ui(egui::vec2(w, 16.0), |ui| {
                             ui.set_width(w);
                             kit::caption(ui, t);
@@ -153,15 +186,28 @@ impl ArbiView {
                             let cell = |ui: &mut Ui, w: f32, text: RichText| {
                                 ui.allocate_ui(egui::vec2(w, 18.0), |ui| {
                                     ui.set_width(w);
-                                    ui.label(text);
+                                    ui.add(egui::Label::new(text).truncate());
                                 });
                             };
-                            cell(ui, 90.0, RichText::new(local.format("%I:%M %p").to_string()).size(12.5).color(TEXT_MUTED()));
-                            cell(ui, 300.0, RichText::new(format::node(&db.node_label(&slot.node_id))).family(theme::body_strong()));
-                            cell(ui, 220.0, RichText::new(crate::i18n::tr_any(r.map(|r| r.mission_type.as_str()).unwrap_or(""))).color(TEXT_SECONDARY()));
+                            cell(ui, TIME_WIDTH, RichText::new(local.format("%I:%M %p").to_string()).size(12.5).color(TEXT_MUTED()));
+                            let node = RichText::new(format::node(&db.node_label(&slot.node_id))).family(theme::body_strong());
+                            let mission = RichText::new(crate::i18n::tr_any(r.map(|r| r.mission_type.as_str()).unwrap_or(""))).color(TEXT_SECONDARY());
+                            if cols.stacked {
+                                ui.allocate_ui(egui::vec2(cols.node, 18.0), |ui| {
+                                    ui.set_width(cols.node);
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 0.0;
+                                        ui.add(egui::Label::new(node).truncate());
+                                        ui.add(egui::Label::new(mission.size(11.5)).truncate());
+                                    });
+                                });
+                            } else {
+                                cell(ui, cols.node, node);
+                                cell(ui, cols.mission, mission);
+                            }
                             let faction = r.map(|r| r.faction.as_str()).unwrap_or("");
-                            ui.allocate_ui(egui::vec2(140.0, 18.0), |ui| {
-                                ui.set_width(140.0);
+                            ui.allocate_ui(egui::vec2(FACTION_WIDTH, 18.0), |ui| {
+                                ui.set_width(FACTION_WIDTH);
                                 if !faction.is_empty() {
                                     kit::pill(ui, &crate::i18n::tr_any(faction), theme::faction_color(faction));
                                 }

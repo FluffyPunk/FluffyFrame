@@ -108,8 +108,13 @@ impl RunsView {
         self.history(ui, &shown, db);
     }
 
-    /// Saved runs, newest first; a click shows one in detail.
+    /// Saved runs, newest first; a click shows one in detail. Its columns are
+    /// wider than a small window's page: it scrolls sideways then.
     fn history(&mut self, ui: &mut Ui, runs: &[&ArbiRecord], db: Option<&ItemDb>) {
+        egui::ScrollArea::horizontal().id_salt("arbi-history").show(ui, |ui| self.history_table(ui, runs, db));
+    }
+
+    fn history_table(&mut self, ui: &mut Ui, runs: &[&ArbiRecord], db: Option<&ItemDb>) {
         TableBuilder::new(ui)
             .striped(true)
             .sense(Sense::click())
@@ -215,12 +220,15 @@ pub(super) fn outcome(ui: &mut Ui, completed: bool) {
 pub(super) fn stats(ui: &mut Ui, items: &[(&str, String)]) {
     ui.horizontal_wrapped(|ui| {
         for (label, value) in items {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                kit::caption(ui, label);
-                ui.label(RichText::new(value).size(15.0).family(theme::body_strong()));
+            // Each number with its label, so the row wraps between them.
+            kit::keep_together(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    kit::caption(ui, label);
+                    ui.label(RichText::new(value).size(15.0).family(theme::body_strong()));
+                });
+                ui.add_space(18.0);
             });
-            ui.add_space(18.0);
         }
     });
 }

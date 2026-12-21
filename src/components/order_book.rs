@@ -19,6 +19,10 @@ use crate::theme::{self, *};
 /// Orders listed per side at first, and added per "Show more".
 const ORDERS_STEP: usize = 30;
 
+/// Below this much room left under the controls (about four orders), the list
+/// is laid out inline and the whole card scrolls instead.
+const MIN_LIST_HEIGHT: f32 = 130.0;
+
 /// The item the book is for.
 pub struct BookItem<'a> {
     /// `None`: not on warframe.market, the panel says so.
@@ -160,232 +164,242 @@ impl OrderBook {
                 style.spacing.interact_size.y = 22.0;
                 style.spacing.item_spacing = vec2(6.0, 5.0);
             }
-            ui.label(RichText::new(tr("Market Listings")).font(FontId::new(17.0, theme::display())));
-            let listed = self.listed(&item);
-            // The pool priced and charted: "All" falls back to the item's default.
-            let variant = listed.unwrap_or(item.variant);
-            ui.horizontal_wrapped(|ui| {
-                if let Some(slug) = item.slug {
-                    if kit::ghost_button(ui, tr("Refresh")).clicked() {
-                        backend.prices(PriceCmd::Refresh(vec![(slug.to_string(), variant)]));
-                        backend.market(MarketCmd::TopOrders { slug: slug.to_string(), variant });
-                        // The full book is fetched again when next shown.
-                        self.all_orders_requested.clear();
-                        self.chart.refresh(backend, state, slug);
+            // On a short window the controls alone fill the panel: the card scrolls
+            // as a whole then, the order list inline at its end.
+            egui::ScrollArea::vertical().id_salt("book-card").auto_shrink([false, true]).show(ui, |ui| {
+                ui.label(RichText::new(tr("Market Listings")).font(FontId::new(17.0, theme::display())));
+                let listed = self.listed(&item);
+                // The pool priced and charted: "All" falls back to the item's default.
+                let variant = listed.unwrap_or(item.variant);
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(slug) = item.slug {
+                        if kit::ghost_button(ui, tr("Refresh")).clicked() {
+                            backend.prices(PriceCmd::Refresh(vec![(slug.to_string(), variant)]));
+                            backend.market(MarketCmd::TopOrders { slug: slug.to_string(), variant });
+                            // The full book is fetched again when next shown.
+                            self.all_orders_requested.clear();
+                            self.chart.refresh(backend, state, slug);
+                        }
+                        if kit::ghost_button(ui, tr("Open WFM")).clicked() {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://warframe.market/items/{slug}")));
+                        }
                     }
-                    if kit::ghost_button(ui, tr("Open WFM")).clicked() {
-                        ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://warframe.market/items/{slug}")));
+                    if item.details && kit::ghost_button(ui, tr("Details")).clicked() {
+                        action = Some(Action::Details);
                     }
-                }
-                if item.details && kit::ghost_button(ui, tr("Details")).clicked() {
-                    action = Some(Action::Details);
-                }
-                if kit::ghost_button(ui, "×").clicked() {
-                    action = Some(Action::Close);
-                }
-            });
-            ui.add_space(2.0);
-
-            ui.horizontal(|ui| {
-                egui::Frame::new().fill(BG_WELL()).corner_radius(RADIUS_SM()).inner_margin(Margin::same(3)).show(ui, |ui| {
-                    kit::remote_image(ui, item.image, vec2(40.0, 40.0));
+                    if kit::ghost_button(ui, "×").clicked() {
+                        action = Some(Action::Close);
+                    }
                 });
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add(egui::Label::new(RichText::new(tr_any(item.name)).family(theme::body_strong()).size(14.0)).truncate());
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        subtitle(ui, variant);
+                ui.add_space(2.0);
+
+                ui.horizontal(|ui| {
+                    egui::Frame::new().fill(BG_WELL()).corner_radius(RADIUS_SM()).inner_margin(Margin::same(3)).show(ui, |ui| {
+                        kit::remote_image(ui, item.image, vec2(40.0, 40.0));
+                    });
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.add(egui::Label::new(RichText::new(tr_any(item.name)).family(theme::body_strong()).size(14.0)).truncate());
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            subtitle(ui, variant);
+                        });
                     });
                 });
-            });
 
-            let Some(slug) = item.slug else {
-                ui.label(RichText::new(tr("Not tradable on warframe.market.")).color(TEXT_MUTED()));
-                return;
-            };
-            ui.add_space(2.0);
-            kit::tabs(ui, &mut self.tab, &[(BookTab::Listings, tr("Listings").into()), (BookTab::Statistics, tr("Statistics").into())]);
-            if self.tab == BookTab::Statistics {
-                self.chart.ui(ui, state, backend, slug, variant, &mut self.side);
-                return;
-            }
-            if self.tax_requested.insert(slug.to_string()) && !state.trading_tax.contains_key(slug) {
-                backend.market(MarketCmd::TradingTax(slug.to_string()));
-            }
-            // Every order, as on warframe.market's item page; the filter hides
-            // offline users (`/top` would have online users only).
-            let key = crate::ipc::all_orders_key(slug, listed);
-            if self.all_orders_requested.insert(key.clone()) {
-                backend.market(MarketCmd::AllOrders { slug: slug.to_string(), variant: listed });
-            }
-            if self.orders_key != key {
-                self.orders_shown = (ORDERS_STEP, ORDERS_STEP);
-                self.orders_key = key.clone();
-            }
-            let book = state.top_orders.get(&key).cloned();
-            // Copied: the filter box below changes it (seen next frame).
-            let online_only = self.online_only;
-            let online = |o: &&Order| !online_only || o.user_status.as_deref().is_some_and(|s| s != "offline");
-            let side = self.side;
-            let total = book.as_ref().map_or(0, |b| side_orders(b, side).len());
-            let mut list: Vec<Order> = book.as_ref().map(|b| side_orders(b, side).iter().filter(online).cloned().collect()).unwrap_or_default();
-            // Status first (the book's order), then reputation instead of price.
-            let by_reputation = |o: &Order| (status_rank(o), std::cmp::Reverse(o.reputation.unwrap_or(0)));
-            let by_rep = match side {
-                OrderType::Sell => &mut self.sort_by_reputation.0,
-                OrderType::Buy => &mut self.sort_by_reputation.1,
-            };
-            if *by_rep {
-                list.sort_by_key(by_reputation);
-            }
-            // Per unit: a bulk order's platinum buys a whole batch.
-            // Of the priced rank only: under "All", a maxed buy order would
-            // outbid every unranked sell and make the spread negative.
-            let priced = |o: &&Order| online(o) && o.variant() == variant;
-            let best_wts = book.as_ref().and_then(|b| b.sell.iter().filter(priced).map(|o| o.unit_price()).min_by(f64::total_cmp));
-            let best_wtb = book.as_ref().and_then(|b| b.buy.iter().filter(priced).map(|o| o.unit_price()).max_by(f64::total_cmp));
-            ui.columns(4, |cols| {
-                let tile = |ui: &mut Ui, label: &str, v: Option<String>, color: egui::Color32| {
-                    egui::Frame::new().fill(BG_RAISED()).stroke(Stroke::new(1.0, BORDER())).corner_radius(RADIUS_SM()).inner_margin(Margin::symmetric(8, 5)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(RichText::new(label.to_uppercase()).size(10.5).color(TEXT_MUTED()));
-                        ui.label(RichText::new(v.unwrap_or("-".into())).family(theme::body_strong()).size(13.0).color(color));
-                    });
+                let Some(slug) = item.slug else {
+                    ui.label(RichText::new(tr("Not tradable on warframe.market.")).color(TEXT_MUTED()));
+                    return;
                 };
-                tile(&mut cols[0], tr("Best WTS"), best_wts.map(plat_text), POSITIVE());
-                tile(&mut cols[1], tr("Best WTB"), best_wtb.map(plat_text), NEGATIVE());
-                let spread = best_wts.zip(best_wtb).map(|(s, b)| plat_text(s - b));
-                tile(&mut cols[2], tr("Spread"), spread, TEXT());
-                let tax = state.trading_tax.get(slug).map(|t| format!("{} cr", compact(*t as u64)));
-                tile(&mut cols[3], tr("Tax"), tax, TEXT());
-            });
-
-            // Filters in one box (original: online toggle, rank view, two sorts).
-            egui::Frame::new().stroke(Stroke::new(1.0, BORDER())).corner_radius(RADIUS_SM()).inner_margin(Margin::same(8)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.checkbox(&mut self.online_only, RichText::new(tr("Online/In-game only")).size(12.0));
-                let caption = |ui: &mut Ui, t: &str| {
-                    ui.label(RichText::new(t).size(10.5).color(TEXT_MUTED()));
+                ui.add_space(2.0);
+                kit::tabs(ui, &mut self.tab, &[(BookTab::Listings, tr("Listings").into()), (BookTab::Statistics, tr("Statistics").into())]);
+                if self.tab == BookTab::Statistics {
+                    self.chart.ui(ui, state, backend, slug, variant, &mut self.side);
+                    return;
+                }
+                if self.tax_requested.insert(slug.to_string()) && !state.trading_tax.contains_key(slug) {
+                    backend.market(MarketCmd::TradingTax(slug.to_string()));
+                }
+                // Every order, as on warframe.market's item page; the filter hides
+                // offline users (`/top` would have online users only).
+                let key = crate::ipc::all_orders_key(slug, listed);
+                if self.all_orders_requested.insert(key.clone()) {
+                    backend.market(MarketCmd::AllOrders { slug: slug.to_string(), variant: listed });
+                }
+                if self.orders_key != key {
+                    self.orders_shown = (ORDERS_STEP, ORDERS_STEP);
+                    self.orders_key = key.clone();
+                }
+                let book = state.top_orders.get(&key).cloned();
+                // Copied: the filter box below changes it (seen next frame).
+                let online_only = self.online_only;
+                let online = |o: &&Order| !online_only || o.user_status.as_deref().is_some_and(|s| s != "offline");
+                let side = self.side;
+                let total = book.as_ref().map_or(0, |b| side_orders(b, side).len());
+                let mut list: Vec<Order> = book.as_ref().map(|b| side_orders(b, side).iter().filter(online).cloned().collect()).unwrap_or_default();
+                // Status first (the book's order), then reputation instead of price.
+                let by_reputation = |o: &Order| (status_rank(o), std::cmp::Reverse(o.reputation.unwrap_or(0)));
+                let by_rep = match side {
+                    OrderType::Sell => &mut self.sort_by_reputation.0,
+                    OrderType::Buy => &mut self.sort_by_reputation.1,
                 };
-                caption(ui, tr("SORT"));
-                let best = if side == OrderType::Sell { tr("Best price") } else { tr("Best offer") };
-                egui::ComboBox::from_id_salt("book-sort").width(ui.available_width()).selected_text(RichText::new(if *by_rep { tr("Reputation") } else { best }).size(12.0)).show_ui(ui, |ui| {
-                    ui.selectable_value(by_rep, false, best);
-                    ui.selectable_value(by_rep, true, tr("Reputation"));
+                if *by_rep {
+                    list.sort_by_key(by_reputation);
+                }
+                // Per unit: a bulk order's platinum buys a whole batch.
+                // Of the priced rank only: under "All", a maxed buy order would
+                // outbid every unranked sell and make the spread negative.
+                let priced = |o: &&Order| online(o) && o.variant() == variant;
+                let best_wts = book.as_ref().and_then(|b| b.sell.iter().filter(priced).map(|o| o.unit_price()).min_by(f64::total_cmp));
+                let best_wtb = book.as_ref().and_then(|b| b.buy.iter().filter(priced).map(|o| o.unit_price()).max_by(f64::total_cmp));
+                ui.columns(4, |cols| {
+                    let tile = |ui: &mut Ui, label: &str, v: Option<String>, color: egui::Color32| {
+                        egui::Frame::new().fill(BG_RAISED()).stroke(Stroke::new(1.0, BORDER())).corner_radius(RADIUS_SM()).inner_margin(Margin::symmetric(8, 5)).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            ui.label(RichText::new(label.to_uppercase()).size(10.5).color(TEXT_MUTED()));
+                            ui.label(RichText::new(v.unwrap_or("-".into())).family(theme::body_strong()).size(13.0).color(color));
+                        });
+                    };
+                    tile(&mut cols[0], tr("Best WTS"), best_wts.map(plat_text), POSITIVE());
+                    tile(&mut cols[1], tr("Best WTB"), best_wtb.map(plat_text), NEGATIVE());
+                    let spread = best_wts.zip(best_wtb).map(|(s, b)| plat_text(s - b));
+                    tile(&mut cols[2], tr("Spread"), spread, TEXT());
+                    let tax = state.trading_tax.get(slug).map(|t| format!("{} cr", compact(*t as u64)));
+                    tile(&mut cols[3], tr("Tax"), tax, TEXT());
                 });
-            });
 
-            ui.columns(2, |cols| {
-                for (i, (label, color, kind)) in [(tr("Post WTS"), POSITIVE(), OrderType::Sell), (tr("Post WTB"), NEGATIVE(), OrderType::Buy)].into_iter().enumerate() {
-                    let btn = egui::Button::new(RichText::new(label).size(12.5).color(color))
-                        .fill(alpha(color, 0.12))
-                        .stroke(Stroke::new(1.0, color));
-                    // add_sized centers the label (min_size alone leaves it left).
-                    let w = cols[i].available_width();
-                    if cols[i].add_sized([w, 26.0], btn).clicked()
-                        && let Some(catalog_item) = state.catalog.as_ref().and_then(|c| c.by_slug(slug))
+                // Filters in one box (original: online toggle, rank view, two sorts).
+                egui::Frame::new().stroke(Stroke::new(1.0, BORDER())).corner_radius(RADIUS_SM()).inner_margin(Margin::same(8)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.checkbox(&mut self.online_only, RichText::new(tr("Online/In-game only")).size(12.0));
+                    let caption = |ui: &mut Ui, t: &str| {
+                        ui.label(RichText::new(t).size(10.5).color(TEXT_MUTED()));
+                    };
+                    caption(ui, tr("SORT"));
+                    let best = if side == OrderType::Sell { tr("Best price") } else { tr("Best offer") };
+                    egui::ComboBox::from_id_salt("book-sort").width(ui.available_width()).selected_text(RichText::new(if *by_rep { tr("Reputation") } else { best }).size(12.0)).show_ui(ui, |ui| {
+                        ui.selectable_value(by_rep, false, best);
+                        ui.selectable_value(by_rep, true, tr("Reputation"));
+                    });
+                });
+
+                ui.columns(2, |cols| {
+                    for (i, (label, color, kind)) in [(tr("Post WTS"), POSITIVE(), OrderType::Sell), (tr("Post WTB"), NEGATIVE(), OrderType::Buy)].into_iter().enumerate() {
+                        let btn = egui::Button::new(RichText::new(label).size(12.5).color(color))
+                            .fill(alpha(color, 0.12))
+                            .stroke(Stroke::new(1.0, color));
+                        // add_sized centers the label (min_size alone leaves it left).
+                        let w = cols[i].available_width();
+                        if cols[i].add_sized([w, 26.0], btn).clicked()
+                            && let Some(catalog_item) = state.catalog.as_ref().and_then(|c| c.by_slug(slug))
+                        {
+                            let average = state.price(slug, item.variant);
+                            let suggested = match kind {
+                                OrderType::Sell => best_wts.or(average),
+                                OrderType::Buy => best_wtb.or_else(|| average.map(|p| p * 0.8)),
+                            };
+                            self.draft = Some(OrderDraft {
+                                order_type: kind,
+                                item_id: catalog_item.id.clone(),
+                                name: item.name.to_string(),
+                                variant,
+                                max_rank: item.max_rank.filter(|m| *m > 0),
+                                platinum: (suggested.unwrap_or(1.0).round() as u32).max(1),
+                                quantity: 1,
+                                per_trade: catalog_item.bulk_tradable.then_some(1),
+                            });
+                        }
+                    }
+                });
+                // One side at a time, as on the site.
+                let count = |b: &TopOrders, side: OrderType| side_orders(b, side).iter().filter(online).count();
+                let labels = book.as_ref().map_or(("WTS".into(), "WTB".into()), |b| (format!("WTS · {}", count(b, OrderType::Sell)), format!("WTB · {}", count(b, OrderType::Buy))));
+                ui.horizontal_wrapped(|ui| {
+                    kit::segmented(ui, &mut self.side, &[(OrderType::Sell, labels.0.as_str()), (OrderType::Buy, labels.1.as_str())]);
+                    // As the site's rank filter: every rank, or maxed only.
+                    if let Some(max) = item.max_rank.filter(|m| *m > 0)
+                        && kit::segmented(ui, &mut self.maxed, &[(false, tr("All")), (true, tr("Maxed"))])
                     {
-                        let average = state.price(slug, item.variant);
-                        let suggested = match kind {
-                            OrderType::Sell => best_wts.or(average),
-                            OrderType::Buy => best_wtb.or_else(|| average.map(|p| p * 0.8)),
-                        };
-                        self.draft = Some(OrderDraft {
-                            order_type: kind,
-                            item_id: catalog_item.id.clone(),
-                            name: item.name.to_string(),
-                            variant,
-                            max_rank: item.max_rank.filter(|m| *m > 0),
-                            platinum: (suggested.unwrap_or(1.0).round() as u32).max(1),
-                            quantity: 1,
-                            per_trade: catalog_item.bulk_tradable.then_some(1),
+                        let priced = if self.maxed { Variant::Rank(max) } else { item.variant };
+                        backend.market(MarketCmd::TopOrders { slug: slug.to_string(), variant: priced });
+                        backend.prices(PriceCmd::Request(vec![(slug.to_string(), priced)]));
+                    }
+                });
+                ui.add_space(2.0);
+                if book.is_none() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(RichText::new(tr("Loading order book…")).color(TEXT_MUTED()));
+                    });
+                    return;
+                }
+                let shown = match side {
+                    OrderType::Sell => &mut self.orders_shown.0,
+                    OrderType::Buy => &mut self.orders_shown.1,
+                };
+                let mut orders = |ui: &mut Ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    if list.is_empty() {
+                        let hidden = total.saturating_sub(list.len());
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(if side == OrderType::Sell { tr("No sell orders") } else { tr("No buy orders") }).size(11.5).color(TEXT_MUTED()));
+                        if hidden > 0 {
+                            ui.label(RichText::new(trf("{} offline, hidden by the filter", &[&hidden])).size(11.0).color(TEXT_MUTED()));
+                        }
+                    }
+                    for o in list.iter().take(*shown) {
+                        egui::Frame::new().stroke(Stroke::new(1.0, BORDER())).inner_margin(Margin::symmetric(8, 5)).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            // Name and rank, then status, quantity, price and the actions, on one line.
+                            kit::split_row(
+                                ui,
+                                |ui| {
+                                    ui.label(RichText::new(o.user_name.as_deref().unwrap_or("?")).size(12.0));
+                                    if let Some(r) = o.rank {
+                                        ui.label(RichText::new(format!("R{r}")).size(10.5).color(TEXT_MUTED()));
+                                    }
+                                },
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    let small = |t: &str| egui::Button::new(RichText::new(t).size(11.5)).min_size(vec2(0.0, 20.0));
+                                    if let Some(url) = o.profile_url()
+                                        && ui.add(small(tr("Profile"))).clicked()
+                                    {
+                                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                                    }
+                                    if let Some(w) = o.whisper(item.name)
+                                        && ui.add(small(tr("Whisper"))).on_hover_text(&w).clicked()
+                                    {
+                                        ui.ctx().copy_text(w);
+                                    }
+                                    ui.label(RichText::new(o.price_text()).family(theme::body_strong()).size(12.5).color(ACCENT_BRIGHT()))
+                                        .on_hover_text(if o.per_trade > 1 { format!("{}p per {} ({:.2}p each)", o.platinum, o.per_trade, o.unit_price()) } else { String::new() });
+                                    ui.label(RichText::new(format!("x{}", o.quantity)).size(11.0).color(TEXT_MUTED()));
+                                    let (st, sc) = match o.user_status.as_deref() {
+                                        Some("ingame") => (tr("IN GAME"), POSITIVE()),
+                                        Some("online") => (tr("ONLINE"), INFO()),
+                                        _ => (tr("OFFLINE"), TEXT_MUTED()),
+                                    };
+                                    status_pill(ui, st, sc);
+                                },
+                            );
                         });
                     }
-                }
-            });
-            // One side at a time, as on the site.
-            let count = |b: &TopOrders, side: OrderType| side_orders(b, side).iter().filter(online).count();
-            let labels = book.as_ref().map_or(("WTS".into(), "WTB".into()), |b| (format!("WTS · {}", count(b, OrderType::Sell)), format!("WTB · {}", count(b, OrderType::Buy))));
-            ui.horizontal_wrapped(|ui| {
-                kit::segmented(ui, &mut self.side, &[(OrderType::Sell, labels.0.as_str()), (OrderType::Buy, labels.1.as_str())]);
-                // As the site's rank filter: every rank, or maxed only.
-                if let Some(max) = item.max_rank.filter(|m| *m > 0)
-                    && kit::segmented(ui, &mut self.maxed, &[(false, tr("All")), (true, tr("Maxed"))])
-                {
-                    let priced = if self.maxed { Variant::Rank(max) } else { item.variant };
-                    backend.market(MarketCmd::TopOrders { slug: slug.to_string(), variant: priced });
-                    backend.prices(PriceCmd::Request(vec![(slug.to_string(), priced)]));
-                }
-            });
-            ui.add_space(2.0);
-            if book.is_none() {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(RichText::new(tr("Loading order book…")).color(TEXT_MUTED()));
-                });
-                return;
-            }
-            let shown = match side {
-                OrderType::Sell => &mut self.orders_shown.0,
-                OrderType::Buy => &mut self.orders_shown.1,
-            };
-            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                if list.is_empty() {
-                    let hidden = total.saturating_sub(list.len());
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(if side == OrderType::Sell { tr("No sell orders") } else { tr("No buy orders") }).size(11.5).color(TEXT_MUTED()));
-                    if hidden > 0 {
-                        ui.label(RichText::new(trf("{} offline, hidden by the filter", &[&hidden])).size(11.0).color(TEXT_MUTED()));
+                    let more = list.len().saturating_sub(*shown);
+                    if more > 0 {
+                        ui.add_space(4.0);
+                        let step = more.min(ORDERS_STEP);
+                        if ui.add_sized([ui.available_width(), 22.0], egui::Button::new(RichText::new(trf("Show {} more ({} left)", &[&step, &more])).size(11.5))).clicked() {
+                            *shown += ORDERS_STEP;
+                        }
                     }
-                }
-                for o in list.iter().take(*shown) {
-                    egui::Frame::new().stroke(Stroke::new(1.0, BORDER())).inner_margin(Margin::symmetric(8, 5)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        // Name and rank, then status, quantity, price and the actions, on one line.
-                        kit::split_row(
-                            ui,
-                            |ui| {
-                                ui.label(RichText::new(o.user_name.as_deref().unwrap_or("?")).size(12.0));
-                                if let Some(r) = o.rank {
-                                    ui.label(RichText::new(format!("R{r}")).size(10.5).color(TEXT_MUTED()));
-                                }
-                            },
-                            |ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                let small = |t: &str| egui::Button::new(RichText::new(t).size(11.5)).min_size(vec2(0.0, 20.0));
-                                if let Some(url) = o.profile_url()
-                                    && ui.add(small(tr("Profile"))).clicked()
-                                {
-                                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-                                }
-                                if let Some(w) = o.whisper(item.name)
-                                    && ui.add(small(tr("Whisper"))).on_hover_text(&w).clicked()
-                                {
-                                    ui.ctx().copy_text(w);
-                                }
-                                ui.label(RichText::new(o.price_text()).family(theme::body_strong()).size(12.5).color(ACCENT_BRIGHT()))
-                                    .on_hover_text(if o.per_trade > 1 { format!("{}p per {} ({:.2}p each)", o.platinum, o.per_trade, o.unit_price()) } else { String::new() });
-                                ui.label(RichText::new(format!("x{}", o.quantity)).size(11.0).color(TEXT_MUTED()));
-                                let (st, sc) = match o.user_status.as_deref() {
-                                    Some("ingame") => (tr("IN GAME"), POSITIVE()),
-                                    Some("online") => (tr("ONLINE"), INFO()),
-                                    _ => (tr("OFFLINE"), TEXT_MUTED()),
-                                };
-                                status_pill(ui, st, sc);
-                            },
-                        );
-                    });
-                }
-                let more = list.len().saturating_sub(*shown);
-                if more > 0 {
-                    ui.add_space(4.0);
-                    let step = more.min(ORDERS_STEP);
-                    if ui.add_sized([ui.available_width(), 22.0], egui::Button::new(RichText::new(trf("Show {} more ({} left)", &[&step, &more])).size(11.5))).clicked() {
-                        *shown += ORDERS_STEP;
-                    }
+                };
+                // Its own scroll while a few rows fit below the controls.
+                if ui.available_height() >= MIN_LIST_HEIGHT {
+                    egui::ScrollArea::vertical().id_salt("book-orders").auto_shrink(false).show(ui, orders);
+                } else {
+                    orders(ui);
                 }
             });
         });

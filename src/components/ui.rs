@@ -288,14 +288,19 @@ pub fn timer(ui: &mut Ui, text: &str) {
 /// Space kept between a [`popup`] and the app window's edges.
 const POPUP_PAD: f32 = 32.0;
 
+/// The most a modal's contents may take, inside `margin` on each side, so the
+/// modal stays within the app window (less [`POPUP_PAD`]) however small it is.
+pub fn modal_max_size(ctx: &egui::Context, margin: f32) -> Vec2 {
+    (ctx.content_rect().shrink(POPUP_PAD).size() - Vec2::splat(2.0 * margin)).max(Vec2::splat(120.0))
+}
+
 /// A modal panel filling the app window (less [`POPUP_PAD`]) over a dimmed
 /// background, with `title` and a close button on top. Its size follows the
 /// window each frame, so resizing the app resizes it. Escape or a click on the
 /// background closes it too. Returns false once it should close.
 pub fn popup(ctx: &egui::Context, id: &str, title: &str, add: impl FnOnce(&mut Ui)) -> bool {
     const MARGIN: i8 = 18;
-    let area = ctx.content_rect().shrink(POPUP_PAD);
-    let inner = (area.size() - Vec2::splat(2.0 * MARGIN as f32)).max(Vec2::splat(120.0));
+    let inner = modal_max_size(ctx, MARGIN as f32);
     let frame = Frame::new()
         .fill(BG_SURFACE())
         .stroke(Stroke::new(1.0, BORDER_STRONG()))
