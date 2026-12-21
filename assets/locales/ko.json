@@ -84,7 +84,13 @@
     "Void Fissures": "보이드 균열",
     "Warframe.market": "Warframe.market",
     "World": "월드",
-    "{} in": "{}까지"
+    "{} in": "{}까지",
+    "Not unlocked yet": "아직 해금되지 않음",
+    "Complete {}": "{} 완료",
+    "Reach Mastery Rank {}": "마스터리 랭크 {} 달성",
+    "Reach rank {} with {}": "{1}에서 랭크 {0} 달성",
+    "Complete the {} Junction": "교차점({}) 완료",
+    "Complete the star chart up to {}": "{}까지 성계 지도 완료"
   },
   "Messages": {
     " (Steel Path)": " (강철의 길)",
@@ -1299,7 +1305,10 @@
     "Version {}": "버전 {}",
     "Void fissure alerts": "보이드 균열 알림",
     "WFHelper (original project)": "WFHelper (원본 프로젝트)",
-    "Zooms the whole app.": "앱 전체를 확대합니다."
+    "Zooms the whole app.": "앱 전체를 확대합니다.",
+    "Spoilers": "스포일러",
+    "Show features not unlocked yet": "아직 해금되지 않은 기능 표시",
+    "Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it.": "끄면: 인벤토리상 잠긴 기능(강철의 길, 리벤, 집정관 사냥, 오픈 월드…)은 가려지고 해금 조건이 표시됩니다."
   },
   "Setup": {
     "Back": "뒤로",

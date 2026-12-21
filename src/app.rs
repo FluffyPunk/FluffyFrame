@@ -59,6 +59,7 @@ impl eframe::App for FluffyFrameApp {
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
         let settings = stores::settings(&self.backend);
+        self.state.show_spoilers = settings.show_spoilers;
         if self.current == ViewName::Setup && settings.setup_complete {
             self.current = ViewName::from_id(&settings.landing_view).unwrap_or(ViewName::Inventory);
         }

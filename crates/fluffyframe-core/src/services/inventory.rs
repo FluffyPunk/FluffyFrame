@@ -256,6 +256,11 @@ pub struct Inventory {
     pub loadouts: Vec<super::loadouts::LoadoutPreset>,
     #[serde(default)]
     pub progress: ResetProgress,
+    /// Quest keys (`QuestKeys`) the account has completed; `None` when the payload
+    /// has no quest list (an import that leaves it out), so quest-gated features
+    /// can't be judged.
+    #[serde(default)]
+    pub completed_quests: Option<std::collections::HashSet<String>>,
 }
 
 /// What the inventory says about daily and weekly activities, so the checklist
@@ -481,6 +486,13 @@ impl Inventory {
                 });
             }
         }
+
+        inv.completed_quests = root.get("QuestKeys").and_then(Value::as_array).map(|keys| {
+            keys.iter()
+                .filter(|k| k.get("Completed").and_then(Value::as_bool) == Some(true))
+                .filter_map(|k| Some(k.get("ItemType")?.as_str()?.to_string()))
+                .collect()
+        });
 
         for entry in arr(&root, "Affiliations") {
             if let Some(tag) = entry.get("Tag").and_then(Value::as_str) {

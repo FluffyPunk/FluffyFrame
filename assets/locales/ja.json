@@ -84,7 +84,13 @@
     "Void Fissures": "Void 亀裂",
     "Warframe.market": "Warframe.market",
     "World": "ワールド",
-    "{} in": "{} まで"
+    "{} in": "{} まで",
+    "Not unlocked yet": "未解放",
+    "Complete {}": "「{}」をクリア",
+    "Reach Mastery Rank {}": "マスタリーランク{}に到達",
+    "Reach rank {} with {}": "{1}でランク{0}に到達",
+    "Complete the {} Junction": "ジャンクション（{}）をクリア",
+    "Complete the star chart up to {}": "「{}」までの星系マップをクリア"
   },
   "Messages": {
     " (Steel Path)": " (鋼の道のり)",
@@ -1299,7 +1305,10 @@
     "Version {}": "バージョン {}",
     "Void fissure alerts": "Void 亀裂の通知",
     "WFHelper (original project)": "WFHelper（元のプロジェクト）",
-    "Zooms the whole app.": "アプリ全体を拡大します。"
+    "Zooms the whole app.": "アプリ全体を拡大します。",
+    "Spoilers": "ネタバレ",
+    "Show features not unlocked yet": "未解放の機能を表示",
+    "Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it.": "オフ：インベントリ上で未解放のもの（鋼の道のり、Riven、アルコン討伐戦、オープンワールドなど）は隠され、解放条件が表示されます。"
   },
   "Setup": {
     "Back": "戻る",

@@ -8,9 +8,10 @@ use egui_extras::{Column, TableBuilder};
 use fluffyframe_core::services::arbi_run::{ArbiRecord, ArbiRun};
 use fluffyframe_core::services::item_database::ItemDb;
 use fluffyframe_core::services::run_log::RunKind;
+use fluffyframe_core::services::unlocks::Feature;
 
 use crate::arbi_overlay::run_name;
-use crate::components::{format, ui as kit};
+use crate::components::{format, locked, ui as kit};
 use crate::i18n::{tr, trf};
 use crate::ipc::{Backend, LogCmd};
 use crate::stores::{self, AppState};
@@ -48,11 +49,16 @@ impl RunsView {
                 (Tab::ProfitTaker, tr("Profit-Taker").into()),
             ],
         );
-        match self.tab {
+        let feature = match self.tab {
+            Tab::Arbitrations => Feature::Arbitrations,
+            Tab::Eidolons => Feature::Eidolons,
+            Tab::ProfitTaker => Feature::ProfitTaker,
+        };
+        locked::gate(ui, state, feature, |ui| match self.tab {
             Tab::Arbitrations => self.arbitrations(ui, state, backend),
             Tab::Eidolons => super::runs_eidolon::ui(ui, &state.runs.eidolons, &mut self.eidolon_selected, backend),
             Tab::ProfitTaker => super::runs_pt::ui(ui, &state.runs.profit_taker, &mut self.pt_selected, backend),
-        }
+        });
     }
 
     fn arbitrations(&mut self, ui: &mut Ui, state: &AppState, backend: &Backend) {

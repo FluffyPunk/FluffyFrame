@@ -19,6 +19,7 @@ use fluffyframe_core::services::item_database::ItemDb;
 use fluffyframe_core::services::relic_service;
 use fluffyframe_core::services::stats_tracker::StatsHistory;
 use fluffyframe_core::services::trade_tracker::TradeLog;
+use fluffyframe_core::services::unlocks::{Feature, Requirement};
 use fluffyframe_core::services::wfm_catalog::Catalog;
 use fluffyframe_core::services::wfm_client::Session;
 use fluffyframe_core::services::wfm_orders::{Order, TopOrders};
@@ -118,6 +119,9 @@ pub struct AppState {
     /// Relic rewards (and what their blueprints build) whose relics are all vaulted.
     pub vaulted_parts: HashSet<String>,
     pub helper: HelperStatus,
+    /// [`Settings::show_spoilers`], copied in every frame so views drawn without
+    /// the backend can cover locked features too.
+    pub show_spoilers: bool,
     pub ee_log: Option<PathBuf>,
     pub logged_in: bool,
     pub trades: TradeLog,
@@ -176,6 +180,15 @@ fn parent_index(db: &ItemDb) -> HashMap<String, String> {
 impl AppState {
     pub fn new() -> Self {
         Self { trades: TradeLog::load(), stats: StatsHistory::load(), runs: RunLog::load(), ..Default::default() }
+    }
+
+    /// What `feature` still needs, when it is to be covered: spoilers hidden and
+    /// the inventory showing it locked.
+    pub fn locked(&self, feature: Feature) -> Option<Vec<Requirement>> {
+        if self.show_spoilers {
+            return None;
+        }
+        feature.missing(self.inventory.as_deref()?)
     }
 
     /// Opens the item detail modal (original: `ItemDetailModal.svelte`).

@@ -84,7 +84,13 @@
     "Void Fissures": "虛空裂縫",
     "Warframe.market": "Warframe.market",
     "World": "世界",
-    "{} in": "{} 剩餘"
+    "{} in": "{} 剩餘",
+    "Not unlocked yet": "尚未解鎖",
+    "Complete {}": "完成{}",
+    "Reach Mastery Rank {}": "達到精通段位 {}",
+    "Reach rank {} with {}": "在{1}達到等級 {0}",
+    "Complete the {} Junction": "完成接合點（{}）",
+    "Complete the star chart up to {}": "完成星圖直至{}"
   },
   "Messages": {
     " (Steel Path)": " (鋼韌之道)",
@@ -1299,7 +1305,10 @@
     "Version {}": "版本 {}",
     "Void fissure alerts": "虛空裂縫提醒",
     "WFHelper (original project)": "WFHelper（原專案）",
-    "Zooms the whole app.": "縮放整個應用程式。"
+    "Zooms the whole app.": "縮放整個應用程式。",
+    "Spoilers": "劇透",
+    "Show features not unlocked yet": "顯示尚未解鎖的功能",
+    "Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it.": "關閉時：庫存顯示尚未解鎖的內容（鋼韌之道、裂罅 MOD、執政官狩獵、開放世界……）會被遮擋，並顯示解鎖條件。"
   },
   "Setup": {
     "Back": "返回",

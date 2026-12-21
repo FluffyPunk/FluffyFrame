@@ -7,10 +7,11 @@ use egui::{Align, Align2, Color32, FontId, Layout, Margin, Pos2, Rect, RichText,
 use fluffyframe_core::services::inventory::Inventory;
 use fluffyframe_core::services::riven_good_rolls::AttrGrade;
 use fluffyframe_core::services::rivens::{self, DecodedRiven, MAX_RANK, OwnedRiven};
+use fluffyframe_core::services::unlocks::Feature;
 use fluffyframe_core::services::wfm_riven_search as rivens_wfm;
 
 use crate::assets;
-use crate::components::{format, riven_rolls, ui as kit};
+use crate::components::{format, locked, riven_rolls, ui as kit};
 use crate::ipc::{Backend, MarketCmd};
 use crate::stores::AppState;
 use crate::theme::{self, *};
@@ -144,6 +145,11 @@ fn paint_shadowed(ui: &Ui, min: Pos2, galley: Arc<egui::Galley>, color: Color32)
 
 impl RivensView {
     pub fn ui(&mut self, ui: &mut Ui, state: &mut AppState, backend: &Backend) {
+        if let Some(missing) = state.locked(Feature::Rivens) {
+            kit::page_title(ui, tr("Rivens"), None);
+            locked::cover(ui, &missing);
+            return;
+        }
         if state.riven_weapons.is_none() && !state.riven_weapons_requested {
             state.riven_weapons_requested = true;
             backend.market(MarketCmd::RivenWeapons);

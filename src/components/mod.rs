@@ -3,6 +3,7 @@
 pub mod archon;
 pub mod format;
 pub mod item_modal;
+pub mod locked;
 pub mod order_book;
 pub mod price_chart;
 pub mod riven_rolls;

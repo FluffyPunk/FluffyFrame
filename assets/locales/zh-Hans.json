@@ -84,7 +84,13 @@
     "Void Fissures": "虚空裂缝",
     "Warframe.market": "Warframe.market",
     "World": "世界",
-    "{} in": "{} 剩余"
+    "{} in": "{} 剩余",
+    "Not unlocked yet": "尚未解锁",
+    "Complete {}": "完成{}",
+    "Reach Mastery Rank {}": "达到精通段位 {}",
+    "Reach rank {} with {}": "在{1}达到等级 {0}",
+    "Complete the {} Junction": "完成接合点（{}）",
+    "Complete the star chart up to {}": "完成星图直至{}"
   },
   "Messages": {
     " (Steel Path)": " (钢铁之路)",
@@ -1299,7 +1305,10 @@
     "Version {}": "版本 {}",
     "Void fissure alerts": "虚空裂缝提醒",
     "WFHelper (original project)": "WFHelper（原项目）",
-    "Zooms the whole app.": "缩放整个应用。"
+    "Zooms the whole app.": "缩放整个应用。",
+    "Spoilers": "剧透",
+    "Show features not unlocked yet": "显示尚未解锁的功能",
+    "Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it.": "关闭时：库存显示尚未解锁的内容（钢铁之路、裂罅 Mod、执刑官猎杀、开放世界……）会被遮挡，并显示解锁条件。"
   },
   "Setup": {
     "Back": "返回",

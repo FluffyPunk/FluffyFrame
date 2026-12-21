@@ -4,12 +4,13 @@
 use chrono::Utc;
 use egui::{Align, FontId, Layout, Margin, RichText, Ui, vec2};
 use egui_extras::{Column, TableBuilder};
+use fluffyframe_core::services::unlocks::Feature;
 use fluffyframe_core::services::world_state::{Alert, WorldState};
 
 use super::arbi::ArbiView;
 use super::need_game_data;
 use crate::assets;
-use crate::components::{format, ui as kit};
+use crate::components::{format, locked, ui as kit};
 use crate::ipc::{Backend, DataCmd};
 use crate::stores::{self, AppState};
 use crate::theme::{self, *};
@@ -85,7 +86,10 @@ impl WorldView {
         );
         ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
         if self.tab == Tab::Arbitrations {
-            self.arbi.ui(ui, state, backend);
+            match state.locked(Feature::Arbitrations) {
+                Some(missing) => locked::cover(ui, &missing),
+                None => self.arbi.ui(ui, state, backend),
+            }
             return;
         }
         let Some(ws) = state.world.clone() else {
@@ -179,6 +183,10 @@ impl WorldView {
                             }
                         }
                     });
+                    if let Some(missing) = state.locked(Feature::SteelPath).filter(|_| self.fissures == FissureFilter::SteelPath) {
+                        locked::cover(ui, &missing);
+                        return;
+                    }
                     for f in ws.fissures.iter().filter(|f| match self.fissures {
                         FissureFilter::Normal => !f.storm && !f.steel_path,
                         FissureFilter::SteelPath => !f.storm && f.steel_path,

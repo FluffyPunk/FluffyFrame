@@ -84,7 +84,13 @@
     "Void Fissures": "Void Yarıkları",
     "Warframe.market": "Warframe.market",
     "World": "Dünya",
-    "{} in": "{} kalan"
+    "{} in": "{} kalan",
+    "Not unlocked yet": "Henüz açılmadı",
+    "Complete {}": "{} görevini tamamla",
+    "Reach Mastery Rank {}": "Ustalık Rütbesi {} seviyesine ulaş",
+    "Reach rank {} with {}": "{1} ile rütbe {0} seviyesine ulaş",
+    "Complete the {} Junction": "Kavşağı tamamla ({})",
+    "Complete the star chart up to {}": "Yıldız haritasını {} görevine kadar tamamla"
   },
   "Messages": {
     " (Steel Path)": " (Çelik Yol)",
@@ -1299,7 +1305,10 @@
     "Version {}": "Sürüm {}",
     "Void fissure alerts": "Void yarığı uyarıları",
     "WFHelper (original project)": "WFHelper (orijinal proje)",
-    "Zooms the whole app.": "Tüm uygulamayı büyütür."
+    "Zooms the whole app.": "Tüm uygulamayı büyütür.",
+    "Spoilers": "Spoiler",
+    "Show features not unlocked yet": "Henüz açılmamış özellikleri göster",
+    "Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it.": "Kapalı: envanterinin kilitli gösterdiği şeyler (Çelik Yol, rivenler, Archon Avları, açık dünyalar…) açmak için gerekenlerle birlikte örtülür."
   },
   "Setup": {
     "Back": "Geri",

@@ -134,6 +134,9 @@ Ported:
 - **World**: revamped dashboard about all the general stats: planet cycles, reset timers, invasion, alerts, Circuit etc.
 Unique solutions: invirogations forecast(same as browse.wf)
 
+- **Spoiler covers** (new): features the inventory shows as not unlocked yet (Steel Path, rivens, Archon Hunts,
+  open worlds, Duviri…) are covered with what it takes to unlock them, per the Warframe wiki. Settings → Appearance → Spoilers turns it off.
+
 - All 16 theme presets from the original, plus corner style
 
 - EE.log tailing (Steam/Proton, Heroic, Lutris, Bottles, Wine, CrossOver, Whisky, Windows) for

@@ -84,7 +84,13 @@
     "Void Fissures": "Fisuras del Vacío",
     "Warframe.market": "Warframe.market",
     "World": "Mundo",
-    "{} in": "{} en"
+    "{} in": "{} en",
+    "Not unlocked yet": "Aún no desbloqueado",
+    "Complete {}": "Completa {}",
+    "Reach Mastery Rank {}": "Alcanza el Rango de Maestría {}",
+    "Reach rank {} with {}": "Alcanza el rango {} con {}",
+    "Complete the {} Junction": "Completa la convergencia ({})",
+    "Complete the star chart up to {}": "Completa el mapa estelar hasta {}"
   },
   "Messages": {
     " (Steel Path)": " (Camino de Acero)",
@@ -1299,7 +1305,10 @@
     "Version {}": "Versión {}",
     "Void fissure alerts": "Alertas de fisuras del Vacío",
     "WFHelper (original project)": "WFHelper (proyecto original)",
-    "Zooms the whole app.": "Amplía toda la app."
+    "Zooms the whole app.": "Amplía toda la app.",
+    "Spoilers": "Spoilers",
+    "Show features not unlocked yet": "Mostrar funciones aún no desbloqueadas",
+    "Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it.": "Desactivado: lo que tu inventario muestra como bloqueado (Camino de Acero, rivens, Cazas de Arcontes, mundos abiertos…) se cubre e indica qué hace falta para desbloquearlo."
   },
   "Setup": {
     "Back": "Atrás",
