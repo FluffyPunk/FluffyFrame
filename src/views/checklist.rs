@@ -10,11 +10,12 @@ use chrono::{DateTime, Datelike, Utc};
 use egui::{Align, FontId, Layout, RichText, Ui};
 use fluffyframe_core::config::game_tables;
 use fluffyframe_core::config::settings::Settings;
+use fluffyframe_core::services::unlocks::{Feature, Requirement};
 use fluffyframe_core::services::weekly::{self, Offer};
 use fluffyframe_core::services::world_state::{self, Archimedea, WorldState};
 
 use crate::assets;
-use crate::components::{format, ui as kit, widgets};
+use crate::components::{format, locked, ui as kit, widgets};
 use crate::ipc::Backend;
 use crate::stores::{self, AppState};
 use crate::theme::{self, *};
@@ -65,6 +66,35 @@ impl Task<'_> {
     }
 }
 
+/// The feature a task belongs to, if the account has to unlock it first.
+fn feature(id: &str) -> Option<Feature> {
+    Some(match id {
+        "sortie" => Feature::Sorties,
+        "spIncursions" | "teshin" => Feature::SteelPath,
+        "dailyFocus" => Feature::Focus,
+        "archonHunt" => Feature::ArchonHunt,
+        "circuitNormal" | "acrithis" => Feature::Duviri,
+        "circuitSteelPath" => Feature::CircuitSteelPath,
+        "deepArchimedea" => Feature::DeepArchimedea,
+        "temporalArchimedea" => Feature::TemporalArchimedea,
+        "netracells" | "bird3" => Feature::Laboratories,
+        "icebind" => Feature::TheIcebind,
+        "descendia" => Feature::Descendia,
+        "calendar1999" => Feature::Hollvania,
+        "ayatanHunt" => Feature::MaroosAyatanHunt,
+        "yonta" => Feature::Zariman,
+        "melica" => Feature::CephalonMelica,
+        "nightcap" => Feature::Nightcap,
+        "palladino" => Feature::Palladino,
+        _ => return None,
+    })
+}
+
+/// What a task still needs when it is covered; covered tasks aren't counted either.
+fn task_locked(state: &AppState, task: &Task) -> Option<Vec<Requirement>> {
+    feature(task.id).and_then(|f| state.locked(f))
+}
+
 /// How a group of task cards is laid out and drawn.
 #[derive(Clone, Copy)]
 pub struct Cards {
@@ -86,42 +116,47 @@ impl Cards {
 /// The card is padded to `min_height` (to match its row); returns the height its
 /// contents need, so a row can shrink again when they do.
 pub fn task_card(ui: &mut Ui, state: &AppState, s: &mut Settings, task: &Task, style: Cards, min_height: f32, body: impl FnOnce(&mut Ui)) -> f32 {
+    let missing = task_locked(state, task);
     let compact = style.compact;
     let done = task.done(s);
     let height = kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            if task.icon.is_some() {
-                widgets::item_icon(ui, state, task.icon, if compact { 24.0 } else { 34.0 });
-            }
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                kit::split_row(
-                    ui,
-                    |ui| {
-                        let color = if done >= task.target { TEXT_MUTED() } else { TEXT() };
-                        let size = if compact { 14.0 } else { 16.0 };
-                        let r = ui.label(RichText::new(task.title).font(FontId::new(size, theme::display_bold())).color(color));
-                        if let Some(hint) = task.hint {
-                            r.on_hover_text(hint);
-                        }
-                    },
-                    |ui| {
-                        if !task.parts.is_empty() {
-                            ui.label(count_text(done, task.target));
-                        } else if let Some(new) = tick_control(ui, done, task.target, task.detected) {
-                            set_progress(s, task.id, task.period, new);
-                        }
-                    },
-                );
-                if let Some(p) = task.period.filter(|_| style.timer) {
-                    ui.horizontal(|ui| kit::timer(ui, &format::until(Some(p))));
+        if let Some(missing) = &missing {
+            locked::cover(ui, missing);
+        } else {
+            ui.horizontal(|ui| {
+                if task.icon.is_some() {
+                    widgets::item_icon(ui, state, task.icon, if compact { 24.0 } else { 34.0 });
                 }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    kit::split_row(
+                        ui,
+                        |ui| {
+                            let color = if done >= task.target { TEXT_MUTED() } else { TEXT() };
+                            let size = if compact { 14.0 } else { 16.0 };
+                            let r = ui.label(RichText::new(task.title).font(FontId::new(size, theme::display_bold())).color(color));
+                            if let Some(hint) = task.hint {
+                                r.on_hover_text(hint);
+                            }
+                        },
+                        |ui| {
+                            if !task.parts.is_empty() {
+                                ui.label(count_text(done, task.target));
+                            } else if let Some(new) = tick_control(ui, done, task.target, task.detected) {
+                                set_progress(s, task.id, task.period, new);
+                            }
+                        },
+                    );
+                    if let Some(p) = task.period.filter(|_| style.timer) {
+                        ui.horizontal(|ui| kit::timer(ui, &format::until(Some(p))));
+                    }
+                });
             });
-        });
-        ui.add_space(2.0);
-        parts(ui, s, task);
-        body(ui);
+            ui.add_space(2.0);
+            parts(ui, s, task);
+            body(ui);
+        }
         let height = ui.min_rect().height();
         if height < min_height {
             ui.add_space(min_height - height);
@@ -514,12 +549,13 @@ pub fn vendors(ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState
     let mut s = before.clone();
     let now = Utc::now();
     let tasks = vendor_tasks(now);
-    let done = tasks.iter().filter(|t| t.done(&s) >= t.target).count();
+    let open: Vec<&Task> = tasks.iter().filter(|t| task_locked(state, t).is_none()).collect();
+    let done = open.iter().filter(|t| t.done(&s) >= t.target).count();
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr("Vendors")).font(FontId::new(16.0, theme::display_bold())));
-            ui.label(RichText::new(trf("{} of {}", &[&done, &tasks.len()])).size(12.0).color(TEXT_MUTED()));
+            ui.label(RichText::new(trf("{} of {}", &[&done, &open.len()])).size(12.0).color(TEXT_MUTED()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| kit::timer(ui, &format::until(Some(world_state::next_weekly_reset(now)))));
         });
     });
@@ -565,7 +601,10 @@ fn offer_line(ui: &mut Ui, state: &AppState, icon: Option<&str>, name: &str, cos
 /// Done/total per tab (Daily, Weekly, Vendors), for the tab labels.
 pub fn tab_counts(state: &AppState, s: &Settings, ws: &WorldState) -> [(usize, usize); 3] {
     let now = Utc::now();
-    let count = |tasks: &[Task]| (tasks.iter().filter(|t| t.done(s) >= t.target).count(), tasks.len());
+    let count = |tasks: &[Task]| {
+        let open: Vec<&Task> = tasks.iter().filter(|t| task_locked(state, t).is_none()).collect();
+        (open.iter().filter(|t| t.done(s) >= t.target).count(), open.len())
+    };
     let vendors = vendor_tasks(now);
     [count(&daily_tasks(state, ws, now)), count(&weekly_tasks(state, ws, now)), count(&vendors)]
 }

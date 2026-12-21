@@ -101,6 +101,10 @@ pub struct Settings {
     pub ui_scale: f32,
     pub landing_view: String,
     pub hidden_views: Vec<String>,
+    /// Show features the inventory says the account hasn't unlocked yet. Off,
+    /// views cover them (see `services::unlocks`): what a new player can't play
+    /// yet only clutters the app, and its names spoil quests.
+    pub show_spoilers: bool,
 
     pub notify_whispers: bool,
     pub notify_trades: bool,
@@ -238,6 +242,7 @@ impl Default for Settings {
             ui_scale: 1.0,
             landing_view: "inventory".into(),
             hidden_views: Vec::new(),
+            show_spoilers: false,
             notify_whispers: true,
             notify_trades: true,
             notify_arbitrations: true,

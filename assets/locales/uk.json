@@ -84,7 +84,13 @@
     "Void Fissures": "Розломи Порожнечі",
     "Warframe.market": "Warframe.market",
     "World": "Світ",
-    "{} in": "{} через"
+    "{} in": "{} через",
+    "Not unlocked yet": "Ще не відкрито",
+    "Complete {}": "Пройдіть «{}»",
+    "Reach Mastery Rank {}": "Досягніть рангу майстерності {}",
+    "Reach rank {} with {}": "Досягніть рангу {} у синдикаті {}",
+    "Complete the {} Junction": "Пройдіть вузол переходу ({})",
+    "Complete the star chart up to {}": "Пройдіть зоряну карту до «{}»"
   },
   "Messages": {
     " (Steel Path)": " (Сталевий шлях)",
@@ -1299,7 +1305,10 @@
     "Version {}": "Версія {}",
     "Void fissure alerts": "Сповіщення про розломи",
     "WFHelper (original project)": "WFHelper (оригінальний проєкт)",
-    "Zooms the whole app.": "Масштабує весь застосунок."
+    "Zooms the whole app.": "Масштабує весь застосунок.",
+    "Spoilers": "Спойлери",
+    "Show features not unlocked yet": "Показувати ще не відкриті можливості",
+    "Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it.": "Вимкнено: те, що за інвентарем ще не відкрито (Сталевий шлях, моди розколу, полювання на архонта, відкриті світи…), закрито заглушкою з умовами відкриття."
   },
   "Setup": {
     "Back": "Назад",

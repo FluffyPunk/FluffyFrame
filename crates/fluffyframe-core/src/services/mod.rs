@@ -34,6 +34,7 @@ pub mod incarnon;
 pub mod mastery_helper;
 pub mod relic_service;
 pub mod rivens;
+pub mod unlocks;
 
 // The relic reward screen
 pub mod ocr;

@@ -84,7 +84,13 @@
     "Void Fissures": "Fratture Void",
     "Warframe.market": "Warframe.market",
     "World": "Mondo",
-    "{} in": "{} tra"
+    "{} in": "{} tra",
+    "Not unlocked yet": "Non ancora sbloccato",
+    "Complete {}": "Completa {}",
+    "Reach Mastery Rank {}": "Raggiungi il Grado Maestria {}",
+    "Reach rank {} with {}": "Raggiungi il grado {} con {}",
+    "Complete the {} Junction": "Completa il raccordo ({})",
+    "Complete the star chart up to {}": "Completa la mappa stellare fino a {}"
   },
   "Messages": {
     " (Steel Path)": " (Percorso d'Acciaio)",
@@ -1299,7 +1305,10 @@
     "Version {}": "Versione {}",
     "Void fissure alerts": "Avvisi fratture Void",
     "WFHelper (original project)": "WFHelper (progetto originale)",
-    "Zooms the whole app.": "Ingrandisce l'intera app."
+    "Zooms the whole app.": "Ingrandisce l'intera app.",
+    "Spoilers": "Spoiler",
+    "Show features not unlocked yet": "Mostra funzioni non ancora sbloccate",
+    "Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it.": "Disattivato: ciò che l'inventario mostra come bloccato (Percorso d'Acciaio, riven, Cacce all'Archon, mondi aperti…) viene coperto, con ciò che serve per sbloccarlo."
   },
   "Setup": {
     "Back": "Indietro",

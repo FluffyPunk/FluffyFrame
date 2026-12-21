@@ -84,7 +84,13 @@
     "Void Fissures": "Void-Risse",
     "Warframe.market": "Warframe.market",
     "World": "Welt",
-    "{} in": "{} in"
+    "{} in": "{} in",
+    "Not unlocked yet": "Noch nicht freigeschaltet",
+    "Complete {}": "Schließe {} ab",
+    "Reach Mastery Rank {}": "Erreiche Meisterschaftsrang {}",
+    "Reach rank {} with {}": "Erreiche Rang {} bei {}",
+    "Complete the {} Junction": "Schließe die Brücke ({}) ab",
+    "Complete the star chart up to {}": "Schließe die Sternenkarte bis {} ab"
   },
   "Messages": {
     " (Steel Path)": " (Stählerner Pfad)",
@@ -1299,7 +1305,10 @@
     "Version {}": "Version {}",
     "Void fissure alerts": "Void-Riss-Benachrichtigungen",
     "WFHelper (original project)": "WFHelper (Originalprojekt)",
-    "Zooms the whole app.": "Skaliert die gesamte App."
+    "Zooms the whole app.": "Skaliert die gesamte App.",
+    "Spoilers": "Spoiler",
+    "Show features not unlocked yet": "Noch nicht freigeschaltete Inhalte zeigen",
+    "Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it.": "Aus: Was dein Inventar als gesperrt zeigt (Stählerner Pfad, Rivens, Archon-Jagden, offene Welten…), wird verdeckt, mit dem, was zum Freischalten fehlt."
   },
   "Setup": {
     "Back": "Zurück",

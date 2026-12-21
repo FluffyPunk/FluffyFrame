@@ -3,6 +3,7 @@
 
 use egui::{Align, FontId, Layout, Margin, RichText, Ui, vec2};
 use fluffyframe_core::services::full_sets;
+use fluffyframe_core::services::unlocks::Feature;
 use fluffyframe_core::services::incarnon::{self, IncarnonRow};
 use fluffyframe_core::services::item_database::{ItemDb, ItemKind};
 use fluffyframe_core::services::mastery_helper::{
@@ -11,7 +12,7 @@ use fluffyframe_core::services::mastery_helper::{
 
 use super::need_inventory;
 use crate::assets;
-use crate::components::{format, ui as kit};
+use crate::components::{format, locked, ui as kit};
 use crate::stores::AppState;
 use crate::stores::derived::{DataKey, Derived};
 use crate::theme::{self, *};
@@ -82,6 +83,10 @@ impl MasteryView {
             return;
         }
         if self.tab == Tab::Incarnon {
+            if let Some(missing) = state.locked(Feature::Incarnon) {
+                locked::cover(ui, &missing);
+                return;
+            }
             let mut open = None;
             let rows = self.incarnon_rows.get(DataKey::of(state), || incarnon::rows(&inv, &db));
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.incarnon(ui, &rows, &db, &mut open));

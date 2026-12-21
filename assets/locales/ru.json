@@ -84,7 +84,13 @@
     "Void Fissures": "Разрывы Бездны",
     "Warframe.market": "Warframe.market",
     "World": "Мир",
-    "{} in": "{} через"
+    "{} in": "{} через",
+    "Not unlocked yet": "Ещё не открыто",
+    "Complete {}": "Пройдите «{}»",
+    "Reach Mastery Rank {}": "Достигните ранга мастерства {}",
+    "Reach rank {} with {}": "Достигните ранга {} в синдикате {}",
+    "Complete the {} Junction": "Пройдите узел перехода ({})",
+    "Complete the star chart up to {}": "Пройдите звёздную карту до «{}»"
   },
   "Messages": {
     " (Steel Path)": " (Стальной Путь)",
@@ -1299,7 +1305,10 @@
     "Version {}": "Версия {}",
     "Void fissure alerts": "Уведомления о Разрывах Бездны",
     "WFHelper (original project)": "WFHelper (исходный проект)",
-    "Zooms the whole app.": "Масштабирует всё приложение."
+    "Zooms the whole app.": "Масштабирует всё приложение.",
+    "Spoilers": "Спойлеры",
+    "Show features not unlocked yet": "Показывать ещё не открытые возможности",
+    "Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it.": "Выключено: то, что по инвентарю ещё не открыто (Стальной Путь, моды Разлома, охота на Архонта, открытые миры…), закрыто заглушкой с условиями открытия."
   },
   "Setup": {
     "Back": "Назад",

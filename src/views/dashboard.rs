@@ -8,11 +8,12 @@ use egui::{Align, FontId, Layout, RichText, Ui};
 use fluffyframe_core::services::world_state::{self, WorldState};
 use std::collections::HashSet;
 
+use fluffyframe_core::services::unlocks::Feature;
 use fluffyframe_core::services::{incarnon, weekly};
 
 use super::{ViewName, checklist};
 use crate::assets;
-use crate::components::{format, ui as kit, widgets};
+use crate::components::{format, locked, ui as kit, widgets};
 use crate::ipc::Backend;
 use crate::stores::derived::{DataKey, Derived};
 use crate::stores::{self, AppState};
@@ -130,11 +131,11 @@ impl DashboardView {
             (0, Some(ws)) => {
                 widget(ui, assets::view_icon(ViewName::World), tr("Rotations"), None, None, |ui| open = self.rotations(ui, state, ws));
                 arbitration(ui, state, go);
-                widget(ui, assets::view_icon(ViewName::World), tr("Nightwave"), ws.nightwave.as_ref().map(|n| format::until(n.expiry)), None, |ui| nightwave(ui, backend, ws));
+                widget(ui, assets::view_icon(ViewName::World), tr("Nightwave"), ws.nightwave.as_ref().map(|n| format::until(n.expiry)), None, |ui| locked::gate(ui, state, Feature::Nightwave, |ui| nightwave(ui, backend, ws)));
             }
             (1, Some(ws)) => {
-                widget(ui, assets::view_icon(ViewName::World), tr("1999 Calendar"), ws.calendar.as_ref().map(|c| format::until(c.expiry)), None, |ui| calendar(ui, ws));
-                widget(ui, assets::view_icon(ViewName::World), tr("Helminth invigorations"), Some(invigoration_reset()), None, |ui| invigorations(ui, state, backend));
+                widget(ui, assets::view_icon(ViewName::World), tr("1999 Calendar"), ws.calendar.as_ref().map(|c| format::until(c.expiry)), None, |ui| locked::gate(ui, state, Feature::Hollvania, |ui| calendar(ui, ws)));
+                widget(ui, assets::view_icon(ViewName::World), tr("Helminth invigorations"), Some(invigoration_reset()), None, |ui| locked::gate(ui, state, Feature::Helminth, |ui| invigorations(ui, state, backend)));
             }
             _ => {}
         });
@@ -151,7 +152,7 @@ impl DashboardView {
         ui.add_space(6.0);
         match self.rotation {
             Rotation::Circuit => {
-                self.circuit(ui, state, ws);
+                locked::gate(ui, state, Feature::Duviri, |ui| self.circuit(ui, state, ws));
                 None
             }
             Rotation::WeaponVendors => weapon_vendors(ui, state, ws),
@@ -205,7 +206,7 @@ impl DashboardView {
         kit::caption(ui, tr("Normal: Warframes"));
         choices(ui, &normal, |n| subsumed.contains(n), tr("Subsumed"));
         kit::caption(ui, tr("Steel Path: Incarnon Genesis"));
-        choices(ui, &steel_path, |n| incarnons.as_ref().is_some_and(|i| i.contains(n)), tr("Already obtained"));
+        locked::gate(ui, state, Feature::SteelPath, |ui| choices(ui, &steel_path, |n| incarnons.as_ref().is_some_and(|i| i.contains(n)), tr("Already obtained")));
         if !trusted {
             ui.label(RichText::new(tr("The rotation changed: later weeks are unknown until the app is updated.")).size(11.5).color(WARNING()));
         }
@@ -443,7 +444,7 @@ fn invigoration_text(name: &str) -> &'static str {
 fn arbitration(ui: &mut Ui, state: &AppState, go: &mut Option<ViewName>) {
     let (Some(arbi), Some(db)) = (&state.arbi, &state.db) else { return };
     let Some(cur) = arbi.current(Utc::now()) else { return };
-    widget(ui, assets::view_icon(ViewName::World), tr("Arbitration"), None, Some((go, ViewName::World)), |ui| {
+    widget(ui, assets::view_icon(ViewName::World), tr("Arbitration"), None, Some((go, ViewName::World)), |ui| locked::gate(ui, state, Feature::Arbitrations, |ui| {
         let r = db.regions.get(&cur.node_id);
         kit::caption(ui, &crate::i18n::tr_any(r.map(|r| r.faction.as_str()).unwrap_or("")));
         kit::split_row(
@@ -456,5 +457,5 @@ fn arbitration(ui: &mut Ui, state: &AppState, go: &mut Option<ViewName>) {
                 ui.label(format::until(Some(cur.end())));
             },
         );
-    });
+    }));
 }

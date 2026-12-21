@@ -84,7 +84,13 @@
     "Void Fissures": "Fissures du Néant",
     "Warframe.market": "Warframe.market",
     "World": "Monde",
-    "{} in": "{} dans"
+    "{} in": "{} dans",
+    "Not unlocked yet": "Pas encore débloqué",
+    "Complete {}": "Terminez {}",
+    "Reach Mastery Rank {}": "Atteignez le Rang de Maîtrise {}",
+    "Reach rank {} with {}": "Atteignez le rang {} auprès de {}",
+    "Complete the {} Junction": "Terminez la jonction ({})",
+    "Complete the star chart up to {}": "Terminez la carte stellaire jusqu'à {}"
   },
   "Messages": {
     " (Steel Path)": " (Route de l'Acier)",
@@ -1299,7 +1305,10 @@
     "Version {}": "Version {}",
     "Void fissure alerts": "Alertes de fissures du Néant",
     "WFHelper (original project)": "WFHelper (projet d'origine)",
-    "Zooms the whole app.": "Agrandit toute l'app."
+    "Zooms the whole app.": "Agrandit toute l'app.",
+    "Spoilers": "Spoilers",
+    "Show features not unlocked yet": "Afficher les fonctionnalités pas encore débloquées",
+    "Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it.": "Désactivé : ce que votre inventaire montre comme verrouillé (Route de l'Acier, rivens, Chasses à l'Archonte, mondes ouverts…) est masqué, avec ce qu'il faut pour le débloquer."
   },
   "Setup": {
     "Back": "Retour",

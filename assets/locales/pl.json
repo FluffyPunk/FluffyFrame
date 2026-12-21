@@ -84,7 +84,13 @@
     "Void Fissures": "Szczeliny Pustki",
     "Warframe.market": "Warframe.market",
     "World": "Świat",
-    "{} in": "{} za"
+    "{} in": "{} za",
+    "Not unlocked yet": "Jeszcze nieodblokowane",
+    "Complete {}": "Ukończ {}",
+    "Reach Mastery Rank {}": "Osiągnij Rangę Mistrzostwa {}",
+    "Reach rank {} with {}": "Osiągnij rangę {} w {}",
+    "Complete the {} Junction": "Ukończ złącze ({})",
+    "Complete the star chart up to {}": "Ukończ mapę gwiezdną do {}"
   },
   "Messages": {
     " (Steel Path)": " (Stalowa Ścieżka)",
@@ -1299,7 +1305,10 @@
     "Version {}": "Wersja {}",
     "Void fissure alerts": "Alerty Szczelin Pustki",
     "WFHelper (original project)": "WFHelper (oryginalny projekt)",
-    "Zooms the whole app.": "Powiększa całą aplikację."
+    "Zooms the whole app.": "Powiększa całą aplikację.",
+    "Spoilers": "Spoilery",
+    "Show features not unlocked yet": "Pokazuj jeszcze nieodblokowane funkcje",
+    "Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it.": "Wyłączone: to, co według ekwipunku jest zablokowane (Stalowa Ścieżka, riveny, Polowania na Archonta, otwarte światy…), jest zasłonięte, z informacją, co trzeba zrobić, by to odblokować."
   },
   "Setup": {
     "Back": "Wstecz",

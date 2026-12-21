@@ -7,24 +7,26 @@ use chrono::Utc;
 use egui::{FontId, Margin, RichText, Ui, vec2};
 use fluffyframe_core::services::drop_data::{BountyReward, BountyTable, DropIndex, bounty_source};
 use fluffyframe_core::services::item_database::ItemDb;
+use fluffyframe_core::services::unlocks::Feature;
 use fluffyframe_core::services::world_state::WorldState;
 
 use crate::assets;
-use crate::components::{format, ui as kit};
+use crate::components::{format, locked, ui as kit};
 use crate::ipc::{Backend, DataCmd};
 use crate::stores::AppState;
 use crate::theme::{self, *};
 use crate::i18n::{tr, tr_any, trf};
 
-/// The six factions with bounties: tag and name. The first three come with the
-/// world state; the others from the seeded bounty cycle.
-const FACTIONS: [(&str, &str); 6] = [
-    ("CetusSyndicate", "Ostrons"),
-    ("SolarisSyndicate", "Solaris United"),
-    ("EntratiSyndicate", "Entrati"),
-    ("ZarimanSyndicate", "The Holdfasts"),
-    ("EntratiLabSyndicate", "Cavia"),
-    ("HexSyndicate", "The Hex"),
+/// The six factions with bounties: tag, name, and where they are (covered until
+/// the account unlocks it). The first three come with the world state; the others
+/// from the seeded bounty cycle.
+const FACTIONS: [(&str, &str, Feature); 6] = [
+    ("CetusSyndicate", "Ostrons", Feature::PlainsOfEidolon),
+    ("SolarisSyndicate", "Solaris United", Feature::OrbVallis),
+    ("EntratiSyndicate", "Entrati", Feature::CambionDrift),
+    ("ZarimanSyndicate", "The Holdfasts", Feature::Zariman),
+    ("EntratiLabSyndicate", "Cavia", Feature::Laboratories),
+    ("HexSyndicate", "The Hex", Feature::Hollvania),
 ];
 
 /// Side by side from this width; stacked below it.
@@ -63,7 +65,7 @@ impl BountiesView {
             backend.data(DataCmd::LoadBounties);
         }
 
-        let (tag, _) = FACTIONS[self.faction];
+        let (tag, _, feature) = FACTIONS[self.faction];
         let live = ws.bounties.iter().find(|b| b.tag == tag);
         let book = state.bounties.clone();
         let seeded = book.as_ref().and_then(|b| b.seeded.get(tag));
@@ -72,7 +74,7 @@ impl BountiesView {
         kit::split_row(
             ui,
             |ui| {
-                for (i, (tag, name)) in FACTIONS.iter().enumerate() {
+                for (i, (tag, name, _)) in FACTIONS.iter().enumerate() {
                     if kit::icon_chip(ui, self.faction == i, assets::syndicate_logo(tag), &tr_any(name)).clicked() && self.faction != i {
                         self.faction = i;
                         self.row = 0;
@@ -89,6 +91,10 @@ impl BountiesView {
             },
         );
         ui.add_space(8.0);
+        if let Some(missing) = state.locked(feature) {
+            locked::cover(ui, &missing);
+            return;
+        }
 
         let drops = state.drops.clone();
         let db = state.db.clone();

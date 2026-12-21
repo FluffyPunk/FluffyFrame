@@ -596,6 +596,14 @@ impl SettingsView {
                 });
             }
         });
+        m.panel(tr("Spoilers"), |ui| {
+            toggle(ui, tr("Show features not unlocked yet"), &mut s.show_spoilers);
+            ui.label(
+                RichText::new(tr("Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it."))
+                    .size(11.5)
+                    .color(TEXT_MUTED()),
+            );
+        });
     }
 
     fn about(&mut self, m: &mut Masonry) {
