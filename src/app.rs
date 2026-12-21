@@ -2,13 +2,20 @@
 
 use eframe::Frame;
 use fluffyframe_core::config::app_meta;
-use egui::{Margin, Ui};
+use egui::{Margin, Ui, ViewportCommand};
 
 use crate::components::{sidebar, status_bar, toasts};
-use crate::ipc::Backend;
+use crate::ipc::{Backend, Event};
 use crate::stores::{self, AppState};
 use crate::theme;
+use crate::tray::{self, Tray};
 use crate::views::{ViewName, Views};
+
+/// How a window closed to the background goes away. winit can't hide a window on Wayland, so on
+/// Linux it is closed and `main` makes it again when the tray asks (its GPU memory is freed
+/// meanwhile, and the tray's D-Bus service needs no event loop). Windows and macOS hide it: their
+/// tray icons need the window's event loop running on the main thread.
+const CLOSE_TO_BACKGROUND: bool = cfg!(target_os = "linux");
 
 pub struct FluffyFrameApp {
     backend: Backend,
@@ -20,17 +27,21 @@ pub struct FluffyFrameApp {
     /// The collapsed sidebar is open over the page.
     sidebar_peek: bool,
     item_modal: crate::components::item_modal::ItemModal,
+    /// The tray icon, while `keep_in_background` is on.
+    tray: Option<Tray>,
+    /// Building the tray icon failed: not tried again each frame, and closing the window quits.
+    tray_failed: bool,
+    /// The tray's Quit was picked: the window closes for good.
+    quitting: bool,
+    /// The window closed to the background ([`CLOSE_TO_BACKGROUND`]); `main` runs
+    /// [`Self::run_in_background`] and then makes it again, at this size and maximized state.
+    pub closed_to_background: Option<(egui::Vec2, bool)>,
 }
 
 impl FluffyFrameApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        egui_extras::install_image_loaders(&cc.egui_ctx);
-        crate::image_loader::install(&cc.egui_ctx);
-        crate::image_loader::install_thumbnails(&cc.egui_ctx);
-        theme::install(&cc.egui_ctx);
+    /// The app, outliving its window: `main` hands it to each window it makes.
+    pub fn new(ctx: &egui::Context) -> Self {
         let settings = fluffyframe_core::config::settings::Settings::load();
-        crate::stores::apply_theme(&cc.egui_ctx, &settings);
-        theme::apply_language(&cc.egui_ctx, &settings.language);
         // FLUFFYFRAME_VIEW opens a specific view (handy for screenshots and debugging).
         let forced = app_meta::env_var("VIEW").and_then(|v| ViewName::from_id(&v.to_string_lossy()));
         let current = if let Some(v) = forced.filter(|_| settings.setup_complete) {
@@ -40,20 +51,133 @@ impl FluffyFrameApp {
         } else {
             ViewName::Setup
         };
-        let backend = Backend::start(cc.egui_ctx.clone(), settings);
-        Self { backend, state: AppState::new(), views: Views::default(), current, sidebar_collapsed: true, sidebar_peek: false, item_modal: Default::default() }
+        let backend = Backend::start(ctx.clone(), settings);
+        let mut app = Self {
+            backend,
+            state: AppState::new(),
+            views: Views::default(),
+            current,
+            sidebar_collapsed: true,
+            sidebar_peek: false,
+            item_modal: Default::default(),
+            tray: None,
+            tray_failed: false,
+            quitting: false,
+            closed_to_background: None,
+        };
+        app.attach(ctx);
+        app
     }
-}
 
-impl eframe::App for FluffyFrameApp {
-    fn on_exit(&mut self) {
+    /// Sets up a new window's context: loaders, fonts, theme, language, and the events' wake-ups.
+    pub fn attach(&mut self, ctx: &egui::Context) {
+        egui_extras::install_image_loaders(ctx);
+        crate::image_loader::install(ctx);
+        crate::image_loader::install_thumbnails(ctx);
+        theme::install(ctx);
+        let settings = stores::settings(&self.backend);
+        stores::apply_theme(ctx, &settings);
+        theme::apply_language(ctx, &settings.language);
+        self.backend.set_window(Some(ctx.clone()));
+        self.closed_to_background = None;
+    }
+
+    /// With no window: applies events as [`eframe::App::logic`] would, until the tray asks for the
+    /// window again (true) or to quit (false).
+    pub fn run_in_background(&mut self) -> bool {
+        self.backend.set_window(None);
+        while let Ok(event) = self.backend.events.recv() {
+            match event {
+                Event::Tray(tray::Action::Show) => return true,
+                Event::Tray(tray::Action::Quit) => return false,
+                event => self.state.apply(event, &self.backend),
+            }
+        }
+        false
+    }
+
+    /// Shutdown work that must finish before the process exits.
+    pub fn on_exit(&self) {
         self.backend.on_exit();
     }
 
+    /// Builds or drops the tray icon to follow the settings (and builds it again in a new language).
+    fn sync_tray(&mut self) {
+        let (wanted, language) = {
+            let s = self.backend.shared.settings.read().unwrap();
+            (s.keep_in_background, s.language.clone())
+        };
+        if !wanted {
+            self.tray = None;
+            self.tray_failed = false;
+        } else if !self.tray_failed && self.tray.as_ref().is_none_or(|t| t.language != language) {
+            self.tray = None;
+            match Tray::new(&self.backend.emitter(), &language) {
+                Ok(tray) => self.tray = Some(tray),
+                Err(e) => {
+                    log::warn!("tray icon: {e:#}; closing the window quits");
+                    self.tray_failed = true;
+                }
+            }
+        }
+    }
+
+    fn tray_action(&mut self, ctx: &egui::Context, action: tray::Action) {
+        match action {
+            tray::Action::Show => {
+                ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(ViewportCommand::Focus);
+            }
+            tray::Action::Quit => {
+                self.quitting = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
+    }
+
+    /// A close request with the tray icon up keeps the app running: the window is hidden, or
+    /// closed for `main` to make again ([`CLOSE_TO_BACKGROUND`]).
+    fn close_to_background(&mut self, ctx: &egui::Context) {
+        if CLOSE_TO_BACKGROUND {
+            let (size, maximized) = ctx.input(|i| {
+                let v = i.viewport();
+                // In egui points, which the UI zoom scales; the window is sized in logical pixels.
+                (v.inner_rect.map(|r| r.size() * ctx.zoom_factor()), v.maximized.unwrap_or(false))
+            });
+            self.closed_to_background = Some((size.unwrap_or(egui::vec2(1280.0, 820.0)), maximized));
+        } else {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        }
+    }
+}
+
+/// eframe owns the app it runs; this one outlives each window, so eframe gets a borrow.
+pub struct Window<'a>(pub &'a mut FluffyFrameApp);
+
+impl eframe::App for Window<'_> {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut Frame) {
+        self.0.logic(ctx, frame);
+    }
+
+    fn ui(&mut self, ui: &mut Ui, frame: &mut Frame) {
+        self.0.ui(ui, frame);
+    }
+}
+
+impl FluffyFrameApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
         crate::image_loader::release_evicted(ctx);
         while let Ok(event) = self.backend.events.try_recv() {
-            self.state.apply(event, &self.backend);
+            match event {
+                Event::Tray(action) => self.tray_action(ctx, action),
+                event => self.state.apply(event, &self.backend),
+            }
+        }
+        self.sync_tray();
+        if ctx.input(|i| i.viewport().close_requested()) && self.tray.is_some() && !self.quitting {
+            self.close_to_background(ctx);
         }
     }
 

@@ -30,6 +30,7 @@ mod riven_overlay;
 mod stores;
 mod theme;
 mod theme_presets;
+mod tray;
 mod views;
 
 use fluffyframe_core::config::app_meta;
@@ -47,7 +48,7 @@ fn main() -> eframe::Result<()> {
         Ok(icon) => viewport = viewport.with_icon(icon),
         Err(e) => log::warn!("app icon: {e}"),
     }
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: viewport
             .with_title(app_meta::APP_NAME)
             // The desktop entry's name: Wayland docks find the app's name and
@@ -59,20 +60,43 @@ fn main() -> eframe::Result<()> {
             .with_decorations(false),
         ..Default::default()
     };
-    #[cfg(any(windows, target_os = "linux"))]
-    return graphics::run(options);
+    // The app outlives its window: one closed to the background (app::CLOSE_TO_BACKGROUND) is made
+    // again when the tray asks, while the app goes on without it.
+    let mut app = None;
+    let result = loop {
+        #[cfg(any(windows, target_os = "linux"))]
+        let result = graphics::run(&mut options, &mut app);
+        #[cfg(not(any(windows, target_os = "linux")))]
+        let result = run_gui(options.clone(), &mut app, || {});
 
-    #[cfg(not(any(windows, target_os = "linux")))]
-    run_gui(options, || {})
+        let Some(running) = app.as_mut() else { break result };
+        let Some((size, maximized)) = running.closed_to_background else { break result };
+        if result.is_err() || !running.run_in_background() {
+            break result;
+        }
+        options.viewport = options.viewport.clone().with_inner_size(size).with_maximized(maximized);
+    };
+    if let Some(app) = &app {
+        app.on_exit();
+    }
+    result
 }
 
-fn run_gui(options: eframe::NativeOptions, on_start: impl FnOnce()) -> eframe::Result<()> {
+/// Opens a window on `app`, creating the app with the first one.
+fn run_gui(options: eframe::NativeOptions, app: &mut Option<app::FluffyFrameApp>, on_start: impl FnOnce()) -> eframe::Result<()> {
     eframe::run_native(
         app_meta::APP_NAME,
         options,
         Box::new(|cc| {
             on_start();
-            Ok(Box::new(app::FluffyFrameApp::new(cc)))
+            let app = match app {
+                Some(app) => {
+                    app.attach(&cc.egui_ctx);
+                    app
+                }
+                None => app.insert(app::FluffyFrameApp::new(&cc.egui_ctx)),
+            };
+            Ok(Box::new(app::Window(app)))
         }),
     )
 }

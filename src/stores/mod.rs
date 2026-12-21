@@ -362,6 +362,8 @@ impl AppState {
             Event::RelicRewards(cards) => crate::relic_overlay::read(self, backend, cards),
             Event::Toast(kind, text) => self.toast(kind, text),
             Event::Notice(panel) => notice(backend, panel),
+            // The app shell takes these before they get here.
+            Event::Tray(_) => {}
         }
     }
 

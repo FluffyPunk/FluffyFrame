@@ -137,6 +137,11 @@ Unique solutions: invirogations forecast(same as browse.wf)
 - **Spoiler covers** (new): features the inventory shows as not unlocked yet (Steel Path, rivens, Archon Hunts,
   open worlds, Duviri…) are covered with what it takes to unlock them, per the Warframe wiki. Settings → Appearance → Spoilers turns it off.
 
+- **Background mode** (new, off by default; in the Setup wizard and Settings → General → Startup): closing the
+  window leaves the app in the system tray, where hotkeys, the overlay and notifications keep working; the tray
+  icon's click shows the window, its menu quits. Linux: needs a StatusNotifierItem tray (KDE, waybar…; GNOME with
+  the AppIndicator extension).
+
 - All 16 theme presets from the original, plus corner style
 
 - EE.log tailing (Steam/Proton, Heroic, Lutris, Bottles, Wine, CrossOver, Whisky, Windows) for

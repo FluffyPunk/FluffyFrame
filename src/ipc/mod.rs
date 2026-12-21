@@ -13,7 +13,7 @@ mod reward_worker;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use fluffyframe_core::config::settings::{OverlayKind, OverlayLayout, Settings};
@@ -112,6 +112,8 @@ pub enum Event {
     /// A short notice for the user, who may be in the game: shown on the
     /// overlay when it's on, else as a desktop notification.
     Notice(fluffyframe_overlay::overlay::Panel),
+    /// A tray icon menu entry or click (handled by the app shell, not `AppState`).
+    Tray(crate::tray::Action),
 }
 
 /// State the workers share with the UI.
@@ -127,13 +129,18 @@ pub struct Shared {
 #[derive(Clone)]
 pub struct Emitter {
     tx: Sender<Event>,
-    ctx: egui::Context,
+    /// The open window's context, `None` while the app runs in the background
+    /// without one (the shell then blocks on the channel itself). A window made
+    /// again comes with a new context.
+    ctx: Arc<Mutex<Option<egui::Context>>>,
 }
 
 impl Emitter {
     pub fn emit(&self, event: Event) {
-        if self.tx.send(event).is_ok() {
-            self.ctx.request_repaint();
+        if self.tx.send(event).is_ok()
+            && let Some(ctx) = &*self.ctx.lock().unwrap()
+        {
+            ctx.request_repaint();
         }
     }
     pub fn toast(&self, kind: ToastKind, text: impl Into<String>) {
@@ -152,6 +159,7 @@ pub struct Backend {
     presence: Sender<PresenceCmd>,
     pub hotkeys: crate::hotkey::Hotkeys,
     pub overlay: fluffyframe_overlay::overlay::Overlay,
+    emitter: Emitter,
 }
 
 impl Backend {
@@ -163,7 +171,7 @@ impl Backend {
             logged_in: AtomicBool::new(false),
         });
         let (tx, events) = unbounded();
-        let emitter = Emitter { tx, ctx };
+        let emitter = Emitter { tx, ctx: Arc::new(Mutex::new(Some(ctx))) };
 
         let (data, data_rx) = unbounded();
         let (inventory, inventory_rx) = unbounded();
@@ -235,7 +243,17 @@ impl Backend {
             }
         });
 
-        Self { shared, events, data, inventory, prices, market, log, presence, hotkeys, overlay }
+        Self { shared, events, data, inventory, prices, market, log, presence, hotkeys, overlay, emitter }
+    }
+
+    /// The window whose context events wake: a new one after it was made
+    /// again, `None` while there is none.
+    pub fn set_window(&self, ctx: Option<egui::Context>) {
+        *self.emitter.ctx.lock().unwrap() = ctx;
+    }
+
+    pub fn emitter(&self) -> Emitter {
+        self.emitter.clone()
     }
 
     pub fn data(&self, cmd: DataCmd) {

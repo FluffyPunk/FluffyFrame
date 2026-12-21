@@ -16,9 +16,14 @@ struct Logger {
 }
 
 impl log::Log for Logger {
+    /// Our own info and debug lines, everyone's warnings and errors. Except zbus's connection
+    /// warnings: closing a connection that owns a bus name (the tray icon's, on quitting or turning
+    /// it off) reads as "Failed to parse `NameLost` signal: I/O error", and the rest are handshake notes.
     fn enabled(&self, metadata: &Metadata) -> bool {
+        let target = metadata.target();
         metadata.level() <= self.level
-            && ((metadata.target().starts_with("fluffyframe") || metadata.target().starts_with("wf_api")) || metadata.level() <= Level::Warn)
+            && ((target.starts_with("fluffyframe") || target.starts_with("wf_api")) || metadata.level() <= Level::Warn)
+            && !(target == "zbus::connection" && metadata.level() == Level::Warn)
     }
 
     fn log(&self, record: &Record) {
@@ -81,5 +86,16 @@ mod tests {
             super::redact("?accountId=abc123&nonce=999"),
             "?accountId=<redacted>&nonce=<redacted>"
         );
+    }
+
+    #[test]
+    fn zbus_connection_warnings_are_dropped() {
+        use log::{Level, LevelFilter, Log, Metadata};
+        let logger = super::Logger { file: std::sync::Mutex::new(None), level: LevelFilter::Info };
+        let enabled = |target, level| logger.enabled(&Metadata::builder().target(target).level(level).build());
+        assert!(!enabled("zbus::connection", Level::Warn));
+        assert!(enabled("zbus::connection", Level::Error));
+        assert!(enabled("zbus::proxy", Level::Warn));
+        assert!(enabled("fluffyframe::tray", Level::Info));
     }
 }

@@ -101,6 +101,9 @@ pub struct Settings {
     pub ui_scale: f32,
     pub landing_view: String,
     pub hidden_views: Vec<String>,
+    /// Closing the window leaves the app running behind a tray icon (hotkeys,
+    /// overlay, notifications and trackers keep working); the tray's menu quits.
+    pub keep_in_background: bool,
     /// Show features the inventory says the account hasn't unlocked yet. Off,
     /// views cover them (see `services::unlocks`): what a new player can't play
     /// yet only clutters the app, and its names spoil quests.
@@ -242,6 +245,7 @@ impl Default for Settings {
             ui_scale: 1.0,
             landing_view: "inventory".into(),
             hidden_views: Vec::new(),
+            keep_in_background: false,
             show_spoilers: false,
             notify_whispers: true,
             notify_trades: true,

@@ -49,6 +49,10 @@ egui_plot = "0.38.0"
 ab_glyph = "0.2.32"
 # The "check riven" hotkey: a system hotkey on Windows, X11 and macOS…
 global-hotkey = "0.7.0"
+# The tray icon that keeps the app running with its window closed
+# (Settings::keep_in_background). On Linux its D-Bus StatusNotifierItem backend:
+# no GTK or appindicator library to link or ship.
+tray-icon = { version = "0.28.0", default-features = false, features = ["ksni"] }
 
 # …and the desktop portal's global shortcuts on Wayland.
 [target.'cfg(target_os = "linux")'.dependencies]

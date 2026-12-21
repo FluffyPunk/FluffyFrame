@@ -32,7 +32,7 @@ impl SetupView {
             ui.set_max_width(780.0);
             kit::card(ui, |ui| {
                 ui.set_width(740.0);
-                ui.label(RichText::new(trf("Step {} of 2", &[&(self.step + 1)])).size(11.5).color(TEXT_MUTED()));
+                ui.label(RichText::new(trf("Step {} of 3", &[&(self.step + 1)])).size(11.5).color(TEXT_MUTED()));
                 match self.step {
                     0 => {
                         kit::card_title(ui, tr("Theme"));
@@ -50,7 +50,7 @@ impl SetupView {
                             self.step = 1;
                         }
                     }
-                    _ => {
+                    1 => {
                         kit::card_title(ui, tr("Choose an inventory source"));
                         wf_api_server::game_source(ui, &mut s.inventory_source);
                         ui.label(RichText::new(tr("Built in, nothing to install. Start Warframe and log in; refreshes every 10 minutes.")).size(12.0).color(TEXT_MUTED()));
@@ -75,6 +75,29 @@ impl SetupView {
                         ui.horizontal(|ui| {
                             if kit::ghost_button(ui, tr("Back")).clicked() {
                                 self.step = 0;
+                            }
+                            if kit::primary_button(ui, tr("   Next   ")).clicked() {
+                                self.step = 2;
+                            }
+                        });
+                    }
+                    _ => {
+                        kit::card_title(ui, tr("Style"));
+                        let corners = s.corner_style.clone();
+                        super::settings::style_rows(ui, &mut s);
+                        if s.corner_style != corners {
+                            stores::apply_theme(ui.ctx(), &s);
+                        }
+                        ui.add_space(12.0);
+                        kit::card_title(ui, tr("Spoilers"));
+                        super::settings::spoilers_toggle(ui, &mut s);
+                        ui.add_space(12.0);
+                        kit::card_title(ui, tr("System tray"));
+                        crate::tray::setting_ui(ui, &mut s.keep_in_background);
+                        ui.add_space(12.0);
+                        ui.horizontal(|ui| {
+                            if kit::ghost_button(ui, tr("Back")).clicked() {
+                                self.step = 1;
                             }
                             if kit::primary_button(ui, tr("   Finish   ")).clicked() {
                                 s.setup_complete = true;

@@ -125,6 +125,37 @@ fn toggle(ui: &mut Ui, label: &str, value: &mut bool) {
     });
 }
 
+/// Corners and inventory layout: the Style panel's rows the setup wizard also shows.
+pub(super) fn style_rows(ui: &mut Ui, s: &mut Settings) {
+    row(ui, tr("Corners"), |ui| {
+        let opts: [(&str, &str); 3] = [("sharp", tr("Sharp")), ("soft", tr("Soft")), ("round", tr("Round"))];
+        let mut idx = opts.iter().position(|(k, _)| *k == s.corner_style).unwrap_or(1);
+        // right-to-left layout: show the control as one widget
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            let options: Vec<(usize, &str)> = opts.iter().enumerate().map(|(i, (_, l))| (i, *l)).collect();
+            if kit::segmented(ui, &mut idx, &options) {
+                s.corner_style = opts[idx].0.to_string();
+            }
+        });
+    });
+    row(ui, tr("Inventory layout"), |ui| {
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            kit::segmented(ui, &mut s.inventory_rows, &[(false, tr(tr("Cards"))), (true, tr(tr("Rows")))]);
+        });
+    });
+    ui.label(RichText::new(tr("How the inventory grid shows items.")).size(11.5).color(TEXT_MUTED()));
+}
+
+/// The spoiler covers' toggle and what it does, in Settings and the setup wizard.
+pub(super) fn spoilers_toggle(ui: &mut Ui, s: &mut Settings) {
+    toggle(ui, tr("Show features not unlocked yet"), &mut s.show_spoilers);
+    ui.label(
+        RichText::new(tr("Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it."))
+            .size(11.5)
+            .color(TEXT_MUTED()),
+    );
+}
+
 impl SettingsView {
     pub fn ui(&mut self, ui: &mut Ui, state: &mut AppState, backend: &Backend) {
         let mut s = stores::settings(backend);
@@ -258,6 +289,8 @@ impl SettingsView {
                         }
                     });
             });
+            ui.add_space(4.0);
+            crate::tray::setting_ui(ui, &mut s.keep_in_background);
         });
     }
 
@@ -548,25 +581,7 @@ impl SettingsView {
             }
         });
         m.panel(tr("Style"), |ui| {
-            row(ui, tr("Corners"), |ui| {
-                let mut v = s.corner_style.clone();
-                let opts: [(&str, &str); 3] = [("sharp", tr("Sharp")), ("soft", tr("Soft")), ("round", tr("Round"))];
-                let mut idx = opts.iter().position(|(k, _)| *k == v).unwrap_or(1);
-                // right-to-left layout: show the control as one widget
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let options: Vec<(usize, &str)> = opts.iter().enumerate().map(|(i, (_, l))| (i, *l)).collect();
-                    if kit::segmented(ui, &mut idx, &options) {
-                        v = opts[idx].0.to_string();
-                    }
-                });
-                s.corner_style = v;
-            });
-            row(ui, tr("Inventory layout"), |ui| {
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    kit::segmented(ui, &mut s.inventory_rows, &[(false, tr(tr("Cards"))), (true, tr(tr("Rows")))]);
-                });
-            });
-            ui.label(RichText::new(tr("How the inventory grid shows items.")).size(11.5).color(TEXT_MUTED()));
+            style_rows(ui, s);
             row(ui, tr("Riven cards"), |ui| {
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     kit::segmented(ui, &mut s.riven_compact, &[(false, tr(tr("Full"))), (true, tr(tr("Compact")))]);
@@ -596,14 +611,7 @@ impl SettingsView {
                 });
             }
         });
-        m.panel(tr("Spoilers"), |ui| {
-            toggle(ui, tr("Show features not unlocked yet"), &mut s.show_spoilers);
-            ui.label(
-                RichText::new(tr("Off: what your inventory shows as locked (Steel Path, rivens, Archon Hunts, open worlds…) is covered, with what it takes to unlock it."))
-                    .size(11.5)
-                    .color(TEXT_MUTED()),
-            );
-        });
+        m.panel(tr("Spoilers"), |ui| spoilers_toggle(ui, s));
     }
 
     fn about(&mut self, m: &mut Masonry) {
