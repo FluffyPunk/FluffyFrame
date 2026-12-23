@@ -16,6 +16,7 @@
     "Reading game…": "正在读取游戏…",
     "Set the EE.log path in Settings": "请在设置中指定 EE.log 路径",
     "Show FluffyFrame": "显示 FluffyFrame",
+    "FluffyFrame is already running": "FluffyFrame 已在运行",
     "signed in": "已登录",
     "Start Warframe with the game source selected, or import an inventory in Settings.": "请在选择“游戏”作为来源后启动 Warframe，或在设置中导入库存。",
     "Status unknown": "状态未知",

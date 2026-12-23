@@ -52,6 +52,7 @@ impl FluffyFrameApp {
             ViewName::Setup
         };
         let backend = Backend::start(ctx.clone(), settings);
+        crate::single_instance::listen(backend.emitter());
         let mut app = Self {
             backend,
             state: AppState::new(),

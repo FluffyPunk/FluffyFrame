@@ -11,16 +11,15 @@ use crate::config::app_meta::APP_NAME;
 pub fn send(title: &str, body: &str) {
     log::info!("notification: {title}: {body}");
     let (title, body) = (title.to_string(), body.to_string());
-    std::thread::spawn(move || {
-        if let Err(e) = notify_rust::Notification::new()
-            .appname(APP_NAME)
-            .summary(&title)
-            .body(&body)
-            .show()
-        {
-            log::warn!("notification failed: {e}");
-        }
-    });
+    std::thread::spawn(move || show(&title, &body));
+}
+
+/// Shows a notification on this thread, for a process about to exit, which
+/// would end `send`'s thread before it gets there.
+pub fn show(title: &str, body: &str) {
+    if let Err(e) = notify_rust::Notification::new().appname(APP_NAME).summary(title).body(body).show() {
+        log::warn!("notification failed: {e}");
+    }
 }
 
 /// Decides planet-cycle alerts (original: `checkPreCycleNotifications` and the

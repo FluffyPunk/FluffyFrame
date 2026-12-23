@@ -16,6 +16,7 @@
     "Reading game…": "ゲームを読み込み中…",
     "Set the EE.log path in Settings": "設定で EE.log のパスを指定してください",
     "Show FluffyFrame": "FluffyFrameを表示",
+    "FluffyFrame is already running": "FluffyFrameはすでに実行中です",
     "signed in": "ログイン済み",
     "Start Warframe with the game source selected, or import an inventory in Settings.": "ソースに「ゲーム」を選んだ状態で Warframe を起動するか、設定でインベントリをインポートしてください。",
     "Status unknown": "状態不明",

@@ -27,6 +27,7 @@ mod memory;
 mod pt_overlay;
 mod relic_overlay;
 mod riven_overlay;
+mod single_instance;
 mod stores;
 mod theme;
 mod theme_presets;
@@ -40,8 +41,19 @@ fn main() -> eframe::Result<()> {
     console::attach_parent();
     memory::limit_arenas();
     app_nap::disable();
+    // Held until main returns. Taken before the logger, which may rotate the
+    // running instance's log file.
+    let instance = single_instance::claim();
+    if let Ok(None) = instance {
+        single_instance::show_running();
+        return Ok(());
+    }
     fluffyframe_core::services::logger::init();
     log::info!("starting FluffyFrame {}", app_meta::APP_VERSION);
+    if let Err(e) = &instance {
+        // A folder that can't be locked (some network shares) shouldn't keep the app from starting.
+        log::warn!("can't check for another instance: {e}");
+    }
 
     let mut viewport = egui::ViewportBuilder::default();
     match eframe::icon_data::from_png_bytes(assets::APP_ICON) {

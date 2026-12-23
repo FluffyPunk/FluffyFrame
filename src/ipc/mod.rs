@@ -112,7 +112,8 @@ pub enum Event {
     /// A short notice for the user, who may be in the game: shown on the
     /// overlay when it's on, else as a desktop notification.
     Notice(fluffyframe_overlay::overlay::Panel),
-    /// A tray icon menu entry or click (handled by the app shell, not `AppState`).
+    /// A tray icon menu entry or click, or a later launch asking for the window
+    /// (`single_instance`); handled by the app shell, not `AppState`.
     Tray(crate::tray::Action),
 }
 
