@@ -94,6 +94,12 @@ pub fn BG_WELL() -> Color32 {
 pub fn BG_SIDEBAR() -> Color32 {
     mix(p().bg_deep, p().bg_surface, 0.35)
 }
+/// Pop-ups, menus, tooltips and modals. The glass presets' surface is translucent, and with no
+/// backdrop blur (the original's `blur()`) the page underneath would read through the text, so
+/// floating layers get the surface as it looks on the page, made opaque.
+pub fn BG_POPUP() -> Color32 {
+    solid(p().bg_surface)
+}
 
 // Accent
 pub fn ACCENT() -> Color32 {
@@ -215,6 +221,16 @@ pub fn faction_color(faction: &str) -> Color32 {
 /// `color` at `alpha` (0..1) over transparent.
 pub fn alpha(color: Color32, a: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), (a * color.a() as f32) as u8)
+}
+
+/// `color` as it shows over the page background (`bg_base`, opaque in every preset), made opaque:
+/// what a translucent glass fill looks like on the page, for layers drawn over other content.
+pub fn solid(color: Color32) -> Color32 {
+    let base = p().bg_base;
+    let rest = 1.0 - color.a() as f32 / 255.0;
+    // Color32 is premultiplied, so this is "color over base".
+    let over = |c: u8, b: u8| (c as f32 + b as f32 * rest).round().min(255.0) as u8;
+    Color32::from_rgb(over(color.r(), base.r()), over(color.g(), base.g()), over(color.b(), base.b()))
 }
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -339,7 +355,7 @@ fn visuals(light: bool) -> Visuals {
     let mut v = if light { Visuals::light() } else { Visuals::dark() };
     let r = CornerRadius::same(RADIUS_MD());
     v.panel_fill = BG_BASE();
-    v.window_fill = BG_SURFACE();
+    v.window_fill = BG_POPUP();
     v.window_stroke = Stroke::new(1.0, BORDER_STRONG());
     v.window_corner_radius = CornerRadius::same(RADIUS_LG());
     v.extreme_bg_color = BG_RAISED();
@@ -429,6 +445,20 @@ mod tests {
             }),
             _ => {}
         }
+    }
+
+    /// Floating layers are opaque in every preset, so nothing under a pop-up reads through
+    /// the glass presets' translucent surface; the solid presets keep their surface as is.
+    #[test]
+    fn popups_are_opaque() {
+        for (id, _, palette, light) in theme_presets::presets() {
+            *ACTIVE.write().unwrap() = Some(Active { palette, light, corners: Corners::Soft });
+            assert!(BG_POPUP().is_opaque(), "{id}");
+            if palette.bg_surface.is_opaque() {
+                assert_eq!(BG_POPUP(), palette.bg_surface, "{id}");
+            }
+        }
+        *ACTIVE.write().unwrap() = None;
     }
 
     /// Downloaded game text the fonts can't draw is dropped (shown in English);

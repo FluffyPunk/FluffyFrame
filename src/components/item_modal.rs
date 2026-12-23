@@ -150,7 +150,7 @@ impl ItemModal {
         let mut close = false;
 
         let frame = egui::Frame::new()
-            .fill(BG_SURFACE())
+            .fill(BG_POPUP())
             .stroke(Stroke::new(1.0, BORDER_STRONG()))
             .corner_radius(RADIUS_LG())
             .inner_margin(Margin::same(18));

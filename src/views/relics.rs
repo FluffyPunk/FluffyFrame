@@ -294,7 +294,7 @@ impl RelicsView {
         let price_of = |u: &str| state.price_of_unique(u);
         let counts = state.inventory.as_ref().map(|inv| relic_service::owned_relics(inv, db)).unwrap_or_default();
         let owned = counts.iter().find(|o| o.family == family).map(|o| o.counts).unwrap_or([0; 4]);
-        let frame = egui::Frame::new().fill(BG_SURFACE()).stroke(Stroke::new(1.0, BORDER_STRONG())).corner_radius(RADIUS_LG()).inner_margin(Margin::same(16));
+        let frame = egui::Frame::new().fill(BG_POPUP()).stroke(Stroke::new(1.0, BORDER_STRONG())).corner_radius(RADIUS_LG()).inner_margin(Margin::same(16));
         let resp = egui::Modal::new(egui::Id::unique("relic-detail")).frame(frame).show(ui.ctx(), |ui| {
             ui.set_width(660.0);
             ui.horizontal(|ui| {

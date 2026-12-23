@@ -302,7 +302,7 @@ pub fn popup(ctx: &egui::Context, id: &str, title: &str, add: impl FnOnce(&mut U
     const MARGIN: i8 = 18;
     let inner = modal_max_size(ctx, MARGIN as f32);
     let frame = Frame::new()
-        .fill(BG_SURFACE())
+        .fill(BG_POPUP())
         .stroke(Stroke::new(1.0, BORDER_STRONG()))
         .corner_radius(RADIUS_LG())
         .inner_margin(Margin::same(MARGIN));

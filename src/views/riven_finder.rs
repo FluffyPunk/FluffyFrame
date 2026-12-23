@@ -168,7 +168,7 @@ impl FinderView {
                 .fixed_pos(resp.rect.left_bottom())
                 .show(ui.ctx(), |ui| {
                     egui::Frame::new()
-                        .fill(BG_RAISED())
+                        .fill(theme::solid(BG_RAISED()))
                         .stroke(Stroke::new(1.0, BORDER_STRONG()))
                         .corner_radius(egui::CornerRadius { nw: 0, ne: 0, sw: RADIUS_MD(), se: RADIUS_MD() })
                         .show(ui, |ui| {
