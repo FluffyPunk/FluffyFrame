@@ -12,7 +12,7 @@ use fluffyframe_core::services::arbi_schedule::ArbiSchedule;
 use fluffyframe_core::services::item_database::{ItemDb, ItemDbBuilder};
 use fluffyframe_core::services::store_names::StoreNames;
 use fluffyframe_core::services::syndicate_offers::SyndicateOffers;
-use fluffyframe_core::services::weekly::{AcrithisStock, SpIncursions};
+use fluffyframe_core::services::weekly::{self, SpIncursions};
 use fluffyframe_core::services::world_state::{self, WorldState};
 use fluffyframe_core::services::bounty_cycle::{self, BountyBook};
 use fluffyframe_core::services::underframe::UnderframeData;
@@ -284,9 +284,13 @@ fn add_weekly_extras(
             }
         }
     }
-    match AcrithisStock::load() {
+    match weekly::ACRITHIS.load() {
         Ok(a) => ws.acrithis = Some(a),
         Err(e) => log::warn!("acrithis offerings: {e:#}"),
+    }
+    match weekly::NATAHGASA.load() {
+        Ok(n) => ws.natahgasa = Some(n),
+        Err(e) => log::warn!("natahgasa offerings: {e:#}"),
     }
 }
 

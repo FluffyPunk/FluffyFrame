@@ -11,7 +11,7 @@ use egui::{Align, FontId, Layout, RichText, Ui};
 use fluffyframe_core::config::game_tables;
 use fluffyframe_core::config::settings::Settings;
 use fluffyframe_core::services::unlocks::{Feature, Requirement};
-use fluffyframe_core::services::weekly::{self, Offer};
+use fluffyframe_core::services::weekly::{self, Offer, WikiStock};
 use fluffyframe_core::services::world_state::{self, Archimedea, WorldState};
 
 use crate::assets;
@@ -56,6 +56,8 @@ pub struct Task<'a> {
     pub parts: Vec<String>,
     /// Shown on hovering the title: what a compact card has no room to say.
     pub hint: Option<&'a str>,
+    /// A page to open from the header, next to the tick (a vendor's wiki page).
+    pub link: Option<&'a str>,
 }
 
 impl Task<'_> {
@@ -86,6 +88,7 @@ fn feature(id: &str) -> Option<Feature> {
         "melica" => Feature::CephalonMelica,
         "nightcap" => Feature::Nightcap,
         "palladino" => Feature::Palladino,
+        "natahgasa" => Feature::Natahgasa,
         _ => return None,
     })
 }
@@ -146,6 +149,10 @@ pub fn task_card(ui: &mut Ui, state: &AppState, s: &mut Settings, task: &Task, s
                             } else if let Some(new) = tick_control(ui, done, task.target, task.detected) {
                                 set_progress(s, task.id, task.period, new);
                             }
+                            // Right to left: the link sits just before the tick.
+                            if let Some(url) = task.link {
+                                widgets::open_link(ui, tr("Wiki"), url);
+                            }
                         },
                     );
                     if let Some(p) = task.period.filter(|_| style.timer) {
@@ -157,11 +164,14 @@ pub fn task_card(ui: &mut Ui, state: &AppState, s: &mut Settings, task: &Task, s
             parts(ui, s, task);
             body(ui);
         }
-        let height = ui.min_rect().height();
-        if height < min_height {
-            ui.add_space(min_height - height);
+        let content = ui.min_rect();
+        // Grown from the top to exactly `min_height`: `add_space` would also keep
+        // the spacing after the last widget, and `set_min_height` counts from the
+        // next widget's place, so either leaves the card taller than its row.
+        if content.height() < min_height {
+            ui.expand_to_include_rect(egui::Rect::from_min_size(content.min, egui::vec2(content.width(), min_height)));
         }
-        height
+        content.height()
     });
     ui.add_space(8.0);
     height
@@ -230,7 +240,7 @@ fn save(backend: &Backend, before: &Settings, after: &Settings) {
 }
 
 fn task<'a>(id: &'a str, title: &'a str, target: u32, period: Option<DateTime<Utc>>, detected: Option<u32>) -> Task<'a> {
-    Task { id, title, icon: None, target, period, detected, parts: Vec::new(), hint: None }
+    Task { id, title, icon: None, target, period, detected, parts: Vec::new(), hint: None, link: None }
 }
 
 /// Daily tasks, in card order.
@@ -324,6 +334,12 @@ fn task_tab(ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState, t
     let before = stores::settings(backend);
     let mut s = before.clone();
     let now = Utc::now();
+    card_rows(ui, state, &mut s, tasks, style, |ui, t| task_body(ui, state, ws, t.id, now));
+    save(backend, &before, &s);
+}
+
+/// Task cards in rows of as many as fit (up to `style.max_cols`), each `body`.
+fn card_rows(ui: &mut Ui, state: &AppState, s: &mut Settings, tasks: &[Task], style: Cards, body: impl Fn(&mut Ui, &Task)) {
     let per_row = kit::balanced(kit::fit_columns(ui, style.min_width, style.max_cols), tasks.len());
     // Cards of a row share the tallest one's height, measured the frame before.
     let id = egui::Id::unique(("task-rows", tasks[0].id, per_row));
@@ -332,9 +348,7 @@ fn task_tab(ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState, t
     ui.columns(per_row, |cols| {
         for (i, t) in tasks.iter().enumerate() {
             let row = i / per_row;
-            let h = task_card(&mut cols[i % per_row], state, &mut s, t, style, heights.get(row).copied().unwrap_or(0.0), |ui| {
-                task_body(ui, state, ws, t.id, now)
-            });
+            let h = task_card(&mut cols[i % per_row], state, s, t, style, heights.get(row).copied().unwrap_or(0.0), |ui| body(ui, t));
             measured[row] = measured[row].max(h);
         }
     });
@@ -342,7 +356,6 @@ fn task_tab(ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState, t
         ui.data_mut(|d| d.insert_temp(id, measured));
         ui.ctx().request_repaint();
     }
-    save(backend, &before, &s);
 }
 
 pub fn daily(ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState) {
@@ -471,19 +484,24 @@ fn modifier(ui: &mut Ui, m: &world_state::Modifier) {
     }
 }
 
-/// Weekly vendors: one tick each, for the week's purchases.
+/// Weekly vendors: one tick each, for the week's purchases. The first
+/// [`SINGLE_OFFER_VENDORS`] sell one thing each; the Vendors tab lays them out in a row.
 fn vendor_tasks<'a>(now: DateTime<Utc>) -> Vec<Task<'a>> {
     let week = Some(world_state::next_weekly_reset(now));
     vec![
-        task("teshin", tr("Teshin (Steel Path Honors)"), 1, week, None),
-        Task { icon: Some(weekly::bird3_shard(now).1), ..task("bird3", tr("Bird 3 (Sanctum Anatomica)"), 1, week, None) },
-        task("yonta", tr("Archimedean Yonta (Zariman)"), 1, week, None),
         task("melica", tr("Cephalon Melica (Yuvan Peak)"), 1, week, None),
-        task("acrithis", tr("Acrithis (Dormizone)"), 1, week, None),
         task("nightcap", tr("Nightcap (Fortuna)"), 1, week, None),
+        task("yonta", tr("Archimedean Yonta (Zariman)"), 1, week, None),
+        // No header icon: the body shows the week's shard with its art.
+        task("bird3", tr("Bird 3 (Sanctum Anatomica)"), 1, week, None),
+        task("teshin", tr("Teshin (Steel Path Honors)"), 1, week, None),
+        Task { link: Some("https://wiki.warframe.com/w/Acrithis"), ..task("acrithis", tr("Acrithis (Dormizone)"), 1, week, None) },
+        Task { link: Some("https://wiki.warframe.com/w/Natahgasa"), ..task("natahgasa", tr("Natahgasa (Tau)"), 1, week, None) },
         task("palladino", tr("Palladino (Iron Wake)"), 1, week, None),
     ]
 }
+
+const SINGLE_OFFER_VENDORS: usize = 4;
 
 fn vendor_body(ui: &mut Ui, state: &AppState, ws: &WorldState, id: &str, now: DateTime<Utc>) {
     let offers: &[Offer] = match id {
@@ -504,19 +522,31 @@ fn vendor_body(ui: &mut Ui, state: &AppState, ws: &WorldState, id: &str, now: Da
         "melica" => &weekly::MELICA,
         "nightcap" => &weekly::NIGHTCAP,
         "palladino" => &weekly::PALLADINO,
-        "acrithis" => {
-            let stock = ws.acrithis.as_ref().filter(|a| a.is_current(now));
-            match stock.and_then(|a| a.observed) {
-                Some(d) => note(ui, &trf("Reported on the wiki on {} {}", &[&format::month(d.month()), &d.day()])),
-                None => note(ui, tr("Not reported on the wiki yet this week.")),
-            }
-            ui.horizontal(|ui| widgets::open_link(ui, tr("Wiki"), "https://wiki.warframe.com/w/Acrithis"));
-            stock.map(|a| a.offers.as_slice()).unwrap_or(&[])
-        }
+        "acrithis" => return wiki_stock(ui, state, ws.acrithis.as_ref(), now),
+        "natahgasa" => return wiki_stock(ui, state, ws.natahgasa.as_ref(), now),
         _ => &[],
     };
     for o in offers {
         offer_row(ui, state, o);
+    }
+}
+
+/// A stock players report on the wiki (its card links the page): when it was
+/// reported this week, or that it wasn't yet, then this week's offers.
+fn wiki_stock(ui: &mut Ui, state: &AppState, stock: Option<&WikiStock>, now: DateTime<Utc>) {
+    let stock = stock.filter(|s| s.is_current(now));
+    match stock.and_then(|s| s.observed) {
+        Some(d) => note(ui, &trf("Reported on the wiki on {} {}", &[&format::month(d.month()), &d.day()])),
+        None => note(ui, tr("Not reported on the wiki yet this week.")),
+    }
+    for o in stock.map(|s| s.offers.as_slice()).unwrap_or(&[]) {
+        if o.costs.is_empty() {
+            offer_row(ui, state, &o.offer);
+        } else {
+            // All of this week's currencies are due: "10,000 Chips + 40 Hydraulystic Fluid".
+            let costs: Vec<String> = o.costs.iter().map(|(n, currency)| format!("{} {}", format::int(u64::from(*n)), tr_any(currency))).collect();
+            offer_detail(ui, state, o.offer.icon, o.offer.name, &costs.join(" + "));
+        }
     }
 }
 
@@ -564,36 +594,48 @@ pub fn vendors(ui: &mut Ui, state: &AppState, backend: &Backend, ws: &WorldState
     if ws.void_trader.is_some() {
         ui.add_space(8.0);
     }
-    // The short single-offer vendors share the first column; Acrithis and
-    // Palladino, with long lists, get one each (the reference layout), and
-    // Nightcap goes under Acrithis, the shorter of the two.
-    let columns: [&[usize]; 3] = [&[0, 1, 2, 3], &[4, 5], &[6]];
+    // No card timers: vendors restock with the week, which the tab label counts down to.
+    let style = Cards { timer: false, ..Cards::FULL };
+    // The single-offer vendors in a row on top, then the longer lists in columns:
+    // Teshin over Acrithis, Natahgasa, Palladino.
+    let (single, lists) = tasks.split_at(SINGLE_OFFER_VENDORS);
+    card_rows(ui, state, &mut s, single, Cards { min_width: 220.0, max_cols: SINGLE_OFFER_VENDORS, ..style }, |ui, t| {
+        vendor_body(ui, state, ws, t.id, now)
+    });
+    let columns: [&[usize]; 3] = [&[0, 1], &[2], &[3]];
     kit::responsive_columns(ui, 280.0, 3, |ui, col| {
         for &i in columns[col] {
-            let t = &tasks[i];
-            // No card timers: vendors restock with the week, which the tab label counts down to.
-            task_card(ui, state, &mut s, t, Cards { timer: false, ..Cards::FULL }, 0.0, |ui| vendor_body(ui, state, ws, t.id, now));
+            let t = &lists[i];
+            task_card(ui, state, &mut s, t, style, 0.0, |ui| vendor_body(ui, state, ws, t.id, now));
         }
     });
     save(backend, &before, &s);
     baro
 }
 
-/// An offer: icon, name, then "cost currency · limit".
+/// An offer: icon, name, then "cost currency · limit" (or that the price changes weekly).
 fn offer_row(ui: &mut Ui, state: &AppState, o: &Offer) {
-    let currency = state.db.as_ref().map(|d| tr_any(&d.name(o.currency))).unwrap_or_default();
-    let cost = if o.weekly_limit > 1 { trf("{} {} each", &[&o.cost, &currency]) } else { format!("{} {}", o.cost, currency) };
-    let limit = trn("{} per week", "{} per week", o.weekly_limit as u64, &[&o.weekly_limit]);
+    let Some(p) = o.price else {
+        return offer_detail(ui, state, o.icon, o.name, tr("Price changes weekly"));
+    };
+    let currency = state.db.as_ref().map(|d| tr_any(&d.name(p.currency))).unwrap_or_default();
+    let cost = if p.weekly_limit > 1 { trf("{} {} each", &[&p.cost, &currency]) } else { format!("{} {}", p.cost, currency) };
+    let limit = trn("{} per week", "{} per week", p.weekly_limit as u64, &[&p.weekly_limit]);
     offer_line(ui, state, o.icon, o.name, &cost, &limit);
 }
 
 fn offer_line(ui: &mut Ui, state: &AppState, icon: Option<&str>, name: &str, cost: &str, limit: &str) {
+    offer_detail(ui, state, icon, name, &format!("{cost} · {limit}"));
+}
+
+/// Icon, name and a muted detail line under it.
+fn offer_detail(ui: &mut Ui, state: &AppState, icon: Option<&str>, name: &str, detail: &str) {
     ui.horizontal(|ui| {
         widgets::item_icon(ui, state, icon, 28.0);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.label(RichText::new(tr_any(name)).family(theme::body_strong()));
-            ui.label(RichText::new(format!("{cost} · {limit}")).size(11.5).color(TEXT_MUTED()));
+            ui.label(RichText::new(detail).size(11.5).color(TEXT_MUTED()));
         });
     });
 }

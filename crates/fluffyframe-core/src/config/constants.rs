@@ -16,8 +16,9 @@ pub const WORLD_STATE_URL: &str = "https://api.warframe.com/cdn/worldState.php";
 pub const ARBITRATION_SCHEDULE_URL: &str = "https://browse.wf/arbys.txt";
 /// Steel Path Incursions per UTC day, precomputed years ahead.
 pub const SP_INCURSIONS_URL: &str = "https://browse.wf/sp-incursions.txt";
-/// Acrithis's weekly stock as players report it (the game publishes it nowhere).
+/// Acrithis's and Natahgasa's weekly stock as players report it (the game publishes it nowhere).
 pub const ACRITHIS_URL: &str = "https://wiki.warframe.com/w/Acrithis/Current_Offerings?action=raw";
+pub const NATAHGASA_URL: &str = "https://wiki.warframe.com/w/Natahgasa?action=raw";
 pub const WFCD_ITEMS_BASE: &str = "https://raw.githubusercontent.com/WFCD/warframe-items/master/data/json/";
 /// WFCD's API: warframe-worldstate-data's names in the game's languages (`<endpoint>/?language=<code>`).
 pub const WFCD_API_BASE: &str = "https://api.warframestat.us/";
@@ -49,8 +50,8 @@ pub const WFM_CATALOG_TTL: Duration = Duration::from_secs(24 * 3600);
 pub const WORLD_STATE_REFRESH: Duration = Duration::from_secs(60);
 pub const ARBI_SCHEDULE_TTL: Duration = Duration::from_secs(24 * 3600);
 pub const SP_INCURSIONS_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
-/// Short: the page is filled in by hand some time after each weekly reset.
-pub const ACRITHIS_TTL: Duration = Duration::from_secs(3 * 3600);
+/// Short: the wiki's offerings pages are filled in by hand some time after each weekly reset.
+pub const WIKI_OFFERINGS_TTL: Duration = Duration::from_secs(3 * 3600);
 pub const WFCD_ITEMS_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 pub const WFCD_API_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 pub const PEP_TTL: Duration = Duration::from_secs(7 * 24 * 3600);

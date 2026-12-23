@@ -393,8 +393,9 @@ pub struct WorldState {
     pub calendar: Option<Calendar>,
     /// Today's Steel Path Incursion node labels (filled by the data worker from browse.wf).
     pub sp_incursions: Vec<String>,
-    /// Acrithis's stock from the wiki (filled by the data worker).
-    pub acrithis: Option<super::weekly::AcrithisStock>,
+    /// Acrithis's and Natahgasa's stock from the wiki (filled by the data worker).
+    pub acrithis: Option<super::weekly::WikiStock>,
+    pub natahgasa: Option<super::weekly::WikiStock>,
 }
 
 pub fn fetch_raw() -> crate::Result<Value> {

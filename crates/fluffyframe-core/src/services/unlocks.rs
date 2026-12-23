@@ -41,6 +41,7 @@ pub const THE_DUVIRI_PARADOX: Quest = quest("/Lotus/Types/Keys/DuviriQuest/Duvir
 pub const WHISPERS_IN_THE_WALLS: Quest = quest("/Lotus/Types/Keys/EntratiLab/EntratiQuestKeyChain", "Whispers in the Walls");
 pub const THE_HEX: Quest = quest("/Lotus/Types/Keys/1999Quest/1999QuestKeyChain", "The Hex");
 pub const THE_OLD_PEACE: Quest = quest("/Lotus/Types/Keys/TauPrequel/TauPrequelQuestKeyChain", "The Old Peace");
+pub const TAU: Quest = quest("/Lotus/Types/Keys/TauFornaxQuest/TauFornaxQuestKeyChain", "Tau");
 
 /// One condition of a feature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +96,7 @@ pub enum Feature {
     CephalonMelica,
     Nightcap,
     Palladino,
+    Natahgasa,
     /// Open worlds and hubs, for their bounties and vendors.
     PlainsOfEidolon,
     OrbVallis,
@@ -161,6 +163,8 @@ impl Feature {
             // Palladino: "Riven Slivers can be traded to Palladino in Iron Wake on Earth after completion
             // of Chains of Harrow."
             Feature::Palladino => &[Q(CHAINS_OF_HARROW)],
+            // Natahgasa: "Complete Tau (Quest) and reach Rank 5 at the Fornax Alliance before continuing."
+            Feature::Natahgasa => &[Q(TAU), SyndicateRank { tag: "TauFornaxSyndicate", rank: 5 }],
             // Plains_of_Eidolon: "unlocked directly after completing Vor's Prize".
             Feature::PlainsOfEidolon => &[Q(VORS_PRIZE)],
             // Orb_Vallis: "Players must complete the Vox Solaris quest in order to gain access to these bounties."
