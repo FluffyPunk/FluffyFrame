@@ -469,16 +469,7 @@ fn reward_rotation(path: &str) -> Option<char> {
 /// Open-world day/night cycles (original: `src/lib/world/*` cycle math).
 pub fn cycles(now: DateTime<Utc>, cetus_expiry: Option<DateTime<Utc>>) -> Vec<Cycle> {
     let mut out = Vec::new();
-    // Earth: 4h day, 4h night.
-    let secs = now.timestamp();
-    let into = secs.rem_euclid(28_800);
-    // End times come from the cycle boundaries, not `now` + time left: `now`
-    // carries sub-second precision, and a moving end would repeat alerts.
-    let (state, next, left) = if into < 14_400 { ("Day", "Night", 14_400 - into) } else { ("Night", "Day", 28_800 - into) };
-    let ends_at = Utc.timestamp_opt(secs + left, 0).single().unwrap_or(now);
-    out.push(Cycle { name: "Earth", state, next, ends_at });
-
-    // Cetus: 150 min cycle ending at the Ostron bounty expiry, last 50 min are night.
+    // Earth (and Cetus on it): 150 min cycle ending at the Ostron bounty expiry, last 50 min are night.
     if let Some(mut end) = cetus_expiry {
         while end <= now {
             end += Duration::minutes(150);
@@ -486,8 +477,8 @@ pub fn cycles(now: DateTime<Utc>, cetus_expiry: Option<DateTime<Utc>>) -> Vec<Cy
         let night_start = end - Duration::minutes(50);
         let day = now < night_start;
         let (state, next, ends_at) = if day { ("Day", "Night", night_start) } else { ("Night", "Day", end) };
-        out.push(Cycle { name: "Cetus", state, next, ends_at });
-        // The Cambion Drift follows Cetus: day is Fass, night is Vome.
+        out.push(Cycle { name: "Earth", state, next, ends_at });
+        // The Cambion Drift follows Earth: day is Fass, night is Vome.
         let (state, next) = if day { ("Fass", "Vome") } else { ("Vome", "Fass") };
         out.push(Cycle { name: "Cambion Drift", state, next, ends_at });
     }
@@ -830,11 +821,11 @@ mod tests {
     }
 
     #[test]
-    fn cetus_night_is_last_50_minutes() {
+    fn earth_night_is_last_50_minutes() {
         let now = Utc::now();
         let c = cycles(now, Some(now + Duration::minutes(30)));
-        let cetus = c.iter().find(|c| c.name == "Cetus").unwrap();
-        assert_eq!(cetus.state, "Night");
+        let earth = c.iter().find(|c| c.name == "Earth").unwrap();
+        assert_eq!(earth.state, "Night");
     }
 
     #[test]

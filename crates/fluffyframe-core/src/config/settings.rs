@@ -279,11 +279,18 @@ impl Settings {
     }
 
     /// Carries the single overlay layout of older versions over to every
-    /// top-right kind (a top-right offset means nothing to a centred one).
+    /// top-right kind (a top-right offset means nothing to a centred one), and
+    /// the old Cetus cycle alert to Earth, which now names that same cycle.
     fn migrate(&mut self) {
         if let Some(layout) = self.legacy_overlay_layout.take() {
             for kind in OverlayKind::ALL.into_iter().filter(|k| !k.bottom_centre()) {
                 self.overlay_layouts.entry(kind).or_insert(layout);
+            }
+        }
+        if let Some(i) = self.cycle_alerts.iter().position(|a| a == "Cetus") {
+            self.cycle_alerts.remove(i);
+            if !self.cycle_alerts.iter().any(|a| a == "Earth") {
+                self.cycle_alerts.push("Earth".into());
             }
         }
     }
@@ -301,6 +308,16 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cetus_cycle_alert_becomes_earth() {
+        let mut s: Settings = serde_json::from_str(r#"{"cycle_alerts": ["Duviri", "Cetus"]}"#).unwrap();
+        s.migrate();
+        assert_eq!(s.cycle_alerts, ["Duviri", "Earth"]);
+        let mut s: Settings = serde_json::from_str(r#"{"cycle_alerts": ["Earth", "Cetus"]}"#).unwrap();
+        s.migrate();
+        assert_eq!(s.cycle_alerts, ["Earth"]);
+    }
 
     #[test]
     fn the_old_single_overlay_layout_goes_to_every_kind() {

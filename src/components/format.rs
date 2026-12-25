@@ -166,7 +166,6 @@ pub fn drop_location(location: &str) -> String {
 pub fn cycle_text(text: &'static str) -> &'static str {
     match text {
         "Earth" => tr("Earth"),
-        "Cetus" => tr("Cetus"),
         "Cambion Drift" => tr("Cambion Drift"),
         "Orb Vallis" => tr("Orb Vallis"),
         "Duviri" => tr("Duviri"),
