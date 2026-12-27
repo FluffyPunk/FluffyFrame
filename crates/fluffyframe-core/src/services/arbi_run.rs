@@ -433,7 +433,7 @@ impl ArbiRun {
         let (_, threshold) = saturation_scale(mission_type, &self.node);
         let total: f64 = self.live_seconds.iter().sum();
         let above: f64 = self.live_seconds.iter().skip(threshold as usize).sum();
-        (total >= 60.0).then(|| (threshold, above / total))
+        (total >= 60.0).then_some((threshold, above / total))
     }
 
     /// Nothing happened in it: aborted while loading, before the mission
@@ -558,13 +558,13 @@ impl ArbiRecord {
 
     pub fn drones_per_hour(&self) -> Option<f64> {
         let secs = self.active_secs();
-        (secs >= 60.0).then(|| self.drones.len() as f64 * 3600.0 / secs)
+        (secs >= 60.0).then_some(self.drones.len() as f64 * 3600.0 / secs)
     }
 
     pub fn enemies_per_minute(&self) -> Option<f64> {
         let secs = self.active_secs();
         let enemies = self.enemies?;
-        (secs >= 60.0).then(|| enemies as f64 * 60.0 / secs)
+        (secs >= 60.0).then_some(enemies as f64 * 60.0 / secs)
     }
 
     /// Other enemies for each drone (arbi.guide's: drones aren't counted twice).

@@ -453,7 +453,7 @@ fn details(ui: &mut Ui, b: &Bucket, period: Period, trades: bool) {
 fn trade_summary(ui: &mut Ui, rows: &[&Bucket]) {
     let volume: f64 = rows.iter().map(|b| b.volume).sum();
     let weighted: f64 = rows.iter().map(|b| b.weighted_average * b.volume).sum();
-    let average = (volume > 0.0).then(|| weighted / volume);
+    let average = (volume > 0.0).then_some(weighted / volume);
     let low = rows.iter().map(|b| b.min).filter(|p| *p > 0.0).min_by(f64::total_cmp);
     let high = rows.iter().map(|b| b.max).filter(|p| *p > 0.0).max_by(f64::total_cmp);
     let first = rows.iter().map(|b| b.median).find(|p| *p > 0.0);

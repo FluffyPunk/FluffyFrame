@@ -414,8 +414,8 @@ pub fn compare_listing(
     }
     let same_type = buffs == owned.buffs.len() && curses == owned.curses.len();
     ListingComparison {
-        grade_difference: (count > 0).then(|| delta / count as f64),
-        difference_scale: same_type.then(|| (owned.rank as f64 + 1.0) / (rank as f64 + 1.0)),
+        grade_difference: (count > 0).then_some(delta / count as f64),
+        difference_scale: same_type.then_some((owned.rank as f64 + 1.0) / (rank as f64 + 1.0)),
     }
 }
 

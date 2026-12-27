@@ -247,14 +247,14 @@ fn summary(ui: &mut Ui, runs: &[ArbiRecord]) {
     let drones: usize = hosted.iter().map(|r| r.drones.len()).sum();
     let hosted_secs: f64 = hosted.iter().map(|r| r.duration).sum();
     let total_secs: f64 = runs.iter().map(|r| r.duration).sum();
-    let rate = (hosted_secs >= 60.0).then(|| drones as f64 * 3600.0 / hosted_secs);
+    let rate = (hosted_secs >= 60.0).then_some(drones as f64 * 3600.0 / hosted_secs);
     let completed = runs.iter().filter(|r| r.completed).count();
     let best = hosted.iter().filter(|r| r.completed).filter_map(|r| r.drones_per_hour()).fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.max(v))));
     // Runs saved before enemies were counted have none to rate.
     let counted: Vec<&&ArbiRecord> = hosted.iter().filter(|r| r.enemies.is_some()).collect();
     let counted_secs: f64 = counted.iter().map(|r| r.duration).sum();
     let enemies: u32 = counted.iter().filter_map(|r| r.enemies).sum();
-    let epm = (counted_secs >= 60.0).then(|| enemies as f64 * 60.0 / counted_secs);
+    let epm = (counted_secs >= 60.0).then_some(enemies as f64 * 60.0 / counted_secs);
     let vitus: f64 = hosted.iter().filter_map(|r| r.vitus()).map(|v| v.mean).sum();
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
