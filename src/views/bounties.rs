@@ -206,8 +206,11 @@ impl BountiesView {
                 .show(ui, |ui| {
                     egui::ScrollArea::vertical().id_salt("bounty-list").auto_shrink(false).show(ui, |ui| list(ui, &mut self.row, false));
                 });
-            egui::ScrollArea::vertical().id_salt("bounty-drops").auto_shrink(false).show(ui, |ui| {
-                drop_table(ui, &rows[self.row], drops.is_some());
+            // The same gap after the panel's separator as the list keeps before it.
+            egui::Frame::new().inner_margin(Margin { left: 12, right: 0, top: 0, bottom: 0 }).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("bounty-drops").auto_shrink(false).show(ui, |ui| {
+                    drop_table(ui, &rows[self.row], drops.is_some());
+                });
             });
         } else {
             egui::ScrollArea::vertical().id_salt("bounty-stack").auto_shrink(false).show(ui, |ui| {
