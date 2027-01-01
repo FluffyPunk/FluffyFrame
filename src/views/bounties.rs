@@ -318,7 +318,7 @@ fn bounty_row(ui: &mut Ui, r: &Row, selected: bool) -> egui::Response {
                         kit::pill(ui, &trf("Rot {}", &[&rot]), INFO());
                     }
                     if r.steel_path {
-                        kit::pill(ui, &tr("Steel Path"), WARNING());
+                        kit::pill(ui, tr("Steel Path"), WARNING());
                     }
                     if r.rotates.is_some() {
                         kit::pill(ui, &trf("Rotates in {}", &[&format::until(r.rotates)]), TEXT_SECONDARY());
