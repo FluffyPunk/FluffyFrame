@@ -3,8 +3,11 @@
 
 use std::borrow::Cow;
 
+use chrono::{DateTime, Utc};
+
 use egui::{FontId, Margin, RichText, Ui, vec2};
 use fluffyframe_core::config::game_tables::{FORNAX_LEVELS, fornax_mission};
+use fluffyframe_core::services::deepmines;
 use fluffyframe_core::services::drop_data::{BountyReward, BountyTable, DropIndex, bounty_source};
 use fluffyframe_core::services::item_database::ItemDb;
 use fluffyframe_core::services::unlocks::Feature;
@@ -17,13 +20,14 @@ use crate::stores::AppState;
 use crate::theme::{self, *};
 use crate::i18n::{tr, tr_any, trf};
 
-/// The seven factions with bounties: tag, name, and where they are (covered until
-/// the account unlocks it). The first three come with the world state; the others
-/// from the seeded bounty cycle.
-const FACTIONS: [(&str, &str, Feature); 7] = [
+/// The eight factions with bounties: tag, name, and where they are (covered until
+/// the account unlocks it). The first three come with the world state, Nightcap's
+/// from [`deepmines`], the others from the seeded bounty cycle.
+const FACTIONS: [(&str, &str, Feature); 8] = [
     ("CetusSyndicate", "Ostrons", Feature::PlainsOfEidolon),
     ("SolarisSyndicate", "Solaris United", Feature::OrbVallis),
     ("EntratiSyndicate", "Entrati", Feature::CambionDrift),
+    (deepmines::TAG, "Nightcap (Fortuna)", Feature::Nightcap),
     ("ZarimanSyndicate", "The Holdfasts", Feature::Zariman),
     ("EntratiLabSyndicate", "Cavia", Feature::Laboratories),
     ("HexSyndicate", "The Hex", Feature::Hollvania),
@@ -47,13 +51,16 @@ struct Row<'a> {
     hub: Option<&'a str>,
     title: Cow<'a, str>,
     /// Challenge name and what it asks, for seeded bounties.
-    task: Option<(&'a str, &'a str)>,
+    task: Option<(Cow<'a, str>, Cow<'a, str>)>,
     min_level: u32,
     max_level: u32,
     mastery_req: u32,
     /// Shown for Fornax only.
     standing: u32,
     rotation: Option<char>,
+    steel_path: bool,
+    /// When it changes, for the one bounty of a board that does.
+    rotates: Option<DateTime<Utc>>,
     ally: Option<&'a str>,
     table: Option<&'a BountyTable>,
 }
@@ -74,7 +81,8 @@ impl BountiesView {
         let live = ws.bounties.iter().find(|b| b.tag == tag);
         let book = state.bounties.clone();
         let seeded = book.as_ref().and_then(|b| b.seeded.get(tag));
-        let expiry = live.map_or(book.as_ref().and_then(|b| b.rotation?.expiry), |b| b.expiry);
+        // Deepmines bounties stay, bar the Steel Path one, which shows its own timer.
+        let expiry = live.map_or(book.as_ref().and_then(|b| b.rotation?.expiry), |b| b.expiry).filter(|_| tag != deepmines::TAG);
 
         kit::split_row(
             ui,
@@ -116,11 +124,14 @@ impl BountiesView {
                     mastery_req: j.mastery_req,
                     standing: 0,
                     rotation: j.rotation,
+                    steel_path: false,
+                    rotates: None,
                     ally: None,
                     table: table_for(drops.as_deref(), tag, j.min_level, j.max_level, j.vault),
                 })
                 .collect(),
             (None, Some(list)) => seeded_rows(list, tag, drops.as_deref(), db.as_deref()),
+            (None, None) if tag == deepmines::TAG => deepmines_rows(ws.bounty_seed.and_then(|s| s.expiry), drops.as_deref()),
             (None, None) => Vec::new(),
         };
         if rows.is_empty() {
@@ -138,6 +149,11 @@ impl BountiesView {
         self.row = self.row.min(rows.len() - 1);
 
         let list = |ui: &mut Ui, row: &mut usize| {
+            if tag == deepmines::TAG {
+                let caves = deepmines::CAVE_MUSHROOMS.map(tr_any).join(", ");
+                ui.label(RichText::new(trf("Every bounty starts in the Entrance Caves, with {}.", &[&caves])).size(12.0).color(TEXT_MUTED()));
+                ui.add_space(4.0);
+            }
             let mut hub = None;
             for (i, r) in rows.iter().enumerate() {
                 if r.hub != hub {
@@ -202,13 +218,44 @@ fn seeded_rows<'a>(
             Row {
                 hub: b.hub,
                 title,
-                task: Some((b.title.as_str(), b.task.as_str())),
+                task: Some((b.title.as_str().into(), b.task.as_str().into())),
                 min_level: table.map_or(min + b.level_up, |t| t.min_level),
                 max_level: table.map_or(max + b.level_up, |t| t.max_level),
                 mastery_req: 0,
                 standing: if fornax.is_some() { b.standing } else { 0 },
                 rotation: None,
+                steel_path: false,
+                rotates: None,
                 ally: b.ally,
+                table,
+            }
+        })
+        .collect()
+}
+
+/// The three permanent Deepmines bounties, then the rotation's Steel Path one
+/// (when the rotation is known), each with its area's mushrooms.
+fn deepmines_rows<'a>(expiry: Option<DateTime<Utc>>, drops: Option<&'a DropIndex>) -> Vec<Row<'a>> {
+    let steel_path = expiry.map(|t| (deepmines::steel_path(t), true, Some(t)));
+    deepmines::BOUNTIES
+        .iter()
+        .map(|b| (b, false, None))
+        .chain(steel_path)
+        .map(|(b, steel_path, rotates)| {
+            let (min_level, max_level) = if steel_path { deepmines::STEEL_PATH_LEVELS } else { deepmines::LEVELS };
+            let table = drops.and_then(|d| d.bounty_tables(deepmines::TAG).find(|t| t.label == b.name && t.min_level == min_level));
+            Row {
+                hub: None,
+                title: Cow::from(b.name),
+                task: Some((tr("Mushrooms").into(), b.mushrooms.map(tr_any).join(", ").into())),
+                min_level,
+                max_level,
+                mastery_req: 0,
+                standing: 0,
+                rotation: None,
+                steel_path,
+                rotates,
+                ally: None,
                 table,
             }
         })
@@ -238,6 +285,12 @@ fn bounty_row(ui: &mut Ui, r: &Row, selected: bool) -> egui::Response {
                     if let Some(rot) = r.rotation {
                         kit::pill(ui, &trf("Rot {}", &[&rot]), INFO());
                     }
+                    if r.steel_path {
+                        kit::pill(ui, &tr("Steel Path"), WARNING());
+                    }
+                    if r.rotates.is_some() {
+                        kit::pill(ui, &trf("Rotates in {}", &[&format::until(r.rotates)]), TEXT_SECONDARY());
+                    }
                     if r.mastery_req > 0 {
                         kit::pill(ui, &trf("MR {}", &[&r.mastery_req]), TEXT_SECONDARY());
                     }
@@ -249,7 +302,7 @@ fn bounty_row(ui: &mut Ui, r: &Row, selected: bool) -> egui::Response {
                     }
                 },
             );
-            if let Some((name, task)) = r.task {
+            if let Some((name, task)) = &r.task {
                 ui.horizontal_wrapped(|ui| {
                     ui.add_space(64.0 + ui.spacing().item_spacing.x);
                     ui.label(RichText::new(tr_any(name)).size(12.0).color(ACCENT()).family(theme::body_strong()));

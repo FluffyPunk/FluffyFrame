@@ -55,6 +55,7 @@ pub mod wfm_statistics;
 pub mod arbi_schedule;
 pub mod syndicate_offers;
 pub mod bounty_cycle;
+pub mod deepmines;
 pub mod weekly;
 pub mod world_state;
 pub mod wfcd_text;

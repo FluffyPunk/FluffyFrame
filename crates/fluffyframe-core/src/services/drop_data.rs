@@ -10,6 +10,7 @@ use serde_json::Value;
 use anyhow::Context;
 
 use super::bounty_cycle::FORNAX_HUBS;
+use super::deepmines;
 use super::{http, json_cache};
 use crate::config::constants::{DROP_PAGE_URL, DROPS_TTL, DROPS_URL};
 use crate::config::game_tables::FORNAX_LEVELS;
@@ -157,9 +158,26 @@ impl DropIndex {
         }
         for t in root.get("transientRewards").and_then(Value::as_array).into_iter().flatten() {
             let obj = s(t, "objectiveName");
+            // Deepmines bounties pay one reward from each rotation.
+            let mut rotations: Vec<(char, Vec<BountyReward>)> = Vec::new();
             for r in t.get("rewards").and_then(Value::as_array).into_iter().flatten() {
                 let rot = s(r, "rotation");
-                idx.add(&s(r, "itemName"), obj.clone(), if rot.is_empty() { rot } else { format!("Rotation {rot}") }, chance(r));
+                let stage = if rot.is_empty() { rot.clone() } else { format!("Rotation {rot}") };
+                idx.add(&s(r, "itemName"), obj.clone(), stage.clone(), chance(r));
+                let Some(letter) = rot.chars().next() else { continue };
+                if rotations.last().is_none_or(|(l, _)| *l != letter) {
+                    rotations.push((letter, Vec::new()));
+                }
+                if let Some((_, list)) = rotations.last_mut() {
+                    list.push(BountyReward { item: s(r, "itemName"), rarity: s(r, "rarity"), stage, chance: chance(r) });
+                }
+            }
+            if let Some((bounty, steel_path)) = deepmines::rewards_for(&obj) {
+                for (_, list) in &mut rotations {
+                    list.sort_by(|a, b| b.chance.total_cmp(&a.chance));
+                }
+                let (min_level, max_level) = if steel_path { deepmines::STEEL_PATH_LEVELS } else { deepmines::LEVELS };
+                idx.bounties.push(BountyTable { source: deepmines::TAG, label: bounty.name.into(), min_level, max_level, rotations });
             }
         }
         for m in root.get("modLocations").and_then(Value::as_array).into_iter().flatten() {
@@ -288,6 +306,24 @@ mod tests {
         assert_eq!(idx.bounty_tables("Lastbloom Lounge").count(), 1);
         assert_eq!(idx.lookup("aya")[0].location, "Level 70 - 75 Manifold 90-BF Bounty");
         assert!(idx.lookup("270000X Chips").is_empty());
+    }
+
+    #[test]
+    fn deepmines_tables_come_from_their_objectives() {
+        let reward = |item: &str, rot: &str, chance: f64| serde_json::json!({ "itemName": item, "rotation": rot, "rarity": "Rare", "chance": chance });
+        let root = serde_json::json!({ "transientRewards": [
+            { "objectiveName": "Nokko: Weed The Gardens Rewards (Steel Path)", "rewards": [
+                reward("15X Fergolyte", "A", 19.0), reward("16X Fergolyte", "A", 20.0), reward("3500 Endo", "B", 30.0),
+            ] },
+            { "objectiveName": "Some Event", "rewards": [reward("Forma", "", 5.0)] },
+        ] });
+        let idx = super::DropIndex::parse(&root);
+        let tables: Vec<_> = idx.bounty_tables(super::deepmines::TAG).collect();
+        assert_eq!(tables.len(), 1);
+        assert_eq!((tables[0].label.as_str(), tables[0].min_level, tables[0].max_level), ("Weed The Garden", 130, 140));
+        let rotations: Vec<_> = tables[0].rotations.iter().map(|(l, r)| (*l, r[0].item.as_str(), r[0].stage.as_str())).collect();
+        assert_eq!(rotations, [('A', "16X Fergolyte", "Rotation A"), ('B', "3500 Endo", "Rotation B")]);
+        assert_eq!(idx.lookup("forma").len(), 1);
     }
 
     #[test]
