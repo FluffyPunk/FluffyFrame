@@ -7,6 +7,13 @@ use egui::{Align, Color32, CornerRadius, FontId, Frame, ImageSource, Layout, Mar
 use crate::assets;
 use crate::theme::{self, *};
 
+/// What fills the rest of a view beside a left `egui::Panel`: the panel draws
+/// its separator at its edge, so this keeps the same 12 px gap after the line
+/// as the panel's frame keeps before it.
+pub fn beside_left_panel<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    Frame::new().inner_margin(Margin { left: 12, right: 0, top: 0, bottom: 0 }).show(ui, add).inner
+}
+
 /// Panel card: surface fill, faint gold border.
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     Frame::new()

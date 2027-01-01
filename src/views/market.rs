@@ -418,45 +418,47 @@ impl MarketView {
                     }
                 });
             });
-        if let Some(item) = picked.and_then(|s| catalog.by_slug(&s)) {
-            self.looked_up = Some(item.slug.clone());
-            self.order_book.select(backend, &item.slug, item.default_variant());
-        }
+        kit::beside_left_panel(ui, |ui| {
+            if let Some(item) = picked.and_then(|s| catalog.by_slug(&s)) {
+                self.looked_up = Some(item.slug.clone());
+                self.order_book.select(backend, &item.slug, item.default_variant());
+            }
 
-        let Some(item) = self.looked_up.as_ref().and_then(|s| catalog.by_slug(s)) else {
-            kit::empty(ui, tr("Item lookup"), tr("Search the warframe.market catalog to see live orders."));
-            return;
-        };
-        // Details for items the game data knows (the item modal reads it).
-        let details = item.game_ref.as_deref().filter(|r| state.db.as_ref().is_some_and(|db| db.get(r).is_some())).map(str::to_string);
-        let image = item.thumb_url();
-        let book = BookItem {
-            slug: Some(&item.slug),
-            name: &item.name,
-            image: image.as_deref(),
-            variant: item.default_variant(),
-            max_rank: item.max_rank,
-            details: details.is_some(),
-        };
-        let shown: &AppState = state;
-        let subtitle = |ui: &mut Ui, variant: Variant| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let label = variant.label();
-            if !label.is_empty() {
-                ui.label(RichText::new(format!("{label} ·")).size(11.5).color(TEXT_MUTED()));
+            let Some(item) = self.looked_up.as_ref().and_then(|s| catalog.by_slug(s)) else {
+                kit::empty(ui, tr("Item lookup"), tr("Search the warframe.market catalog to see live orders."));
+                return;
+            };
+            // Details for items the game data knows (the item modal reads it).
+            let details = item.game_ref.as_deref().filter(|r| state.db.as_ref().is_some_and(|db| db.get(r).is_some())).map(str::to_string);
+            let image = item.thumb_url();
+            let book = BookItem {
+                slug: Some(&item.slug),
+                name: &item.name,
+                image: image.as_deref(),
+                variant: item.default_variant(),
+                max_rank: item.max_rank,
+                details: details.is_some(),
+            };
+            let shown: &AppState = state;
+            let subtitle = |ui: &mut Ui, variant: Variant| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let label = variant.label();
+                if !label.is_empty() {
+                    ui.label(RichText::new(format!("{label} ·")).size(11.5).color(TEXT_MUTED()));
+                }
+                ui.label(RichText::new(tr("48h average")).size(11.5).color(TEXT_MUTED()));
+                kit::plat(ui, shown.price(&item.slug, variant), 11.5);
+                if item.ducats.is_some() {
+                    kit::ducats(ui, item.ducats, 11.5);
+                }
+            };
+            match self.order_book.show(ui, shown, backend, book, subtitle) {
+                Some(Action::Close) => self.looked_up = None,
+                Some(Action::Details) => state.open_item(details.unwrap_or_default()),
+                None => {}
             }
-            ui.label(RichText::new(tr("48h average")).size(11.5).color(TEXT_MUTED()));
-            kit::plat(ui, shown.price(&item.slug, variant), 11.5);
-            if item.ducats.is_some() {
-                kit::ducats(ui, item.ducats, 11.5);
-            }
-        };
-        match self.order_book.show(ui, shown, backend, book, subtitle) {
-            Some(Action::Close) => self.looked_up = None,
-            Some(Action::Details) => state.open_item(details.unwrap_or_default()),
-            None => {}
-        }
-        self.order_book.dialog(ui, state, backend);
+            self.order_book.dialog(ui, state, backend);
+        });
     }
 }
 
