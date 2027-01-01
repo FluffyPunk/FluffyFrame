@@ -10,6 +10,7 @@ pub mod logger;
 
 // Game data
 pub mod drop_data;
+pub(crate) mod game_rng;
 pub mod item_database;
 pub mod market_blueprints;
 pub mod public_export;

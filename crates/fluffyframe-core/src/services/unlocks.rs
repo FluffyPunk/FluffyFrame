@@ -106,6 +106,7 @@ pub enum Feature {
     Laboratories,
     /// Höllvania and the 1999 calendar.
     Hollvania,
+    Fornax,
 }
 
 impl Feature {
@@ -179,6 +180,8 @@ impl Feature {
             Feature::Laboratories => &[Q(WHISPERS_IN_THE_WALLS)],
             // Höllvania and 1999_Calendar: "unlocked after completing The Hex quest".
             Feature::Hollvania => &[Q(THE_HEX)],
+            // Fornax: "Access to Fornax requires completion of the Tau quest."
+            Feature::Fornax => &[Q(TAU)],
         }
     }
 

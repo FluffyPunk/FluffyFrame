@@ -200,6 +200,14 @@ pub struct BountyJob {
     pub vault: bool,
 }
 
+/// The rotation the Zariman, Cavia and Hex bounties share: the world state gives
+/// only its seed, which `bounty_cycle` expands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BountySeed {
+    pub seed: u64,
+    pub expiry: Option<DateTime<Utc>>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Alert {
     pub node: String,
@@ -378,6 +386,7 @@ pub struct WorldState {
     pub nightwave: Option<Nightwave>,
     pub invasions: Vec<Invasion>,
     pub bounties: Vec<Bounty>,
+    pub bounty_seed: Option<BountySeed>,
     pub alerts: Vec<Alert>,
     pub cycles: Vec<Cycle>,
     pub daily_reset: Option<DateTime<Utc>>,
@@ -414,10 +423,10 @@ fn date(v: &Value, key: &str) -> Option<DateTime<Utc>> {
     v.get(key).and_then(de_date)
 }
 
-fn active(list: &[Value], now: DateTime<Utc>) -> Option<&Value> {
-    list.iter()
-        .find(|e| date(e, "Activation").is_none_or(|a| a <= now) && date(e, "Expiry").is_some_and(|x| x > now))
-        .or_else(|| list.first())
+fn active<'a>(list: impl IntoIterator<Item = &'a Value, IntoIter: Clone>, now: DateTime<Utc>) -> Option<&'a Value> {
+    let mut list = list.into_iter();
+    let first = list.clone().next();
+    list.find(|e| date(e, "Activation").is_none_or(|a| a <= now) && date(e, "Expiry").is_some_and(|x| x > now)).or(first)
 }
 
 /// An Archimedea modifier key as words ("FactionSwarm_Techrot" → "Faction Swarm Techrot").
@@ -656,6 +665,9 @@ pub fn parse(raw: &Value, db: &ItemDb) -> WorldState {
         });
     }
 
+    ws.bounty_seed = active(arr(raw, "SyndicateMissions").iter().filter(|m| s(m, "Tag") == "HexSyndicate"), now)
+        .and_then(|m| Some(BountySeed { seed: m.get("Seed")?.as_u64()?, expiry: date(m, "Expiry") }));
+
     for a in arr(raw, "Alerts") {
         let expiry = date(a, "Expiry");
         if expiry.is_some_and(|e| e < now) {
@@ -841,6 +853,20 @@ mod tests {
         assert_eq!(ws.fissures.len(), 1);
         assert_eq!(ws.fissures[0].tier, "Meso");
         assert!(ws.void_trader.unwrap().is_active(Utc::now()));
+    }
+
+    #[test]
+    fn bounty_seed_is_the_running_rotations() {
+        let now_ms = Utc::now().timestamp_millis();
+        let at = |ms: i64| serde_json::json!({ "$date": { "$numberLong": (now_ms + ms).to_string() } });
+        let rotation = |tag: &str, seed: u64, from: i64, to: i64| serde_json::json!({ "Tag": tag, "Seed": seed, "Activation": at(from), "Expiry": at(to) });
+        let raw = serde_json::json!({ "SyndicateMissions": [
+            rotation("CetusSyndicate", 1, -1000, 60_000),
+            rotation("HexSyndicate", 2, -60_000, -1000),
+            rotation("HexSyndicate", 3, -1000, 60_000),
+        ] });
+        let seed = parse(&raw, &ItemDb::default()).bounty_seed.unwrap();
+        assert_eq!((seed.seed, seed.expiry.map(|e| e.timestamp_millis())), (3, Some(now_ms + 60_000)));
     }
 
     #[test]

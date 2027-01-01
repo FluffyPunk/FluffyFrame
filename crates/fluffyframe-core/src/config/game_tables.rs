@@ -99,6 +99,43 @@ pub fn mission_index_label(index: i64) -> Option<String> {
     }
 }
 
+/// Enemy levels on every Fornax node, before what a bounty adds.
+pub const FORNAX_LEVELS: (u32, u32) = (70, 75);
+
+/// The mission on a Fornax node. DE's export has only half of them.
+pub fn fornax_mission(node: &str) -> Option<&'static str> {
+    Some(match node {
+        "TauNode102" | "TauNode103" => "Assassination",
+        "TauNode104" | "TauNode105" => "Void Cascade",
+        "TauNode112" | "TauNode113" => "Mayhem",
+        "TauNode120" | "TauNode121" => "Racket",
+        "TauNode122" | "TauNode123" => "Spy",
+        "TauNode124" | "TauNode125" => "Survival",
+        _ => return None,
+    })
+}
+
+/// In-game name of a Fornax bounty challenge, by its name without the difficulty;
+/// the community export has none of them yet.
+pub fn fornax_challenge(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "TauAssassinationFastComplete" => "Expedited Elimination",
+        "TauCascadeBelowHalf" => "Call the Cleaner",
+        "TauCascadeCompleteWaves" => "Double Shift",
+        "TauCascadeProtectPillars" => "Aging Infrastructure",
+        "TauCasinoUseSlotMachine" => "Business & Pleasure",
+        "TauDestroyDecoration" => "Intimidation Tactics",
+        "TauFastComplete" => "Rush Order",
+        "TauKillWithSlotMachineWeapon" => "Winning Spree",
+        "TauMayhemHighValueDestructibles" => "Insurance Nightmare",
+        "TauRacketKillThieves" => "Easy Come, Easy Go",
+        "TauRacketLoseChipsOnDamage" => "Slippery Chips",
+        "TauSpyAvoidHackingWrongVault" => "Zero Margin",
+        "TauSurvivalAboveHalf" => "Air Time",
+        _ => return None,
+    })
+}
+
 /// ExportRegions `factionIndex` → faction, as `faction_label` names the same
 /// faction. 10 and 11 are the Tau factions, whose FC_* enums aren't known yet.
 pub fn faction_index_label(index: i64) -> &'static str {

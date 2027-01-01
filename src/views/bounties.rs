@@ -3,8 +3,8 @@
 
 use std::borrow::Cow;
 
-use chrono::Utc;
 use egui::{FontId, Margin, RichText, Ui, vec2};
+use fluffyframe_core::config::game_tables::{FORNAX_LEVELS, fornax_mission};
 use fluffyframe_core::services::drop_data::{BountyReward, BountyTable, DropIndex, bounty_source};
 use fluffyframe_core::services::item_database::ItemDb;
 use fluffyframe_core::services::unlocks::Feature;
@@ -17,16 +17,17 @@ use crate::stores::AppState;
 use crate::theme::{self, *};
 use crate::i18n::{tr, tr_any, trf};
 
-/// The six factions with bounties: tag, name, and where they are (covered until
+/// The seven factions with bounties: tag, name, and where they are (covered until
 /// the account unlocks it). The first three come with the world state; the others
 /// from the seeded bounty cycle.
-const FACTIONS: [(&str, &str, Feature); 6] = [
+const FACTIONS: [(&str, &str, Feature); 7] = [
     ("CetusSyndicate", "Ostrons", Feature::PlainsOfEidolon),
     ("SolarisSyndicate", "Solaris United", Feature::OrbVallis),
     ("EntratiSyndicate", "Entrati", Feature::CambionDrift),
     ("ZarimanSyndicate", "The Holdfasts", Feature::Zariman),
     ("EntratiLabSyndicate", "Cavia", Feature::Laboratories),
     ("HexSyndicate", "The Hex", Feature::Hollvania),
+    ("TauFornaxSyndicate", "Fornax Alliance", Feature::Fornax),
 ];
 
 /// Side by side from this width; stacked below it.
@@ -42,6 +43,8 @@ pub struct BountiesView {
 
 /// One bounty on a board.
 struct Row<'a> {
+    /// Where it's offered, for a faction with several boards; heads that board's rows.
+    hub: Option<&'a str>,
     title: Cow<'a, str>,
     /// Challenge name and what it asks, for seeded bounties.
     task: Option<(&'a str, &'a str)>,
@@ -59,17 +62,17 @@ impl BountiesView {
             state.drops_requested = true;
             backend.data(DataCmd::LoadDrops);
         }
-        let stale = state.bounties.as_ref().is_none_or(|b| b.expiry.is_some_and(|e| e <= Utc::now()));
+        let stale = state.bounties.as_ref().is_none_or(|b| b.rotation != ws.bounty_seed);
         if stale && !state.bounties_requested {
             state.bounties_requested = true;
-            backend.data(DataCmd::LoadBounties);
+            backend.data(DataCmd::LoadBounties(ws.bounty_seed));
         }
 
         let (tag, _, feature) = FACTIONS[self.faction];
         let live = ws.bounties.iter().find(|b| b.tag == tag);
         let book = state.bounties.clone();
         let seeded = book.as_ref().and_then(|b| b.seeded.get(tag));
-        let expiry = live.map_or(book.as_ref().and_then(|b| b.expiry), |b| b.expiry);
+        let expiry = live.map_or(book.as_ref().and_then(|b| b.rotation?.expiry), |b| b.expiry);
 
         kit::split_row(
             ui,
@@ -103,6 +106,7 @@ impl BountiesView {
                 .jobs
                 .iter()
                 .map(|j| Row {
+                    hub: None,
                     title: book.as_ref().and_then(|bk| bk.job_names.get(&j.job_type)).map_or(Cow::from(j.name.as_str()), |n| n.as_str().into()),
                     task: None,
                     min_level: j.min_level,
@@ -131,7 +135,12 @@ impl BountiesView {
         self.row = self.row.min(rows.len() - 1);
 
         let list = |ui: &mut Ui, row: &mut usize| {
+            let mut hub = None;
             for (i, r) in rows.iter().enumerate() {
+                if r.hub != hub {
+                    hub = r.hub;
+                    kit::caption(ui, &tr_any(hub.unwrap_or_default()));
+                }
                 if bounty_row(ui, r, i == *row).clicked() {
                     *row = i;
                 }
@@ -176,21 +185,26 @@ fn seeded_rows<'a>(
         .enumerate()
         .map(|(i, b)| {
             let region = db.and_then(|db| db.regions.get(&b.node));
-            let title = match region {
+            let fornax = fornax_mission(&b.node);
+            let title = match (fornax, region) {
+                // Fornax nodes have no names but their missions'.
+                (Some(mission), _) => Cow::from(tr_any(mission)),
                 // Some node names say the mission already ("Exterminate: Scaldra").
-                Some(r) if r.name.contains(':') || r.mission_type.is_empty() => Cow::from(tr_any(&r.name)),
-                Some(r) => format!("{} · {}", tr_any(&r.mission_type), tr_any(&r.name)).into(),
-                None => Cow::from(b.node.as_str()),
+                (_, Some(r)) if r.name.contains(':') || r.mission_type.is_empty() => tr_any(&r.name).into(),
+                (_, Some(r)) => format!("{} · {}", tr_any(&r.mission_type), tr_any(&r.name)).into(),
+                (_, None) => Cow::from(b.node.as_str()),
             };
             let table = tables.get(i).copied();
+            let (min, max) = if fornax.is_some() { FORNAX_LEVELS } else { region.map_or((0, 0), |r| (r.min_level, r.max_level)) };
             Row {
+                hub: b.hub,
                 title,
                 task: Some((b.title.as_str(), b.task.as_str())),
-                min_level: table.map_or(region.map_or(0, |r| r.min_level), |t| t.min_level),
-                max_level: table.map_or(region.map_or(0, |r| r.max_level), |t| t.max_level),
+                min_level: table.map_or(min + b.level_up, |t| t.min_level),
+                max_level: table.map_or(max + b.level_up, |t| t.max_level),
                 mastery_req: 0,
                 rotation: None,
-                ally: b.ally.as_deref(),
+                ally: b.ally,
                 table,
             }
         })
@@ -237,7 +251,7 @@ fn bounty_row(ui: &mut Ui, r: &Row, selected: bool) -> egui::Response {
             }
         });
     ui.add_space(3.0);
-    ui.interact(frame.response.rect, ui.scope_id().with(("bounty", r.title.as_ref(), r.min_level, r.max_level)), egui::Sense::click())
+    ui.interact(frame.response.rect, ui.scope_id().with(("bounty", r.hub, r.title.as_ref(), r.min_level, r.max_level)), egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

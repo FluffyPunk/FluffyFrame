@@ -13,7 +13,7 @@ use fluffyframe_core::services::item_database::{ItemDb, ItemDbBuilder};
 use fluffyframe_core::services::store_names::StoreNames;
 use fluffyframe_core::services::syndicate_offers::SyndicateOffers;
 use fluffyframe_core::services::weekly::{self, SpIncursions};
-use fluffyframe_core::services::world_state::{self, WorldState};
+use fluffyframe_core::services::world_state::{self, BountySeed, WorldState};
 use fluffyframe_core::services::bounty_cycle::{self, BountyBook};
 use fluffyframe_core::services::underframe::UnderframeData;
 use fluffyframe_core::services::{drop_data, wfcd_text, market_blueprints, notifications, region_mastery, public_export, riven_good_rolls, update_check, wfm_catalog};
@@ -24,8 +24,8 @@ use crate::i18n::{tr, tr_any, trf};
 pub enum DataCmd {
     RefreshWorld,
     LoadDrops,
-    /// Seeded bounties and bounty text (see `bounty_cycle`).
-    LoadBounties,
+    /// The rotation's seeded bounties and bounty text (see `bounty_cycle`).
+    LoadBounties(Option<BountySeed>),
     /// Underframe's site data, for loadout share links (see `underframe`).
     LoadUnderframe,
     /// What each syndicate sells (see `syndicate_offers`).
@@ -206,11 +206,11 @@ pub fn run(shared: Arc<Shared>, emitter: Emitter, rx: Receiver<DataCmd>) {
                 }
                 emitter.emit(Event::Loading(None));
             }
-            Ok(DataCmd::LoadBounties) => match bounty_cycle::load() {
+            Ok(DataCmd::LoadBounties(rotation)) => match bounty_cycle::load(rotation) {
                 Ok(b) => emitter.emit(Event::Bounties(Arc::new(b))),
                 Err(e) => {
                     log::warn!("bounty cycle: {e:#}");
-                    emitter.emit(Event::Bounties(Arc::new(BountyBook::default())));
+                    emitter.emit(Event::Bounties(Arc::new(BountyBook { rotation, ..Default::default() })));
                 }
             },
             Ok(DataCmd::LoadUnderframe) => match UnderframeData::load() {
