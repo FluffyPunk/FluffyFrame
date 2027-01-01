@@ -24,14 +24,18 @@ pub const WFCD_ITEMS_BASE: &str = "https://raw.githubusercontent.com/WFCD/warfra
 pub const WFCD_API_BASE: &str = "https://api.warframestat.us/";
 /// Community warframe-public-export-plus: DE data the live export omits, and English text.
 pub const PEP_BASE: &str = "https://raw.githubusercontent.com/calamity-inc/warframe-public-export-plus/senpai/";
-/// Zariman, Cavia and Hex bounties: the game derives them from a seed; this serves them decoded.
+/// The game's job manifests, which the Zariman, Cavia and Hex bounties are drawn from (DE's export lacks them).
+pub const JOB_MANIFEST_BASE: &str = "https://raw.githubusercontent.com/calamity-inc/wf.browse.oracle/senpai/data/";
+/// Fornax's job manifests, which the oracle doesn't have.
+pub const FORNAX_MANIFEST_BASE: &str = "https://raw.githubusercontent.com/calamity-inc/warframe-packages-bin-data/senpai/Lotus/Types/TauFornax/Jobs/";
 /// browse.wf serves the game's interface icons by path (`/Lotus/Interface/...png`),
 /// which DE's export CDN doesn't for store items.
 /// The one icon the game shows for every beast's claws (DE's export has none).
 pub const BEAST_CLAWS_ICON: &str = "https://wiki.warframe.com/images/BeastClaws%28xWhite%29.png";
 pub const BROWSE_WF_IMAGE_BASE: &str = "https://browse.wf";
-pub const BOUNTY_CYCLE_URL: &str = "https://oracle.browse.wf/bounty-cycle";
 pub const DROPS_URL: &str = "https://drops.warframestat.us/data/all.json";
+/// DE's own drop tables, for the Fornax bounties the data above leaves out.
+pub const DROP_PAGE_URL: &str = "https://www.warframe.com/droptables";
 /// Underframe build planner: share links, and the site data its builds refer to by name.
 pub const UNDERFRAME_SITE: &str = "https://www.underframe.site";
 
@@ -55,6 +59,8 @@ pub const WIKI_OFFERINGS_TTL: Duration = Duration::from_secs(3 * 3600);
 pub const WFCD_ITEMS_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 pub const WFCD_API_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 pub const PEP_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
+/// Shorter than the other exports': an outdated manifest draws wrong bounties, not just missing names.
+pub const JOB_MANIFEST_TTL: Duration = Duration::from_secs(24 * 3600);
 pub const DROPS_TTL: Duration = Duration::from_secs(3 * 24 * 3600);
 pub const UNDERFRAME_DATA_TTL: Duration = Duration::from_secs(24 * 3600);
 

@@ -92,8 +92,10 @@ used with default features off, which leaves out the CLI-only dependencies.
 - DE world state (`api.warframe.com/cdn/worldState.php`), parsed locally.
 - warframe.market v1/v2: catalog, 48h closed-volume average prices, order books,
   your orders, and riven auctions. Requests are rate-limited to about 3 per second.
-- browse.wf `arbys.txt` for the arbitration schedule.
-- drops.warframestat.us for drop locations.
+- browse.wf `arbys.txt` for the arbitration schedule, and its oracle's job manifests, from which the
+  Zariman, Cavia and Hex bounties are worked out locally with the world state's seed. Fornax's manifests come
+  from calamity-inc's `warframe-packages-bin-data`.
+- drops.warframestat.us for drop locations, and DE's [drop tables](https://www.warframe.com/droptables) for Fornax bounty rewards.
 
 ## Assets
 
@@ -165,7 +167,7 @@ cargo run -p fluffyframe-core --example smoke   # live check against the real en
 # Credits
 
 - [WFHelper](https://github.com/WFHelper/WFHelper) - used as a starting base for the project
-- [calamity-inc](https://github.com/calamity-inc) - most unofficial data. Invigorations forecast was ported from their [oracle](https://github.com/calamity-inc/wf.browse.oracle/tree/senpai)
+- [calamity-inc](https://github.com/calamity-inc) - most unofficial data. Invigorations forecast and Zariman/Cavia/Hex bounties were ported from their [oracle](https://github.com/calamity-inc/wf.browse.oracle/tree/senpai)
 - [warframe.market](https://warframe.market) - direct market integration. Everybody uses, everybody owes them
 - [DE's Public export](https://content.warframe.com/PublicExport/index_en.txt.lzma), [world state](https://api.warframe.com/cdn/worldState.php) - official info
 - all the other guys who are included in OG project and known in community

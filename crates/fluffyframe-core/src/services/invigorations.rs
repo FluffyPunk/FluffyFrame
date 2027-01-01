@@ -8,6 +8,8 @@
 
 use chrono::{DateTime, TimeZone, Utc};
 
+use super::game_rng::Rng;
+
 /// Week 0 starts here (Monday 00:00 UTC).
 const EPOCH: i64 = 1_391_990_400;
 const WEEK: i64 = 604_800;
@@ -47,30 +49,6 @@ pub fn week_index(t: DateTime<Utc>) -> i64 {
 
 pub fn week_start(index: i64) -> DateTime<Utc> {
     Utc.timestamp_opt(EPOCH + index * WEEK, 0).single().unwrap_or_default()
-}
-
-/// The game's generator: a 64-bit LCG; draws use its high 32 bits.
-struct Rng(u64);
-
-impl Rng {
-    fn step(&mut self) -> u32 {
-        self.0 = self.0.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(0x1405_7B7E_F767_814F);
-        (self.0 >> 32) as u32
-    }
-
-    /// A float in `lo..hi`, computed in f32 as the game does.
-    fn float(&mut self, lo: f32, hi: f32) -> f32 {
-        let high = self.step();
-        let (lo, hi) = if lo > hi { (hi, lo) } else { (lo, hi) };
-        ((high >> 6) & 0xFF_FFFF) as f32 * 0.000_000_059_604_645_f32 * (hi - lo) + lo
-    }
-
-    fn int(&mut self, lo: u64, hi: u64) -> u64 {
-        if hi == lo {
-            return lo;
-        }
-        lo + u64::from(self.step() & 0x3FFF_FFFF) % (hi - lo + 1)
-    }
 }
 
 /// Standard CRC-32 (the oracle's `crypto.crc32`).
