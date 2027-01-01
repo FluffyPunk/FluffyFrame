@@ -84,25 +84,52 @@ impl BountiesView {
         // Deepmines bounties stay, bar the Steel Path one, which shows its own timer.
         let expiry = live.map_or(book.as_ref().and_then(|b| b.rotation?.expiry), |b| b.expiry).filter(|_| tag != deepmines::TAG);
 
-        kit::split_row(
-            ui,
-            |ui| {
-                for (i, (tag, name, _)) in FACTIONS.iter().enumerate() {
-                    if kit::icon_chip(ui, self.faction == i, assets::syndicate_logo(tag), &tr_any(name)).clicked() && self.faction != i {
-                        self.faction = i;
-                        self.row = 0;
-                    }
+        // Chips and pills share a line while they fit (their widths last frame say
+        // whether they do); otherwise the chips wrap and the pills go below them.
+        let spacing = ui.spacing().item_spacing.x;
+        let (faction, row) = (&mut self.faction, &mut self.row);
+        let mut chips = |ui: &mut Ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            let mut width = 0.0;
+            for (i, (tag, name, _)) in FACTIONS.iter().enumerate() {
+                let chip = kit::icon_chip(ui, *faction == i, assets::syndicate_logo(tag), &tr_any(name));
+                width += chip.rect.width() + spacing;
+                if chip.clicked() && *faction != i {
+                    *faction = i;
+                    *row = 0;
                 }
-            },
-            |ui| {
-                if expiry.is_some() {
-                    kit::pill(ui, &trf("Rotates in {}", &[&format::until(expiry)]), TEXT_SECONDARY());
-                }
-                if let Some(f) = book.as_ref().and_then(|b| b.zariman_faction.as_deref()).filter(|_| tag == "ZarimanSyndicate") {
-                    kit::pill(ui, &trf("vs {}", &[&f]), theme::faction_color(f));
-                }
-            },
-        );
+            }
+            width
+        };
+        let zariman = book.as_ref().and_then(|b| b.zariman_faction.as_deref()).filter(|_| tag == "ZarimanSyndicate");
+        let pills = |ui: &mut Ui| {
+            let mut width = 0.0;
+            if expiry.is_some() {
+                width += kit::pill(ui, &trf("Rotates in {}", &[&format::until(expiry)]), TEXT_SECONDARY()).rect.width() + spacing;
+            }
+            if let Some(f) = zariman {
+                width += kit::pill(ui, &trf("vs {}", &[&f]), theme::faction_color(f)).rect.width() + spacing;
+            }
+            width
+        };
+        let header_id = ui.scope_id().with("bounty-header-width");
+        let needed: f32 = ui.data(|d| d.get_temp(header_id)).unwrap_or(0.0);
+        let one_line = needed <= ui.available_width();
+        let (mut chips_width, mut pills_width) = (0.0, 0.0);
+        if one_line {
+            kit::split_row(ui, |ui| chips_width = chips(ui), |ui| pills_width = pills(ui));
+        } else {
+            ui.horizontal_wrapped(|ui| chips_width = chips(ui));
+            if expiry.is_some() || zariman.is_some() {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| pills_width = pills(ui));
+            }
+        }
+        let needed = chips_width + pills_width;
+        ui.data_mut(|d| d.insert_temp(header_id, needed));
+        if one_line != (needed <= ui.available_width()) {
+            ui.ctx().request_discard("bounty header changed layout");
+        }
         ui.add_space(8.0);
         if let Some(missing) = state.locked(feature) {
             locked::cover(ui, &missing);
@@ -148,7 +175,8 @@ impl BountiesView {
         }
         self.row = self.row.min(rows.len() - 1);
 
-        let list = |ui: &mut Ui, row: &mut usize| {
+        // `inline`: the selected bounty's rewards open under it, for a single column.
+        let list = |ui: &mut Ui, row: &mut usize, inline: bool| {
             if tag == deepmines::TAG {
                 let caves = deepmines::CAVE_MUSHROOMS.map(tr_any).join(", ");
                 ui.label(RichText::new(trf("Every bounty starts in the Entrance Caves, with {}.", &[&caves])).size(12.0).color(TEXT_MUTED()));
@@ -163,6 +191,10 @@ impl BountiesView {
                 if bounty_row(ui, r, i == *row).clicked() {
                     *row = i;
                 }
+                if inline && i == *row {
+                    drop_table(ui, r, drops.is_some());
+                    ui.add_space(6.0);
+                }
             }
         };
         if ui.available_width() >= SPLIT_WIDTH {
@@ -172,16 +204,14 @@ impl BountiesView {
                 .exact_size(width)
                 .frame(egui::Frame::new().inner_margin(Margin { left: 0, right: 12, top: 0, bottom: 0 }))
                 .show(ui, |ui| {
-                    egui::ScrollArea::vertical().id_salt("bounty-list").auto_shrink(false).show(ui, |ui| list(ui, &mut self.row));
+                    egui::ScrollArea::vertical().id_salt("bounty-list").auto_shrink(false).show(ui, |ui| list(ui, &mut self.row, false));
                 });
             egui::ScrollArea::vertical().id_salt("bounty-drops").auto_shrink(false).show(ui, |ui| {
                 drop_table(ui, &rows[self.row], drops.is_some());
             });
         } else {
             egui::ScrollArea::vertical().id_salt("bounty-stack").auto_shrink(false).show(ui, |ui| {
-                list(ui, &mut self.row);
-                ui.add_space(8.0);
-                drop_table(ui, &rows[self.row], drops.is_some());
+                list(ui, &mut self.row, true);
             });
         }
     }
@@ -333,28 +363,111 @@ fn drop_table(ui: &mut Ui, r: &Row, loaded: bool) {
         }
         let rot = r.rotation.map(|rot| trf(" · Rotation {}", &[&rot])).unwrap_or_default();
         kit::caption(ui, &trf("Lv {}–{}{}", &[&table.min_level, &table.max_level, &rot]));
-        for (_, rewards) in rotations {
-            let mut stage = None;
-            for w in rewards {
-                if stage != Some(w.stage.as_str()) {
-                    stage = Some(w.stage.as_str());
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(&w.stage).size(11.5).color(TEXT_MUTED()).family(theme::body_strong()));
-                }
-                kit::split_row(
-                    ui,
-                    |ui| {
-                        let (rect, _) = ui.allocate_exact_size(vec2(6.0, 6.0), egui::Sense::hover());
-                        ui.painter().circle_filled(rect.center(), 3.0, rarity_color(&w.rarity));
-                        ui.label(RichText::new(&w.item).size(12.5));
-                    },
-                    |ui| {
-                        ui.label(RichText::new(format!("{:.2}%", w.chance)).size(12.0).color(TEXT_SECONDARY()));
-                    },
-                );
+        // Rotations paying at the same stages (Stage 1 … Final Stage) get a table each;
+        // ones with a stage of their own (Deepmines' "Rotation A" …) share one.
+        let mut groups: Vec<(char, Vec<&BountyReward>)> = Vec::new();
+        for (letter, rewards) in rotations {
+            let clash = groups.last().is_none_or(|(_, g)| rewards.iter().any(|w| g.iter().any(|x| x.stage == w.stage)));
+            if clash {
+                groups.push((*letter, Vec::new()));
+            }
+            if let Some((_, g)) = groups.last_mut() {
+                g.extend(rewards);
             }
         }
+        let headed = groups.len() > 1;
+        for (letter, rewards) in groups {
+            ui.add_space(6.0);
+            if headed {
+                ui.label(RichText::new(trf("Rotation {}", &[&letter])).size(11.5).color(TEXT_MUTED()).family(theme::body_strong()));
+            }
+            reward_grid(ui, letter, &rewards);
+        }
     });
+}
+
+/// Rewards as a table: an item per row, a stage per column, its chance in each cell.
+fn reward_grid(ui: &mut Ui, salt: char, rewards: &[&BountyReward]) {
+    const COL_W: f32 = 62.0;
+    const ROW_H: f32 = 20.0;
+    let mut stages: Vec<&str> = Vec::new();
+    for w in rewards {
+        if !stages.contains(&w.stage.as_str()) {
+            stages.push(&w.stage);
+        }
+    }
+    let mut items: Vec<(&BountyReward, Vec<Option<f64>>)> = Vec::new();
+    for w in rewards {
+        let col = stages.iter().position(|s| *s == w.stage).unwrap_or(0);
+        let i = match items.iter().position(|(first, _)| first.item == w.item) {
+            Some(i) => i,
+            None => {
+                items.push((w, vec![None; stages.len()]));
+                items.len() - 1
+            }
+        };
+        let cell = &mut items[i].1[col];
+        *cell = Some(cell.unwrap_or(0.0) + w.chance);
+    }
+    // By the first stage an item drops in, then its chance there.
+    let first = |cells: &[Option<f64>]| cells.iter().enumerate().find_map(|(i, c)| c.map(|c| (i, c))).unwrap_or((0, 0.0));
+    items.sort_by(|a, b| {
+        let ((ia, ca), (ib, cb)) = (first(&a.1), first(&b.1));
+        ia.cmp(&ib).then(cb.total_cmp(&ca)).then_with(|| a.0.item.cmp(&b.0.item))
+    });
+
+    let width = ui.available_width();
+    let item_w = (width - COL_W * stages.len() as f32).max(60.0);
+    let col_rect = |row: egui::Rect, i: usize| {
+        egui::Rect::from_min_size(row.min + vec2(item_w + COL_W * i as f32, 0.0), vec2(COL_W, ROW_H))
+    };
+    let text = |ui: &Ui, rich: RichText, max: f32| {
+        egui::WidgetText::from(rich).into_galley(ui, Some(egui::TextWrapMode::Truncate), max, egui::FontSelection::Default)
+    };
+    let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+
+    let (head, _) = ui.allocate_exact_size(vec2(width, ROW_H), egui::Sense::hover());
+    for (i, stage) in stages.iter().enumerate() {
+        let rect = col_rect(head, i);
+        let galley = text(ui, RichText::new(stage_label(stage)).size(11.0).color(TEXT_MUTED()).family(theme::body_strong()), COL_W - 4.0);
+        ui.painter().galley(egui::pos2(rect.right() - galley.size().x - 4.0, rect.center().y - galley.size().y / 2.0), galley, TEXT_MUTED());
+        ui.interact(rect, ui.scope_id().with(("stage", salt, i)), egui::Sense::hover()).on_hover_text(*stage);
+    }
+    ui.painter().hline(head.x_range(), head.bottom(), stroke);
+
+    for (n, (first, cells)) in items.iter().enumerate() {
+        let (row, resp) = ui.allocate_exact_size(vec2(width, ROW_H), egui::Sense::hover());
+        if n % 2 == 1 {
+            ui.painter().rect_filled(row, 2.0, ui.visuals().faint_bg_color);
+        }
+        let painter = ui.painter();
+        painter.circle_filled(row.left_center() + vec2(5.0, 0.0), 3.0, rarity_color(&first.rarity));
+        let name = text(ui, RichText::new(&first.item).size(12.5), item_w - 18.0);
+        let elided = name.elided;
+        painter.galley(egui::pos2(row.left() + 14.0, row.center().y - name.size().y / 2.0), name, TEXT());
+        if elided {
+            resp.on_hover_text(&first.item);
+        }
+        for (i, cell) in cells.iter().enumerate() {
+            let rect = col_rect(row, i);
+            let (label, color) = match cell {
+                Some(chance) => (format!("{chance:.2}%"), TEXT_SECONDARY()),
+                None => ("–".to_string(), TEXT_MUTED()),
+            };
+            painter.text(rect.right_center() - vec2(4.0, 0.0), egui::Align2::RIGHT_CENTER, label, FontId::proportional(12.0), color);
+        }
+    }
+}
+
+/// A stage name short enough for a column: "Stage 2, Stage 3 of 4, and Stage 3 of 5"
+/// becomes "Stage 2–3" and "Stage 4 of 5" "Stage 4". The full name is its tooltip.
+fn stage_label(stage: &str) -> Cow<'_, str> {
+    let numbers: Vec<&str> = stage.split("Stage ").skip(1).filter_map(|p| p.split(|c: char| !c.is_ascii_digit()).next()).filter(|n| !n.is_empty()).collect();
+    match (numbers.first(), numbers.iter().max_by_key(|n| n.parse::<u32>().unwrap_or(0))) {
+        (Some(lo), Some(hi)) if lo != hi => Cow::Owned(format!("Stage {lo}–{hi}")),
+        (Some(lo), _) if stage.starts_with("Stage ") => Cow::Owned(format!("Stage {lo}")),
+        _ => Cow::Borrowed(stage),
+    }
 }
 
 fn rarity_color(rarity: &str) -> egui::Color32 {
@@ -363,5 +476,19 @@ fn rarity_color(rarity: &str) -> egui::Color32 {
         "Uncommon" => INFO(),
         "Rare" => ACCENT(),
         _ => POSITIVE(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stage_label;
+
+    #[test]
+    fn stage_columns_get_short_names() {
+        assert_eq!(stage_label("Stage 1"), "Stage 1");
+        assert_eq!(stage_label("Stage 2, Stage 3 of 4, and Stage 3 of 5"), "Stage 2–3");
+        assert_eq!(stage_label("Stage 4 of 5"), "Stage 4");
+        assert_eq!(stage_label("Final Stage"), "Final Stage");
+        assert_eq!(stage_label("Rotation A"), "Rotation A");
     }
 }
