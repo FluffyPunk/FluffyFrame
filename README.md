@@ -95,7 +95,7 @@ used with default features off, which leaves out the CLI-only dependencies.
 - browse.wf `arbys.txt` for the arbitration schedule, and its oracle's job manifests, from which the
   Zariman, Cavia and Hex bounties are worked out locally with the world state's seed. Fornax's manifests come
   from calamity-inc's `warframe-packages-bin-data`.
-- drops.warframestat.us for drop locations.
+- drops.warframestat.us for drop locations, and DE's [drop tables](https://www.warframe.com/droptables) for Fornax bounty rewards.
 
 ## Assets
 

@@ -34,6 +34,8 @@ pub const FORNAX_MANIFEST_BASE: &str = "https://raw.githubusercontent.com/calami
 pub const BEAST_CLAWS_ICON: &str = "https://wiki.warframe.com/images/BeastClaws%28xWhite%29.png";
 pub const BROWSE_WF_IMAGE_BASE: &str = "https://browse.wf";
 pub const DROPS_URL: &str = "https://drops.warframestat.us/data/all.json";
+/// DE's own drop tables, for the Fornax bounties the data above leaves out.
+pub const DROP_PAGE_URL: &str = "https://www.warframe.com/droptables";
 /// Underframe build planner: share links, and the site data its builds refer to by name.
 pub const UNDERFRAME_SITE: &str = "https://www.underframe.site";
 

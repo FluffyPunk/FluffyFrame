@@ -51,6 +51,8 @@ struct Row<'a> {
     min_level: u32,
     max_level: u32,
     mastery_req: u32,
+    /// Shown for Fornax only.
+    standing: u32,
     rotation: Option<char>,
     ally: Option<&'a str>,
     table: Option<&'a BountyTable>,
@@ -112,6 +114,7 @@ impl BountiesView {
                     min_level: j.min_level,
                     max_level: j.max_level,
                     mastery_req: j.mastery_req,
+                    standing: 0,
                     rotation: j.rotation,
                     ally: None,
                     table: table_for(drops.as_deref(), tag, j.min_level, j.max_level, j.vault),
@@ -173,14 +176,13 @@ fn table_for<'a>(drops: Option<&'a DropIndex>, tag: &str, min: u32, max: u32, va
 }
 
 /// Seeded bounties pay from the faction's level brackets in board order: the
-/// n-th bounty from the n-th bracket.
+/// n-th bounty from the n-th bracket, counting each Fornax hub on its own.
 fn seeded_rows<'a>(
     list: &'a [fluffyframe_core::services::bounty_cycle::SeededBounty],
     tag: &str,
     drops: Option<&'a DropIndex>,
     db: Option<&'a ItemDb>,
 ) -> Vec<Row<'a>> {
-    let tables: Vec<&BountyTable> = drops.zip(bounty_source(tag)).map(|(d, src)| d.bounty_tables(src).collect()).unwrap_or_default();
     list.iter()
         .enumerate()
         .map(|(i, b)| {
@@ -194,7 +196,8 @@ fn seeded_rows<'a>(
                 (_, Some(r)) => format!("{} · {}", tr_any(&r.mission_type), tr_any(&r.name)).into(),
                 (_, None) => Cow::from(b.node.as_str()),
             };
-            let table = tables.get(i).copied();
+            let nth = list[..i].iter().filter(|o| o.hub == b.hub).count();
+            let table = drops.zip(b.hub.or_else(|| bounty_source(tag))).and_then(|(d, src)| d.bounty_tables(src).nth(nth));
             let (min, max) = if fornax.is_some() { FORNAX_LEVELS } else { region.map_or((0, 0), |r| (r.min_level, r.max_level)) };
             Row {
                 hub: b.hub,
@@ -203,6 +206,7 @@ fn seeded_rows<'a>(
                 min_level: table.map_or(min + b.level_up, |t| t.min_level),
                 max_level: table.map_or(max + b.level_up, |t| t.max_level),
                 mastery_req: 0,
+                standing: if fornax.is_some() { b.standing } else { 0 },
                 rotation: None,
                 ally: b.ally,
                 table,
@@ -236,6 +240,9 @@ fn bounty_row(ui: &mut Ui, r: &Row, selected: bool) -> egui::Response {
                     }
                     if r.mastery_req > 0 {
                         kit::pill(ui, &trf("MR {}", &[&r.mastery_req]), TEXT_SECONDARY());
+                    }
+                    if r.standing > 0 {
+                        kit::pill(ui, &trf("{} standing", &[&format::int(r.standing.into())]), TEXT_SECONDARY());
                     }
                     if let Some(ally) = r.ally {
                         kit::pill(ui, ally, POSITIVE());

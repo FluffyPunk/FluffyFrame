@@ -1,13 +1,18 @@
 //! Drop locations (original: `services/dropData.ts`, `src/lib/resolveDrops.ts`).
 //!
-//! Indexes drops.warframestat.us by item name for the Wiki view.
+//! Indexes drops.warframestat.us by item name for the Wiki view. Fornax bounties,
+//! which it lacks, come from DE's own drop page.
 
 use std::collections::HashMap;
 
 use serde_json::Value;
 
+use anyhow::Context;
+
+use super::bounty_cycle::FORNAX_HUBS;
 use super::{http, json_cache};
-use crate::config::constants::{DROPS_TTL, DROPS_URL};
+use crate::config::constants::{DROP_PAGE_URL, DROPS_TTL, DROPS_URL};
+use crate::config::game_tables::FORNAX_LEVELS;
 
 #[derive(Debug, Clone)]
 pub struct DropSource {
@@ -25,7 +30,7 @@ pub struct DropIndex {
 /// One bounty reward pool: a level bracket of one faction's bounties.
 #[derive(Debug, Clone)]
 pub struct BountyTable {
-    /// Drop data list it came from (see [`bounty_source`]).
+    /// Drop data list it came from (see [`bounty_source`]), or the Fornax hub.
     pub source: &'static str,
     /// What the bracket is, after its levels: "Cetus Bounty", "Isolation Vault".
     pub label: String,
@@ -63,6 +68,20 @@ fn bounty_level(name: &str) -> Option<(u32, u32, String)> {
         ["Level", lo, "-", hi, rest @ ..] => Some((lo.parse().ok()?, hi.parse().ok()?, rest.join(" "))),
         _ => None,
     }
+}
+
+/// The texts in a piece of HTML, such as a table row's cells.
+fn texts(html: &str) -> Vec<&str> {
+    html.split('<').filter_map(|s| s.rsplit('>').next()).map(str::trim).filter(|t| !t.is_empty()).collect()
+}
+
+/// The Fornax bounties' part of DE's drop page, which is too big to keep whole.
+fn fornax_section() -> crate::Result<String> {
+    json_cache::fetch_cached("drops-fornax.html", DROPS_TTL, || {
+        let page = http::get_text(DROP_PAGE_URL)?;
+        let (_, rest) = page.split_once("<h3 id=\"tauRewards\">").context("no Fornax bounties on the drop page")?;
+        Ok(rest.split("<h3").next().unwrap_or(rest).to_string())
+    })
 }
 
 impl DropIndex {
@@ -179,15 +198,60 @@ impl DropIndex {
         for r in root.get("sortieRewards").and_then(Value::as_array).into_iter().flatten() {
             idx.add(&s(r, "itemName"), "Sortie".into(), String::new(), chance(r));
         }
-        for list in idx.by_item.values_mut() {
+        idx.sort();
+        idx
+    }
+
+    fn sort(&mut self) {
+        for list in self.by_item.values_mut() {
             list.sort_by(|a, b| b.chance.total_cmp(&a.chance));
         }
-        idx
+    }
+
+    /// Adds [`fornax_section`]'s tables. The page starts each hub at level 55 where the
+    /// game starts at 70, so only the steps between its levels are used. After a hub's
+    /// own bounties come the quest's, back at the first level; those are left out.
+    fn add_fornax(&mut self, section: &str) {
+        let mut starts = HashMap::new();
+        for table in section.split("<th colspan=\"3\">").skip(1) {
+            let mut rows = table.split("<tr").map(texts);
+            let Some((min, _, label)) = rows.next().and_then(|r| bounty_level(r.first()?)) else { continue };
+            let Some((hub, ..)) = FORNAX_HUBS.into_iter().find(|(_, name, _)| label == format!("Tau Fornax {name} Bounty")) else { continue };
+            let start = *starts.entry(hub).or_insert(min);
+            if min <= start && self.bounty_tables(hub).next().is_some() {
+                continue;
+            }
+            let (min_level, max_level) = (FORNAX_LEVELS.0 + min - start, FORNAX_LEVELS.1 + min - start);
+            let label = format!("{hub} Bounty");
+            let mut stage = "";
+            let mut rewards = Vec::new();
+            for row in rows {
+                match row[..] {
+                    [name] => stage = name,
+                    // "Uncommon (21.05%)"
+                    [item, odds] => {
+                        let Some((rarity, chance)) = odds.strip_suffix("%)").and_then(|o| o.rsplit_once(" (")) else { continue };
+                        let Ok(chance) = chance.parse() else { continue };
+                        self.add(item, format!("Level {min_level} - {max_level} {label}"), stage.to_string(), chance);
+                        rewards.push(BountyReward { item: item.into(), rarity: rarity.into(), stage: stage.into(), chance });
+                    }
+                    _ => {}
+                }
+            }
+            rewards.sort_by(|a, b| b.chance.total_cmp(&a.chance));
+            self.bounties.push(BountyTable { source: hub, label, min_level, max_level, rotations: vec![('A', rewards)] });
+        }
+        self.sort();
     }
 
     pub fn load() -> crate::Result<Self> {
         let text = json_cache::fetch_cached("drops-all.json", DROPS_TTL, || http::get_text(DROPS_URL))?;
-        Ok(Self::parse(&serde_json::from_str(&text)?))
+        let mut idx = Self::parse(&serde_json::from_str(&text)?);
+        match fornax_section() {
+            Ok(section) => idx.add_fornax(&section),
+            Err(e) => log::warn!("Fornax drop tables: {e:#}"),
+        }
+        Ok(idx)
     }
 }
 
@@ -201,6 +265,29 @@ mod tests {
         let hits = idx.lookup("lith a1 relic");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].detail, "Rotation A");
+    }
+
+    #[test]
+    fn fornax_tables_get_their_real_levels() {
+        let table = |title: &str, rewards: &str| {
+            format!("<tr><th colspan=\"3\">{title}</th></tr><tr><td class=\"pad-cell\"></td><th colspan=\"2\">Final stage</th></tr>{rewards}<tr class=\"blank-row\"><td class=\"blank-row\" colspan=\"3\"></td></tr>")
+        };
+        let reward = |item: &str, odds: &str| format!("<tr><td></td><td>{item}</td><td>{odds}</td></tr>");
+        let section = [
+            table("Level  55 - 60 Tau Fornax Docks Bounty", &(reward("Aya", "Rare (5.56%)") + &reward("1500 Endo", "Uncommon (21.05%)"))),
+            table("Level  65 - 70 Tau Fornax Docks Bounty", &reward("1800 Endo", "Uncommon (21.05%)")),
+            table("Level  55 - 60 Tau Fornax Docks Bounty", &reward("270000X Chips", "Very Common (100.00%)")),
+            table("Level  55 - 60 Tau Fornax Casino Bounty", &reward("10X Lastbloom Signet", "Uncommon (21.05%)")),
+        ];
+        let mut idx = super::DropIndex::default();
+        idx.add_fornax(&section.concat());
+        let docks: Vec<_> = idx.bounty_tables("Manifold 90-BF").collect();
+        assert_eq!(docks.iter().map(|t| (t.min_level, t.max_level)).collect::<Vec<_>>(), [(70, 75), (80, 85)]);
+        let best = &docks[0].rotations[0].1[0];
+        assert_eq!((best.item.as_str(), best.rarity.as_str(), best.stage.as_str(), best.chance), ("1500 Endo", "Uncommon", "Final stage", 21.05));
+        assert_eq!(idx.bounty_tables("Lastbloom Lounge").count(), 1);
+        assert_eq!(idx.lookup("aya")[0].location, "Level 70 - 75 Manifold 90-BF Bounty");
+        assert!(idx.lookup("270000X Chips").is_empty());
     }
 
     #[test]

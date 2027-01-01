@@ -115,25 +115,36 @@ pub fn fornax_mission(node: &str) -> Option<&'static str> {
     })
 }
 
-/// In-game name of a Fornax bounty challenge, by its name without the difficulty;
-/// the community export has none of them yet.
-pub fn fornax_challenge(kind: &str) -> Option<&'static str> {
-    Some(match kind {
-        "TauAssassinationFastComplete" => "Expedited Elimination",
-        "TauCascadeBelowHalf" => "Call the Cleaner",
-        "TauCascadeCompleteWaves" => "Double Shift",
-        "TauCascadeProtectPillars" => "Aging Infrastructure",
-        "TauCasinoUseSlotMachine" => "Business & Pleasure",
-        "TauDestroyDecoration" => "Intimidation Tactics",
-        "TauFastComplete" => "Rush Order",
-        "TauKillWithSlotMachineWeapon" => "Winning Spree",
-        "TauMayhemHighValueDestructibles" => "Insurance Nightmare",
-        "TauRacketKillThieves" => "Easy Come, Easy Go",
-        "TauRacketLoseChipsOnDamage" => "Slippery Chips",
-        "TauSpyAvoidHackingWrongVault" => "Zero Margin",
-        "TauSurvivalAboveHalf" => "Air Time",
+/// (name, task) of a Fornax bounty challenge, by its name without the difficulty and
+/// the difficulty (0 to 3); the community export has none of them yet. The targets are
+/// the game files', with times rounded up to minutes as the game shows them. A target
+/// of 0 is one that isn't known for sure, so the task goes without the number.
+pub fn fornax_challenge(kind: &str, difficulty: usize) -> Option<(&'static str, String)> {
+    let (name, task, targets) = match kind {
+        "TauAssassinationFastComplete" => ("Expedited Elimination", "Defeat the Twins in |COUNT| minutes", [8, 7, 7, 6]),
+        "TauCascadeBelowHalf" => ("Call the Cleaner", "Purge |COUNT| Exolizers with Threat below Severe", [2, 5, 6, 8]),
+        "TauCascadeCompleteWaves" => ("Double Shift", "Complete |COUNT| waves", [3, 5, 0, 0]),
+        "TauCascadeProtectPillars" => ("Aging Infrastructure", "Lose no more than |COUNT| Exolizers", [5, 4, 4, 2]),
+        "TauCasinoUseSlotMachine" => ("Business & Pleasure", "Spin |COUNT| Three Eyed Jesters", [1, 1, 2, 3]),
+        "TauDestroyDecoration" => ("Intimidation Tactics", "Destroy |COUNT| Decorations", [10, 20, 20, 40]),
+        "TauFastComplete" => ("Rush Order", "Complete the mission in |COUNT| minutes", [8, 7, 6, 6]),
+        // Off the boards since 45.0.5, for now.
+        "TauKillBlackRainEnemies" => ("Drown the Drowners", "Kill |COUNT| Hive-drowned enemies or vulchies", [10, 20, 30, 40]),
+        "TauKillEximus" => ("One For One", "Kill |COUNT| Eximus", [5, 10, 15, 20]),
+        "TauKillWithSlotMachineWeapon" => ("Winning Spree", "Kill |COUNT| Drowners with Jackpot weapons", [3, 6, 9, 12]),
+        "TauMayhemHighValueDestructibles" => ("Insurance Nightmare", "Destroy |COUNT| high-value objects", [15, 15, 15, 15]),
+        // The files and the wiki disagree on the easiest, and the files make the hardest easier than it.
+        "TauRacketKillThieves" => ("Easy Come, Easy Go", "Kill |COUNT| Drowner thieves", [0, 0, 12, 0]),
+        "TauRacketLoseChipsOnDamage" => ("Slippery Chips", "Drop chips when taking damage", [0; 4]),
+        "TauSpyAvoidHackingWrongVault" => ("Zero Margin", "Vault failure on passcode errors, one vault failure permitted", [0; 4]),
+        "TauSurvivalAboveHalf" => ("Air Time", "Maintain life support for |COUNT| minutes", [2, 5, 4, 5]),
         _ => return None,
-    })
+    };
+    let task = match targets.get(difficulty) {
+        Some(n) if *n > 0 => task.replace("|COUNT|", &n.to_string()),
+        _ => task.replace("|COUNT| ", ""),
+    };
+    Some((name, task))
 }
 
 /// ExportRegions `factionIndex` → faction, as `faction_label` names the same

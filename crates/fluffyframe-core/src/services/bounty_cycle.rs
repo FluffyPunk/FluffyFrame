@@ -27,11 +27,11 @@ const BOARDS: [(&str, &str); 3] = [
 ];
 /// Fornax has a board per hub, each drawn like the Zariman's from the same seed.
 const FORNAX: &str = "TauFornaxSyndicate";
-/// Hub, its job manifest, and the draws skipped before its board.
-const FORNAX_HUBS: [(&str, &str, u32); 3] = [
-    ("Manifold 90-BF", "TauDocksJobManifest.json", 0),
-    ("Elder Rustgarden", "TauJunkyardJobManifest.json", RUSTGARDEN_SKIP),
-    ("Lastbloom Lounge", "TauCasinoJobManifest.json", 0),
+/// Hub, its name in the game files, and the draws skipped before its board.
+pub(super) const FORNAX_HUBS: [(&str, &str, u32); 3] = [
+    ("Manifold 90-BF", "Docks", 0),
+    ("Elder Rustgarden", "Junkyard", RUSTGARDEN_SKIP),
+    ("Lastbloom Lounge", "Casino", 0),
 ];
 /// Draws the game makes before Elder Rustgarden's board. Found by matching in-game
 /// boards; why it makes them is unknown, so a game update may change the number.
@@ -63,6 +63,8 @@ pub struct SeededBounty {
     pub hub: Option<&'static str>,
     /// Added to the node's enemy levels.
     pub level_up: u32,
+    /// What it pays on top of its drop table.
+    pub standing: u32,
     /// Challenge name: "Efficient Extermination".
     pub title: String,
     /// What to do: "Complete mission in under 6 minutes". Empty if the export lacks it.
@@ -99,10 +101,10 @@ impl Text {
     fn challenge(&self, path: &str) -> (String, String) {
         let c = &self.challenges[path];
         let key = |k: &str| c.get(k).and_then(Value::as_str).and_then(|k| self.get(k));
-        let fallback = || match fornax_challenge(challenge_kind(path)) {
-            Some(name) => name.to_string(),
-            None => split_camel(path.rsplit('/').next().unwrap_or(path).trim_end_matches("Challenge")),
-        };
+        if let (None, Some((name, task))) = (key("name"), fornax_challenge(challenge_kind(path), difficulty(path))) {
+            return (name.to_string(), task);
+        }
+        let fallback = || split_camel(path.rsplit('/').next().unwrap_or(path).trim_end_matches("Challenge"));
         let count = c.get("requiredCount").and_then(Value::as_u64).unwrap_or(1);
         let task = key("description").and_then(|d| d.lines().last()).map(|d| d.replace("|COUNT|", &count.to_string()));
         (key("name").map_or_else(fallback, str::to_string), task.unwrap_or_default())
@@ -127,6 +129,8 @@ struct Board {
 struct Tier {
     #[serde(rename = "enemyLevelModifier", default)]
     level_up: u32,
+    #[serde(rename = "xpAmount", default)]
+    standing: u32,
     challenges: Vec<Pool>,
 }
 
@@ -159,6 +163,12 @@ fn challenge_kind(path: &str) -> &str {
     let name = path.rsplit('/').next().unwrap_or(path);
     let end = ["Easy", "VeryHard", "Hard", "Challenge"].iter().find_map(|suffix| name.find(suffix));
     &name[..end.unwrap_or(name.len())]
+}
+
+/// A challenge's difficulty by its name, 0 to 3. The second has no word for it.
+fn difficulty(path: &str) -> usize {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    [(3, "VeryHard"), (2, "Hard"), (0, "Easy")].iter().find(|(_, word)| name.contains(word)).map_or(1, |(level, _)| *level)
 }
 
 /// The board the game draws from `seed`, `skip` draws in. Every draw moves the generator, so their
@@ -243,7 +253,7 @@ fn bounties(board: &Board, seed: u64, skip: u32, with_allies: bool, hub: Option<
         .zip(tiers)
         .map(|(m, tier)| {
             let (title, task) = text.challenge(m.challenge);
-            SeededBounty { node: m.node.to_string(), hub, level_up: tier.level_up, title, task, ally: m.ally }
+            SeededBounty { node: m.node.to_string(), hub, level_up: tier.level_up, standing: tier.standing, title, task, ally: m.ally }
         })
         .collect())
 }
@@ -256,8 +266,8 @@ fn drop_quest_tiers(board: &mut Board) {
 
 fn fornax(seed: u64, text: &Text) -> crate::Result<Vec<SeededBounty>> {
     let mut list = Vec::new();
-    for (hub, file, skip) in FORNAX_HUBS {
-        let mut board = manifest(FORNAX_MANIFEST_BASE, file)?;
+    for (hub, name, skip) in FORNAX_HUBS {
+        let mut board = manifest(FORNAX_MANIFEST_BASE, &format!("Tau{name}JobManifest.json"))?;
         drop_quest_tiers(&mut board);
         list.extend(bounties(&board, seed, skip, false, Some(hub), text).with_context(|| format!("draw {hub} bounties"))?);
     }
@@ -354,7 +364,7 @@ mod tests {
     fn fornax_boards_leave_out_quest_jobs() {
         let pool = |node: &str, c: &str| serde_json::json!({ "Node": node, "CheckFaction": 0, "challenges": [c] });
         let mut board = board(&["TauNode113"], serde_json::json!([
-            { "enemyLevelModifier": 10, "challenges": [pool("TauNode113", "/T/TauFastCompleteHardChallenge")] },
+            { "enemyLevelModifier": 10, "xpAmount": 2000, "challenges": [pool("TauNode113", "/T/TauFastCompleteHardChallenge")] },
             { "enemyLevelModifier": 0, "challenges": [] },
             { "enemyLevelModifier": 0, "challenges": [pool("DocksQuestBountyA", "/T/TauFastCompleteQuestChallenge")] },
         ]));
@@ -364,8 +374,9 @@ mod tests {
             node: "TauNode113".into(),
             hub: Some("Manifold 90-BF"),
             level_up: 10,
+            standing: 2000,
             title: "Rush Order".into(),
-            task: String::new(),
+            task: "Complete the mission in 6 minutes".into(),
             ally: None,
         }]);
     }
@@ -394,7 +405,7 @@ mod tests {
         ];
         for (seed, expected) in boards {
             let missions = draw(&board, seed, RUSTGARDEN_SKIP, false).unwrap();
-            let drawn: Vec<_> = missions.iter().map(|m| (fornax_mission(m.node).unwrap(), fornax_challenge(challenge_kind(m.challenge)).unwrap())).collect();
+            let drawn: Vec<_> = missions.iter().map(|m| (fornax_mission(m.node).unwrap(), fornax_challenge(challenge_kind(m.challenge), 0).unwrap().0)).collect();
             assert_eq!(drawn, expected, "seed {seed}");
         }
     }
@@ -405,6 +416,10 @@ mod tests {
         assert_eq!(text.challenge("/C/Fast"), ("Efficient Extermination".into(), "Complete mission in under 6 minutes".into()));
         // A challenge the export lacks still gets a readable name.
         assert_eq!(text.challenge("/C/KillFromAboveChallenge").0, "Kill From Above");
+        assert_eq!(text.challenge("/T/TauKillEximusChallenge"), ("One For One".into(), "Kill 10 Eximus".into()));
+        assert_eq!(text.challenge("/T/TauKillEximusVeryHardChallenge").1, "Kill 20 Eximus");
+        // An uncertain target isn't shown.
+        assert_eq!(text.challenge("/T/TauRacketKillThievesEasyChallenge").1, "Kill Drowner thieves");
     }
 
     #[test]
